@@ -57,7 +57,10 @@ Decyzje D-n zmieniamy tylko z podanym powodem; zmiana → runda recenzji codex (
   `method: hydrogen_like`, np. C 2s 3.217, 2p 3.136), część kątowa: rzeczywiste harmoniki
   sferyczne. Zakres: wszystkie orbitale wodoropodobne (dowolne n, l, m); hybrydy sp, sp², sp³
   w dowolnej orientacji (DS ma tylko stałe); kombinacje molekularne σ/σ*, π/π*, δ/δ* i dalsze —
-  wszystko animowalne. Wzorzec danych: pliki `install/app/assets/atoms/elements/*.atom.yaml`
+  wszystko animowalne. Z_eff tylko dla powłok z tablic Clementiego–Raimondiego; dla innych
+  podawany jawnie, bez cichej wartości domyślnej; orbitale wodoropodobne dokładne z podanym Z
+  (domyślnie 1). Wycinek NV⁻ czeka tylko na część potrzebną NV⁻ (PLAN F2a), reszta katalogu
+  w F2b (runda 1, #14). Wzorzec danych: pliki `install/app/assets/atoms/elements/*.atom.yaml`
   w DS (32 pierwiastki, `orbital_definitions`: typ, składowe, presety izowartości, kolory płatów).
 - **D18 Pliki konfiguracyjne w YAML** (D15) z polem `schema_version`, jak w DS.
 - **D19 Dwa wejścia per silnik:** `physics_manim.gl` i `physics_manim.ce`, jak `manimlib` / `manim`.

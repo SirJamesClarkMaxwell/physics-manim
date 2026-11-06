@@ -1,0 +1,164 @@
+# physics-manim — log recenzji adwersaryjnych
+
+---
+
+## Runda 1 — codex, 2026-11-06: SPEC D1–D21, PLAN F0–F6
+
+Recenzent: `codex exec -s read-only` (codex-cli 0.160.0). Zakres: `CLAUDE.md`, `SPEC.md`
+D1–D21, `PLAN.md` F0–F6 i B1–B3, `docs/brief.md` jako kontekst; twierdzenia weryfikowane
+w manimgl 1.7.2 i CE 0.22.1 w `.venv`, w `../manim-sceneview` i w płytkim klonie Defect-Studio.
+Odpowiedź poniżej bez zmian.
+
+Plan wymaga poprawek przed implementacją. Najpoważniejsze problemy dotyczą przejścia SALC → orbitale NV⁻, testów reprezentacji E oraz odtwarzania stanu z YAML. Nie znalazłem podstaw, by uznać samą kompozycję klipu GL w CE za niewykonalną.
+
+Sprawdziłem dokumenty i wskazany kod. Zainstalowane wersje to **manimgl 1.7.2 i CE 0.22.1**. Poniżej `DS/` oznacza wskazany klon Defect-Studio.
+
+1. **[KRYTYCZNE] Brakuje przejścia od dwóch SALC typu A₁ do orbitalu a₁ używanego w F4.**
+
+   **Dowód:** `PLAN.md:107` kończy F3 na `a1(N), a1(C), e_x, e_y`; `PLAN.md:119` zaczyna obsadzanie pojedynczego `a1`. Sama symetria nie wyznacza mieszania dwóch kopii A₁. Przy niezerowym overlapie samo unormowanie każdego SALC nie gwarantuje również ich wzajemnej ortogonalności. [Doherty i in., sekcja 2, równanie 3 i dalszy opis](https://arxiv.org/pdf/1008.5224) rozróżniają ortogonalizację oraz mieszanie prowadzące do dwóch orbitali a₁.
+
+   **Konsekwencja:** implementator musi arbitralnie wybrać orbital obsadzany w F4; różne implementacje dadzą różne gęstości i obrazy przejścia optycznego, przechodząc obecne testy.
+
+   **Poprawka planu:** określić jedną cytowaną konwencję mieszania A₁, jawnie oznaczoną jako parametr modelu, oraz wymagać `C†SC = I` dla końcowej bazy MO.
+
+2. **[KRYTYCZNE] Test charakteru pojedynczego SALC jest błędny dla reprezentacji E.**
+
+   **Dowód:** `PLAN.md:112` wymaga, aby „każdy SALC” dawał charakter zgodny z tablicą; `PLAN.md:129` powtarza ten test dla stanów wieloelektronowych. Obrót C₃ miesza `e_x` i `e_y`. Charakter −1 jest śladem macierzy na całej dwuwymiarowej przestrzeni E; pojedynczy znormalizowany składnik ma dla tego obrotu element diagonalny −1/2.
+
+   **Konsekwencja:** poprawna implementacja może nie przejść odbioru albo test zostanie napisany tak, aby sprawdzał niewłaściwą wielkość.
+
+   **Poprawka planu:** wyznaczać macierze działania na całych podprzestrzeniach irrep, sprawdzać domknięcie działania, relacje grupowe i ich ślady. Dla wieloelektronowego ¹E testować oba składniki razem.
+
+3. **[WAŻNE] Czterelektronowa przestrzeń aktywna nie została odróżniona od sześciu elektronów NV⁻.**
+
+   **Dowód:** `PLAN.md:119` podaje konfiguracje `a1²e²` i `a1¹e³`, bez zamrożonego, podwójnie obsadzonego niższego orbitalu a₁. Jednocześnie obiecuje ogólną „gęstość”. [Model Doherty’ego](https://arxiv.org/pdf/1008.5224) jawnie pomija tę zamkniętą powłokę dopiero po określeniu pełnych konfiguracji sześciu elektronów.
+
+   **Konsekwencja:** całka gęstości równa 4 może zostać przedstawiona jako pełna gęstość elektronów defektu. Test gęstości spinowej tego nie wykryje, bo zamknięta powłoka nie wnosi spinu.
+
+   **Poprawka planu:** zadeklarować cztery elektrony aktywne i dwa zamrożone. Rozróżnić gęstość aktywną od pełnej oraz dodać odpowiednie testy całek: 4 albo 6.
+
+4. **[WAŻNE] Weryfikacja spinowa nie obejmuje stanu docelowego przejścia optycznego.**
+
+   **Dowód:** F4 obejmuje `a1¹e³`, ³E i animację ³A₂ → ³E (`PLAN.md:120`, `PLAN.md:124`), ale kryteria `PLAN.md:127` i `PLAN.md:129` sprawdzają wyłącznie stany konfiguracji podstawowej. Brakuje też tolerancji i sprecyzowania, czy sprawdzane jest równanie własne, czy tylko wartość oczekiwana.
+
+   **Konsekwencja:** błędne znaki kombinacji wyznaczników lub błędna symetria ³E nie blokują odbioru finalnego filmu.
+
+   **Poprawka planu:** objąć testami również pokazywane stany wzbudzone. W jednostkach ħ = 1 wymagać małej normy reszt `S²ψ − S(S+1)ψ` i `S_zψ − m_sψ`; dla tripletu wartością własną S² jest **2**, nie 1. Ustalić tolerancję i kolejność spin-orbitali.
+
+5. **[WAŻNE] Porównanie radialnych próbek DS nie określa fazy, jednostek ani zachowania przy węźle.**
+
+   **Dowód:** `PLAN.md:97` wymaga punktowej zgodności względnej ±1e−4. W `DS/install/app/assets/atoms/elements/C.atom.yaml:12` i `:75` zapisano zakresy siatek, ale nie jednostkę długości. Po zdekodowaniu próbek C i N otrzymałem zgodność kształtu z funkcjami wodoropodobnymi dla promienia w Å, lecz z **przeciwnym globalnym znakiem** względem standardowej konwencji radialnej. Względny błąd przy węźle 2s jest ponadto źle uwarunkowany.
+
+   **Konsekwencja:** fizycznie równoważne funkcje obleją test; niezależne „naprawianie” znaków może później zmienić orientację hybryd przy zachowaniu tych samych współczynników.
+
+   **Poprawka planu:** zapisać jednostkę, wartość promienia Bohra i wspólną konwencję faz radialnych oraz harmonik. Zastosować tolerancję mieszaną absolutną/względną, z jawną obsługą otoczenia węzłów.
+
+6. **[WAŻNE] Interpolacja współczynników nie gwarantuje znormalizowanego orbitalu.**
+
+   **Dowód:** `PLAN.md:91` nazywa stany pośrednie prawdziwymi kombinacjami liniowymi, ale nie wymaga renormalizacji w metryce S. Dla interpolacji między dwoma ortogonalnymi, unormowanymi orbitalami współczynniki `(1/2, 1/2)` dają normę kwadratową 1/2. Dla równoważnych fazowo końców `c` i `−c` interpolacja przechodzi przez funkcję zerową.
+
+   **Konsekwencja:** podczas animacji zmienia się norma i rozmiar izopowierzchni z przyczyn niezwiązanych z pokazywaną fizyką; możliwe jest dzielenie przez zero.
+
+   **Poprawka planu:** ustalić fazy końców, normalizować przez `sqrt(c†Sc)` i określić zachowanie dla zerowej normy. Dodać test normy w punktach pośrednich oraz przypadku przeciwnych faz.
+
+7. **[WAŻNE] B2 bezpodstawnie wymaga własnego shadera.**
+
+   **Dowód:** `PLAN.md:37`–`39` wyprowadza konieczność własnego shadera z parametryzacji UV klasy `Surface`. Tymczasem `.venv/Lib/site-packages/manimlib/mobject/types/surface.py:26` definiuje bufor pozycji, dwóch kierunków stycznych i RGBA; `:123` udostępnia indeksy trójkątów, a `:215` przekazuje je rendererowi. Shader `manimlib/shaders/surface/vert.glsl:20` oblicza normalną z tych kierunków.
+
+   **Konsekwencja:** plan narzuca dodatkowy kod renderujący, zanim sprawdzi możliwość użycia istniejącego pipeline’u.
+
+   **Poprawka planu:** zmienić B2 na PoC adaptera dowolnego mesha z istniejącym shaderem powierzchni. Własny shader dopuścić dopiero po wykazaniu konkretnego ograniczenia. Nie oznacza to, że gotowy publiczny mobject dowolnego mesha już istnieje.
+
+8. **[WAŻNE] Kula nie sprawdza głównego ryzyka B2: przezroczystości nakładających się obiektów.**
+
+   **Dowód:** `PLAN.md:83` wymaga przezroczystości i głębi, ale jedyny liczbowy test mesha w `PLAN.md:100` mierzy pole powierzchni kuli. manimgl udostępnia sortowanie trójkątów w obrębie powierzchni (`manimlib/mobject/types/surface.py:198`), co samo nie dowodzi poprawnego mieszania kilku przecinających się przezroczystych obiektów.
+
+   **Konsekwencja:** B2 może przejść mimo znikających tylnych płatów albo błędnego zasłaniania orbitali przez atomy.
+
+   **Poprawka planu:** dodać do PoC dwa nakładające się podpisane meshe i nieprzezroczysty atom, oglądane z kilku stron. Określić oczekiwane zasłanianie i dopuszczalne artefakty.
+
+9. **[WAŻNE] Bramki wydajności nie rozstrzygają wykonalności animacji.**
+
+   **Dowód:** B1 pozostawia próg „do ustalenia” (`PLAN.md:73`), a odbiór wymaga jedynie zapisania pomiaru (`:78`). F2 mierzy samo meshowanie 64³ poniżej 200 ms (`:101`), choć `:91` wymaga odbudowy w każdej klatce. Nie mierzy obliczania pola, normalnych, transferu mesha ani renderowania.
+
+   **Konsekwencja:** dowolnie wolny kryształ może formalnie zaliczyć B1. Mesh zajmujący 190 ms zaliczy F2, choć sama ta operacja ogranicza aktualizacje do około 5,3/s.
+
+   **Poprawka planu:** przed pomiarem określić sprzęt, geometrię, rozdzielczość sfer, liczbę orbitali i progi. Osobno ustalić wymagania podglądu oraz renderu offline; mierzyć pełną aktualizację klatki, nie tylko ekstrakcję trójkątów.
+
+10. **[WAŻNE] Integracja obu silników jest odłożona wbrew decyzji „od pierwszego wycinka”.**
+
+    **Dowód:** `SPEC.md:16` wyklucza etap „wszystko w GL”, a `SPEC.md:29` wymaga sceneview od pierwszego wycinka. Tymczasem F1 i F2 odbierane są jako samodzielne filmy GL (`PLAN.md:77`, `:102`), zależność i B3 pojawiają się dopiero w F5 (`:133`). Obecny adapter CE używa `ImageMobject` i jawnie opisuje obsługę **Cairo** (`../manim-sceneview/src/manimsceneview/scene_view.py:131`).
+
+    **Konsekwencja:** docelowa ścieżka renderowania pozostaje niesprawdzona przez kilka faz; określenie „CE” nie ustala wspieranego renderera.
+
+    **Poprawka planu:** przenieść minimalny test B3 do F1: klip GL w scenie CE Cairo plus zdarzenie kontrolne zsynchronizowane do jednej klatki. Pełną choreografię pozostawić w F5.
+
+11. **[KRYTYCZNE] Schemat YAML nie potrafi odtworzyć operacji wymaganych przez Studio.**
+
+    **Dowód:** zakres configu F0 (`PLAN.md:55`) obejmuje źródło, supercelę, widoczność, wiązania i styl. F6 wymaga zapisu wakancji, podstawienia i orbitali (`:150`, `:153`) oraz odtworzenia tej samej sceny (`:155`). Nie określono zapisu tych zmian domenowych ani definicji orbitali.
+
+    **Konsekwencja:** zapis może poprawnie przejść test F0, a po otwarciu przywrócić usunięty atom, zgubić N lub orbitale.
+
+    **Poprawka planu:** rozszerzyć jawny kontrakt YAML v1 o zmiany gatunku/wakancji powiązane ze stabilnymi ID oraz potrzebne definicje orbitali. Test round-trip wykonać na strukturze **po** tych operacjach.
+
+12. **[WAŻNE] Port siatki DS wymaga jawnej zmiany konwencji współrzędnych.**
+
+    **Dowód:** `PLAN.md:89` nakazuje port meshera. `DS/src/Renderer/Scene/IsosurfaceMesher.cpp:140` wyznacza pozycje przez `offset/dimensions`, co odpowiada siatce periodycznej bez powtórzonego końca przedziału; `:144` nie dodaje początku lokalnego pudełka.
+
+    **Konsekwencja:** bezpośrednie użycie z lokalną siatką analityczną `linspace(min, max, N)` przesunie mesh i zmieni jego skalę. Dla N = 64 współrzędne zostaną pomnożone przez 63/64, a pole powierzchni zmniejszy się o około 3,1% — ponad próg testu kuli.
+
+    **Poprawka planu:** ustalić kontrakt siatki: początek, krok, osie i obecność końców przedziału. Dodać test kuli poza początkiem układu, na siatce o różnych krokach osi.
+
+13. **[WAŻNE] Poziomy energii i ISC nie mają określonego statusu fizycznego.**
+
+    **Dowód:** F2 i F3 dostarczają kształty orbitali oraz symetrię, bez Hamiltonianu wyznaczającego energie. F4 dodaje diagram energetyczny, 1.945 eV i ISC (`PLAN.md:122`–`124`), lecz nie podaje parametrów ani kryteriów poprawności tych elementów.
+
+    **Konsekwencja:** film może sugerować, że energie i przejścia wynikają z analitycznych orbitali. Wartość 1.945 eV oznacza ZPL; sama interpolacja orbitali nie wyznacza ani tej energii, ani procesu ISC.
+
+    **Poprawka planu:** oznaczyć diagram jako schemat z cytowanymi energiami empirycznymi i podpisać 1.945 eV jako ZPL. ISC ograniczyć jawnie do cytowanego schematu przejść albo usunąć z pierwszego wycinka; obliczanie szybkości wymaga osobnego modelu.
+
+14. **[WAŻNE] F2 rozszerza pierwszy wycinek daleko poza jego potrzeby i testy.**
+
+    **Dowód:** `SPEC.md:58` wymaga dowolnych n, l, m; `PLAN.md:85`–`88` dodaje tablice pierwiastków, dowolne l, sp/sp² oraz π/δ. Testy obejmują tylko n ≤ 4, l ≤ 3 i próbki C/N (`:96`–`98`). Tablice Z_eff nie zapewniają wartości dla dowolnych wzbudzonych powłok.
+
+    **Konsekwencja:** zakończenie NV⁻ zależy od szerokiego katalogu chemicznego, którego kompletności nie da się ocenić obecnymi kryteriami.
+
+    **Poprawka planu:** dla pierwszego wycinka ograniczyć gwarantowane dane do C/N 2s, 2p, zorientowanych sp³ i kombinacji potrzebnych NV⁻. Ogólne wzory mogą pozostać, ale obsługę pozostałych powłok i konstruktorów przenieść poza odbiór tego wycinka.
+
+15. **[DROBNE] Twierdzenie o obu płatach „w jednym przebiegu” nie zgadza się z CPU DS.**
+
+    **Dowód:** `PLAN.md:26` opisuje jeden przebieg, ale `DS/src/Renderer/Scene/IsosurfaceMesher.cpp:170` i `:171` osobno wywołują `GenerateLobeMesh` dla znaków +1 i −1; każde wywołanie przechodzi całą siatkę.
+
+    **Konsekwencja:** opis referencji zaniża pracę portowanego algorytmu i utrudnia interpretację benchmarku.
+
+    **Poprawka planu:** poprawić opis na dwa przebiegi. Wspólny przebieg traktować jako ewentualną optymalizację podlegającą pomiarowi.
+
+Nie modyfikowałem plików ani nie uruchamiałem renderów GPU; wykonałem odczyt kodu i obliczenia kontrolne próbek radialnych. Wydajność i jakość przezroczystości pozostają niepotwierdzone.
+
+### Co weszło do planu
+
+Claude zweryfikował w kodzie #7 (`manimlib/mobject/types/surface.py`: `data_dtype`,
+`triangle_indices`, `shaders/surface/vert.glsl`: normalna z `cross(du, dv)`) i #10
+(`manim-sceneview/src/manimsceneview/scene_view.py`, `_ce_class`: `ImageMobject`, Cairo).
+
+- **#1, #2** → F3: mieszanie A₁ według Doherty i in. (2011) jako jawny parametr modelu,
+  C†SC = I; test na całych podprzestrzeniach irrep (domknięcie, tablica mnożenia, ślady).
+- **#3, #4** → F4: 4 elektrony aktywne + a₁′ zamrożony; gęstość aktywna 4 / pełna 6; reszty
+  ‖S²ψ − S(S+1)ψ‖ i ‖S_zψ − m_sψ‖ dla wszystkich pokazywanych stanów, w tym ³E.
+- **#5** → Konwencje (jednostki, a₀, fazy) i F2a.2 (wyrównanie znaku, tolerancja absolutna).
+- **#6** → F2a: ustalanie faz końców, normalizacja √(c†Sc), błąd przy normie zerowej; F2a.6.
+- **#7, #8** → B2: adapter na istniejącym shaderze `Surface`; PoC z dwoma meshami ± i atomem
+  z 4 stron.
+- **#9** → sprzęt pomiarów, geometria B1 (5×5×5), progi „(propozycja)”, pomiar pełnej
+  aktualizacji klatki w F2a.8.
+- **#10** → B3 minimalne w F1; renderer gospodarza CE (Cairo) w „Do decyzji”.
+- **#11** → F0: kontrakt YAML v1 z edycjami domenowymi po ID i definicjami orbitali;
+  round-trip po edycjach.
+- **#12** → Konwencje: kontrakt siatki; F2a.5 kula poza początkiem, różne kroki osi.
+- **#13** → Konwencje (źródło każdej liczby), F4: schemat z cytowanymi energiami, ZPL 1.945 eV,
+  ISC tylko jako schemat.
+- **#14 — przyjęte częściowo.** Zakres orbitali zostaje (decyzja prelegenta D17: σ/σ*, π/π*,
+  δ/δ*, sp/sp²/sp³, wszystkie wodoropodobne). Zamiast cięcia: podział na F2a (to, czego
+  potrzebuje NV⁻; blokuje F3–F5) i F2b (reszta katalogu z własnymi kryteriami); reguła Z_eff
+  w D17.
+- **#15** → opis meshera DS: dwa przebiegi.
