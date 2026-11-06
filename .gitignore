@@ -1,0 +1,23 @@
+# environment and caches
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+
+# render output (reproducible)
+media/
+videos/
+images/
+*.mp4
+*.mov
+*.log
+
+# build
+dist/
+build/
+*.egg-info/
+
+# local tooling
+imgui.ini
+graphify-out/
