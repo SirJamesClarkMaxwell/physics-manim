@@ -1,0 +1,80 @@
+# physics-manim — SPEC (decyzje)
+
+Dokument wewnętrzny. Wizja i pełny katalog: `docs/brief.md` — to katalog aspiracyjny, nie zakres.
+Decyzje D-n zmieniamy tylko z podanym powodem; zmiana → runda recenzji codex (D9).
+
+## Decyzje
+
+- **D1 Cel i odbiorcy.** Seminaria, YouTube, wykłady. Biblioteka dla każdego, kto robi animacje
+  fizyki — więc publiczne API, instalacja z pip, zero prywatnych zależności.
+- **D2 Język.** Wszystko w repo po angielsku (kod, komentarze, docstringi, README, commity).
+  Po polsku tylko dokumenty wewnętrzne (`SPEC.md`, `PLAN.md`, `CLAUDE.md`, `docs/brief.md`) i rozmowa.
+- **D3 Silniki.** Gospodarzem sceny jest Manim CE (2D: wzory, diagramy, manim-plots). 3D to
+  mobjecty manimgl. Na razie 3D trafia do CE przez `SceneView` z manim-sceneview: klip GL
+  renderowany wcześniej i odtwarzany w scenie CE, zsynchronizowany z jej zegarem. Docelowo port 3D
+  na renderer OpenGL w CE. Konsekwencja: 3D i 2D z różnych silników łączy tylko czas gospodarza,
+  bez żywego linku (ChildView działa wyłącznie w obrębie jednego silnika). Tak od pierwszego
+  wycinka — bez etapu „wszystko w GL” (2026-11-06: „od razu całość”).
+- **D4 Renderer = Manim.** Bez własnego renderera; rozdział XIII briefu (PBR, OIT, instancing)
+  poza zakresem, dopóki pomiar nie pokaże potrzeby. Pierwszy pomiar: supercela ~1000 atomów
+  w manimgl.
+- **D5 Źródło prawdy czasu = `construct()`.** Brak dokumentu timeline'u. Przewijanie/cofanie
+  przez mechanizmy manimgl / manim-cue.
+- **D6 Defect-Studio jako wzorzec, nie zależność.** DS wymaga prywatnego `punktukas-tools`, którego
+  nie możemy dać. DS wyznacza, jak mniej więcej ma wyglądać UI i co ma umieć; jego działający kod
+  przepisujemy do Pythona zamiast projektować od nowa. Funkcje tniemy tam, gdzie trzeba — w tym
+  to, co DS robi przez punktukas (zastępstwo ASE/pymatgen/spglib albo cięcie).
+- **D7 manim-plots / manim-cue / manim-sceneview.** Nie dodajemy przed pierwszym użyciem w kodzie.
+  Potem `[tool.uv.sources]` z `git` + `rev` (sha/tag); przy wspólnym rozwoju lokalnie
+  `path = "../…", editable = true`, bez commitowania. manim-sceneview potrzebny od pierwszego
+  wycinka (D3). Stan 2026-11-06: wszystkie trzy rozwiązują się razem z naszym zestawem; plots
+  tylko CE, bez tagów; sceneview ma kod i metadane 0.1.0 (SceneView, FrameSource, ChildView),
+  jeszcze nie na PyPI; cue usunął Qt (D50) i bierze sceneview z `../manim-sceneview`.
+- **D8 Pierwszy pionowy wycinek: NV⁻.** Orbitale analityczne: hybrydy sp3 (dangling bonds)
+  i ich kombinacje liniowe (SALC C3v); stany wieloelektronowe jako wyznaczniki Slatera.
+  Bez WAVECAR/CUBE/CHGCAR. Model orbitali: D17.
+- **D9 Proces jak manim-cue.** `SPEC.md` (decyzje) + `PLAN.md` (fazy, kryteria akceptacji)
+  + `CLAUDE.md`. Zmiana planu albo decyzji → `codex exec -s read-only`, wynik w `REVIEW-LOG.md`.
+- **D10 Testy lokalnie.** Bez GitHub Actions.
+- **D11 Zależności opcjonalne** (QuTiP, phono3py, pymatgen-analysis-defects, pyvista, …)
+  dodajemy razem z milestone'em, który ich używa.
+- **D12 Środowisko.** uv, Python 3.13, piny z manim-cue (powody w `pyproject.toml`).
+- **D13 Filozofia Manima.** Obiekty użytkowe to mobjecty (jak `Axes`, `Square`): dodaje się je do
+  sceny, animuje, stylizuje. Pod spodem rdzeń fizyczny bez importu Manima — to szczegół
+  implementacji, ale dzięki niemu port GL→CE (D3) dotyka tylko warstwy mobjectów, a fizykę
+  testujemy bez okna.
+- **D14 Wiele gałęzi fizyki.** Fizyka ciała stałego to jedna z gałęzi, nie cały projekt. Gałęzie
+  jako osobne podpakiety (ciało stałe, chemia kwantowa, teoria grup, mechanika kwantowa, …) nad
+  wspólnym rdzeniem (jednostki, ID, provenance, style, dane pierwiastków).
+- **D15 UI = edytor plików konfiguracyjnych.** Edytor ImGui tworzy pliki czytane przez bibliotekę:
+  które atomy widoczne, jakie wiązania, kolory, wielkości, orbitale itd. Biblioteka działa też
+  bez edytora, z samego kodu.
+- **D16 Animacje semantyczne z własną choreografią.** Każda operacja fizyczna (wakancja,
+  podstawienie, sąsiedzi, relaksacja, mod fononowy, …) ma własny wygląd animacji, a nie jedno
+  ogólne „przejście”. Wspólny pod spodem może być najwyżej diff stanów po ID.
+- **D17 Orbitale — Defect-Studio jest wyznacznikiem.** Co tam działa dobrze, robimy tak samo.
+  Część radialna: wodoropodobna z Z_eff Clementiego–Raimondiego per powłoka (jak DS:
+  `method: hydrogen_like`, np. C 2s 3.217, 2p 3.136), część kątowa: rzeczywiste harmoniki
+  sferyczne. Zakres: wszystkie orbitale wodoropodobne (dowolne n, l, m); hybrydy sp, sp², sp³
+  w dowolnej orientacji (DS ma tylko stałe); kombinacje molekularne σ/σ*, π/π*, δ/δ* i dalsze —
+  wszystko animowalne. Wzorzec danych: pliki `install/app/assets/atoms/elements/*.atom.yaml`
+  w DS (32 pierwiastki, `orbital_definitions`: typ, składowe, presety izowartości, kolory płatów).
+- **D18 Pliki konfiguracyjne w YAML** (D15) z polem `schema_version`, jak w DS.
+- **D19 Dwa wejścia per silnik:** `physics_manim.gl` i `physics_manim.ce`, jak `manimlib` / `manim`.
+  Rdzeń fizyczny wspólny, bez importu silnika.
+- **D20 Teoria grup — własne minimum do czasu publikacji zewnętrznego pakietu.** Powstaje
+  niezależny pakiet teorii grup z artykułem; do jego publikacji physics-manim go nie importuje
+  ani nie zależy od niego (także opcjonalnie). Na wycinek NV⁻ własne minimum w
+  `group_theory`: tablica charakterów C3v, operacje symetrii ze spglib, operator rzutowy
+  P^Γ = (d/|G|) Σ χ(g)* R(g) → SALC. Po publikacji — adapter jako zależność opcjonalna (D11),
+  a nasze minimum zostaje albo staje się cienką nakładką.
+- **D21 Izopowierzchnie:** przepisany `src/Renderer/Scene/IsosurfaceMesher` z DS (marching
+  tetrahedra, 6 czworościanów na sześcian) na wektoryzowany NumPy, bez nowej zależności;
+  scikit-image dopiero, gdy pomiar pokaże, że za wolno.
+
+## Otwarte
+
+- **O2** API — szczegóły w dyskusji (D13–D16 ustalone).
+- **O3** Audyt DS + manim-cue — po ustaleniu, co dokładnie robimy i kiedy.
+- **O4** Push na GitHub — później.
+- **O5** Narzędzia: aktualizacja uv (lokalnie 0.6.16), `.gitattributes` (ostrzeżenia CRLF).
