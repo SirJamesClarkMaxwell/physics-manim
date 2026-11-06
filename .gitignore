@@ -21,3 +21,6 @@ build/
 # local tooling
 imgui.ini
 graphify-out/
+
+# arch-crew transient state
+.arch-crew/drift-queue.jsonl

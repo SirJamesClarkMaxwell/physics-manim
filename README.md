@@ -63,6 +63,16 @@ defect-mediated recombination in a semiconductor junction.
 Python 3.13 with uv · Manim CE 0.22 and ManimGL · Dear ImGui through imgui-bundle, moderngl,
 PyOpenGL, GLFW · ASE, pymatgen, Phonopy, spglib.
 
+## Development
+
+```
+uv sync
+uv run pytest
+```
+
+Pins for Manim CE/ManimGL coexistence (setuptools, audioop-lts, pillow) are explained in
+`pyproject.toml`; do not drop them.
+
 ## Related projects
 
 - [Defect-Studio](https://github.com/SirJamesClarkMaxwell/Defect-Studio-mgr): a C++ desktop

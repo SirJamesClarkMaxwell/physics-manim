@@ -1,0 +1,66 @@
+[build-system]
+requires = ["hatchling>=1.26"]
+build-backend = "hatchling.build"
+
+[project]
+name = "physics-manim"
+version = "0.0.1.dev0"
+description = "Physics library, interactive studio and animation engine for Manim"
+readme = "README.md"
+authors = [{ name = "SirJamesClarkMaxwell" }]
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.13"
+dependencies = [
+    # --- Manim: both engines in one environment (combination proven in manim-cue) ---
+    # <0.23: 0.22 is what manim-cue and manim-plots are on; minor releases break internal APIs.
+    "manim>=0.22,<0.23",
+    "manimgl>=1.7.2",
+    # manimgl -> pydub -> audioop, removed from the stdlib in Python 3.13 (PEP 594).
+    "audioop-lts>=0.2; python_version >= '3.13'",
+    # manimgl imports pkg_resources at startup; bound taken from manim-slides' [manimgl] extra.
+    "setuptools<80.10.2",
+    # Pillow 13 dropped Image.fromarray(mode=...), which Manim CE calls for every ImageMobject.
+    "pillow<13",
+    # --- GUI / GL (Physics Studio) ---
+    # Same pins as manim-cue: texture API of imgui-bundle 1.92+, PyOpenGL matching manimgl's lock.
+    "imgui-bundle==1.93.0",
+    "PyOpenGL==3.1.10",
+    "glfw>=2.7",
+    "moderngl>=5.12",
+    "moderngl-window>=3.1",
+    # --- Scientific core ---
+    "numpy>=2.0",
+    "scipy>=1.14",
+    "sympy>=1.13",
+    "ase>=3.23",
+    "pymatgen>=2025.1",
+    "phonopy>=2.30",
+    "spglib>=2.5",
+    "seekpath>=2.1",
+    # Phonopy band/mesh output in HDF5.
+    "h5py>=3.11",
+]
+
+[project.urls]
+Repository = "https://github.com/SirJamesClarkMaxwell/physics-manim"
+Issues = "https://github.com/SirJamesClarkMaxwell/physics-manim/issues"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.4",
+    "ruff>=0.13",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/physics_manim"]
+
+[tool.pytest.ini_options]
+filterwarnings = [
+    "ignore:'audioop' is deprecated:DeprecationWarning",
+    "ignore:pkg_resources is deprecated as an API:DeprecationWarning",
+    "ignore::DeprecationWarning:pkg_resources.*:",
+]
+
+[tool.ruff]
+line-length = 100
