@@ -22,6 +22,7 @@ from physics_manim.core.structure import BondRules, Site, Structure
 from physics_manim.core.style import (
     ENDS,
     GLOBAL_STYLE_ENV,
+    GRADIENT,
     OrbitalStyle,
     Style,
     StyleLayer,
@@ -29,6 +30,8 @@ from physics_manim.core.style import (
     global_layer,
     layer_from_dict,
     package_layer,
+    paint_at,
+    pattern_segments,
 )
 
 A_DIAMOND = 3.567  # Å
@@ -214,8 +217,9 @@ def test_vacancy_bond_style():
     project = StyleLayer(vacancy_bonds={"C": Style(color=(1.0, 1.0, 0.0))})
     sheet = StyleSheet((package_layer(), project))
     vacancy_bond = sheet.bond(structure, structure.vacancy_bonds()[0])
-    assert vacancy_bond.shape == "dashed" and vacancy_bond.color == (1.0, 1.0, 0.0)
-    assert sheet.bond(structure, structure.bonds()[0]).shape == "cylinder"
+    assert vacancy_bond.pattern == "dashed" and vacancy_bond.color == (1.0, 1.0, 0.0)
+    atom_bond = sheet.bond(structure, structure.bonds()[0])
+    assert (atom_bond.shape, atom_bond.pattern) == ("cylinder", "solid")
 
 
 def test_bond_halves_take_end_colours():
@@ -227,11 +231,44 @@ def test_bond_halves_take_end_colours():
     sheet = StyleSheet((package_layer(), user, project))
     bond = structure.bonds()[0]
     carbon = package_layer().species["C"].color
-    assert sheet.bond_colors(structure, bond) == (carbon, carbon)
+    assert sheet.bond_paint(structure, bond) == (
+        (0, carbon),
+        (0.5, carbon),
+        (0.5, carbon),
+        (1, carbon),
+    )
     vacancy_bond = structure.vacancy_bonds()[0]
-    colors = sheet.bond_colors(structure, vacancy_bond)
-    assert set(colors) == {carbon, GREEN}  # vacancy half from the vacancy's final style
-    assert StyleSheet((package_layer(), user)).bond_colors(structure, bond) == (RED, RED)
+    colors = {color for _, color in sheet.bond_paint(structure, vacancy_bond)}
+    assert colors == {carbon, GREEN}  # vacancy half from the vacancy's final style
+    assert StyleSheet((package_layer(), user)).bond_paint(structure, bond) == ((0, RED), (1, RED))
+
+
+def test_bond_gradients_and_patterns():
+    base = diamond()
+    vacancy = central_site(base)
+    nv = base.with_vacancy(vacancy)
+    nitrogen = other_end(nv.vacancy_bonds()[0], vacancy)
+    nv = nv.with_substitution(nitrogen, "N")
+    stops = (RED, GREEN, BLUE)
+    project = StyleLayer(
+        bonds={"C-N": Style(color=stops, pattern="dotted"), "C-C": Style(color=GRADIENT)},
+        vacancy_bonds={"default": Style(color=stops, pattern="dashdot")},
+    )
+    sheet = StyleSheet((package_layer(), project))
+    carbon = package_layer().species["C"].color
+    cc = next(b for b in nv.bonds() if nitrogen not in (b.a, b.b))
+    assert sheet.bond_paint(nv, cc) == ((0, carbon), (1, carbon))
+    # Explicit stops run C -> N whichever end the bond lists first.
+    cn = next(b for b in nv.bonds() if nitrogen in (b.a, b.b))
+    paint = sheet.bond_paint(nv, cn)
+    at_nitrogen = paint[-1][1] if cn.b == nitrogen else paint[0][1]
+    assert at_nitrogen == BLUE and [t for t, _ in paint] == [0, 0.5, 1]
+    assert sheet.bond(nv, cn).pattern == "dotted"
+    # ... and from the atom to the vacancy on vacancy bonds.
+    vb = nv.vacancy_bonds()[0]
+    paint = sheet.bond_paint(nv, vb)
+    at_vacancy = paint[0][1] if vb.a == vacancy else paint[-1][1]
+    assert at_vacancy == BLUE and sheet.bond(nv, vb).pattern == "dashdot"
 
 
 def test_bond_visibility_follows_its_ends():
@@ -267,6 +304,10 @@ def test_bond_visibility_follows_its_ends():
         ({"species": {"C": {"color": [2, 0, 0]}}}, "species.C.color"),
         ({"species": {"C": {"color": [0, 0]}}}, "species.C.color"),
         ({"species": {"C": {"color": "ends"}}}, "species.C.color"),
+        ({"species": {"C": {"pattern": "dashed"}}}, "species.C.pattern"),
+        ({"bonds": {"default": {"pattern": "wavy"}}}, "bonds.default.pattern"),
+        ({"bonds": {"default": {"color": [[1, 0, 0]]}}}, "two RGB stops"),
+        ({"bonds": {"default": {"color": [[1, 0, 0], [0, 2, 0]]}}}, "bonds.default.color"),
         ({"species": {"C": {"visible": "false"}}}, "species.C.visible"),
         ({"species": {"C": {"radius": float("nan")}}}, "species.C.radius"),
         ({"vacancies": {"default": {"opacity": 2}}}, "vacancies.default.opacity"),
@@ -298,7 +339,11 @@ def test_yaml_round_trip_with_every_category(tmp_path):
     style = StyleLayer(
         species={"default": Style(opacity=0.8), "C": Style(color=(0.1, 0.1, 0.1), shape="cube")},
         vacancies={"C": Style(mode="wireframe", radius=0.5)},
-        bonds={"default": Style(radius=0.05, color=ENDS), "C-N": Style(shape="line")},
+        bonds={
+            "default": Style(radius=0.05, color=ENDS),
+            "C-N": Style(shape="line", color=(RED, BLUE), pattern="dotted"),
+            "C-C": Style(color=GRADIENT),
+        },
         vacancy_bonds={"N": Style(color=(1.0, 0.0, 0.0), visible=False)},
         sites={0: Style(visible=False)},
         orbitals={"s": OrbitalStyle(0.02, ((1, 0, 0), (0, 0, 1)), False)},
@@ -342,3 +387,60 @@ def test_package_defaults():
     assert (vacancy.mode, vacancy.opacity) == ("ghost", 0.35)
     unknown = sheet.site(Site(3, "Og", (0.0, 0.0, 0.0)))
     assert unknown.radius == 0.40 and unknown.shape == "sphere"
+
+
+def reversed_bond(bond):
+    return bond._replace(a=bond.b, b=bond.a, shift=tuple(-x for x in bond.shift))
+
+
+def colour_at_site(paint, bond, site_id):
+    return paint[0][1] if bond.a == site_id else paint[-1][1]
+
+
+def test_paint_does_not_depend_on_end_order():  # F0b.10, round 4 #3
+    base = diamond()
+    vacancy = central_site(base)
+    nv = base.with_vacancy(vacancy)
+    nitrogen = other_end(nv.vacancy_bonds()[0], vacancy)
+    nv = nv.with_substitution(nitrogen, "N")
+    project = StyleLayer(
+        bonds={"C-N": Style(color=(RED, GREEN, BLUE)), "C-C": Style(color=(RED, BLUE))},
+        vacancy_bonds={"default": Style(color=(RED, BLUE))},
+        species={"N": Style(color=GREEN)},
+    )
+    sheet = StyleSheet((package_layer(), project))
+    cn = next(b for b in nv.bonds() if nitrogen in (b.a, b.b))
+    cc = next(b for b in nv.bonds() if nitrogen not in (b.a, b.b))
+    vb = nv.vacancy_bonds()[0]
+    for bond, site, expected in (
+        (cn, nitrogen, BLUE),
+        (cc, min(cc.a, cc.b), RED),
+        (vb, vacancy, BLUE),
+    ):
+        for representation in (bond, reversed_bond(bond)):
+            paint = sheet.bond_paint(nv, representation)
+            assert colour_at_site(paint, representation, site) == expected
+    # A gradient between different end colours keeps each colour at its own end.
+    gradient = StyleSheet((package_layer(), replace(project, bonds={"C-N": Style(color=GRADIENT)})))
+    for representation in (cn, reversed_bond(cn)):
+        paint = gradient.bond_paint(nv, representation)
+        assert colour_at_site(paint, representation, nitrogen) == GREEN
+
+
+def test_paint_at_interpolates_and_jumps():
+    stops = ((0.0, RED), (0.5, RED), (0.5, BLUE), (1.0, BLUE))
+    assert paint_at(stops, 0.25) == RED and paint_at(stops, 0.75) == BLUE
+    assert paint_at(stops, 0.5) == BLUE  # the colour after the jump, no division by zero
+    assert paint_at(((0.0, RED), (1.0, BLUE)), 0.5) == (0.5, 0.0, 0.5)
+
+
+def test_pattern_segments():
+    assert pattern_segments("solid", 1.5, 0.1) == [(0.0, 1.0)]
+    assert pattern_segments("dashed", 0.3, 0.1) == [(0.0, 1.0)]  # too short: drawn whole
+    for pattern in ("dashed", "dotted", "dashdot"):
+        segments = pattern_segments(pattern, 1.545, 0.06)
+        assert len(segments) > 1
+        assert all(0 <= t0 < t1 <= 1 for t0, t1 in segments)
+        assert segments[0][0] == pytest.approx(1 - segments[-1][1])  # centred
+    dots = pattern_segments("dotted", 1.545, 0.06)
+    assert all((t1 - t0) * 1.545 == pytest.approx(0.12) for t0, t1 in dots)

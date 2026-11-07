@@ -164,10 +164,15 @@ Akceptacja (po rundzie 3):
    i nieposortowana para → błąd; to samo dla obiektów z Pythona; `orbitals.default` to zwykłe ID.
 8. Round-trip YAML ze wszystkimi kategoriami; sekcja `style` w formacie z F0 nadal się wczytuje.
 9. Domyślny kolor Si różny od O.
+10. Gradienty i wzory (prośba prelegenta 2026-11-07): `gradient` i lista punktów dają poprawne
+    punkty (t, RGB) w kierunku z D23 niezależnie od kolejności końców (`(a, b, S)` i `(b, a, −S)`
+    dla C–N, C–C i atom–wakancja); interpolacja ze skokiem przy powtórzonym `t`; geometria wzorów
+    (wyśrodkowane, krótkie wiązanie w całości, kropka o średnicy grubości); wzory tylko dla
+    wiązań; lista z jednym kolorem → błąd; round-trip YAML.
 
 **Budżet:** ~2 h, raport przy 4 h.
 
-**Wynik (2026-11-07): zamknięta.** Kryteria w `tests/test_style.py`; razem 65 testów zielonych.
+**Wynik (2026-11-07): zamknięta.** Kryteria w `tests/test_style.py`; razem 73 testy zielone.
 
 ## F1 — kryształ w manimgl + animacje semantyczne + B3 minimalne
 
@@ -189,6 +194,9 @@ Akceptacja:
 3. B3: zdarzenie CE i zdarzenie w klipie GL zgrane w granicy 1 klatki (sprawdzone na klatkach
    wyjściowego mp4).
 4. Próba prelegenta: każda z trzech animacji wygląda inaczej i czytelnie.
+5. Styl z D23 w renderze (runda 4): gradient z przezroczystością, wzory dashed/dotted/dashdot
+   dla obu kształtów (cylinder, line), gradient na wiązaniu do obrazu periodycznego liczony na
+   całej długości — scena testowa i zrzut w `reports/`.
 
 **Budżet:** ~8 h, raport przy 16 h.
 

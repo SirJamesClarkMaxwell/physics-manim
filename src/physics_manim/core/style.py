@@ -12,6 +12,7 @@ atom stays when the atom becomes a vacancy.
 
 from __future__ import annotations
 
+import itertools
 import math
 import os
 from dataclasses import dataclass, field, fields
@@ -27,10 +28,12 @@ from physics_manim.core.structure import Bond, Site, Structure, pair_key
 Rgb = tuple[float, float, float]
 
 ATOM_SHAPES = ("sphere", "cube", "octahedron", "tetrahedron")
-BOND_SHAPES = ("cylinder", "line", "dashed")
-MODES = ("solid", "ghost", "wireframe")
+BOND_SHAPES = ("cylinder", "line")
+PATTERNS = ("solid", "dashed", "dotted", "dashdot")  # bonds only
+MODES = ("solid", "ghost", "wireframe")  # atoms and vacancies only
 DEFAULT = "default"  # category-wide entry in species, vacancies, bonds, vacancy_bonds
-ENDS = "ends"  # bond colour: each half takes the colour of its end
+ENDS = "ends"  # bond colour: each half takes the colour of its end, split in the middle
+GRADIENT = "gradient"  # bond colour: smooth blend from one end colour to the other
 GLOBAL_STYLE_ENV = "PHYSICS_MANIM_STYLE"
 SCHEMA_VERSION = 1
 
@@ -39,16 +42,18 @@ SCHEMA_VERSION = 1
 class Style:
     """Display fields; ``None`` keeps the value of the layer below.
 
-    ``radius`` is in Å for every shape: an atom's display radius, half the thickness of a bond
-    (cylinder, line or dashed). ``color`` of a bond may be :data:`ENDS`.
+    ``radius`` is in Å for every shape: an atom's display radius, half the thickness of a bond.
+    A bond's ``color`` is an RGB triple, :data:`ENDS`, :data:`GRADIENT` or a tuple of two or more
+    RGB stops spread evenly along the bond (see :meth:`StyleSheet.bond_paint` for direction).
     """
 
-    color: Rgb | str | None = None  # RGB channels in [0, 1]
+    color: Rgb | str | tuple[Rgb, ...] | None = None  # RGB channels in [0, 1]
     radius: float | None = None
     shape: str | None = None
     mode: str | None = None  # atoms and vacancies only
     opacity: float | None = None  # 0 transparent, 1 opaque
     visible: bool | None = None
+    pattern: str | None = None  # bonds only
 
     def over(self, below: Style) -> Style:
         """This style on top of ``below``: set fields win."""
@@ -91,10 +96,22 @@ def _check_bool(value, path: str) -> None:
         raise ValueError(f"{path}: {value!r} is not true or false")  # noqa: TRY004 - config error
 
 
+def _is_stops(color) -> bool:
+    return isinstance(color, tuple) and len(color) > 0 and isinstance(color[0], tuple)
+
+
 def _check_style(style: Style, path: str, bond: bool) -> None:
     shapes = BOND_SHAPES if bond else ATOM_SHAPES
-    if style.color is not None and not (bond and style.color == ENDS):
+    if bond and _is_stops(style.color):
+        if len(style.color) < 2:
+            raise ValueError(f"{path}.color: a gradient needs at least two RGB stops")
+        for stop in style.color:
+            _check_rgb(stop, f"{path}.color")
+    elif style.color is not None and not (bond and style.color in (ENDS, GRADIENT)):
         _check_rgb(style.color, f"{path}.color")
+    if style.pattern is not None and (not bond or style.pattern not in PATTERNS):
+        allowed = f"one of {PATTERNS}" if bond else "atoms and vacancies take no pattern"
+        raise ValueError(f"{path}.pattern: {style.pattern!r} is not allowed ({allowed})")
     if style.radius is not None:
         _check_number(style.radius, f"{path}.radius", 0)
     if style.shape is not None and style.shape not in shapes:
@@ -197,18 +214,88 @@ class StyleSheet:
             result = Style(visible=False).over(result)
         return result
 
-    def bond_colors(self, structure: Structure, bond: Bond) -> tuple[Rgb, Rgb]:
-        """Colours of the halves at ``bond.a`` and ``bond.b``, from the final end styles."""
+    def bond_paint(self, structure: Structure, bond: Bond) -> tuple[tuple[float, Rgb], ...]:
+        """Colour stops ``(t, rgb)`` along the bond, ``t = 0`` at ``bond.a``, ``t = 1`` at ``bond.b``.
+
+        ``t`` runs over the whole bond, also when ``b`` is a periodic image. Between stops RGB is
+        interpolated linearly (:func:`paint_at`); a repeated ``t`` is a colour jump. Opacity is
+        the bond's own, never taken from its ends. End colours come from the final styles of both
+        end sites (vacancies too). Explicit stops run from the atom to the vacancy on a vacancy
+        bond, otherwise from the element first in the pair key (``C`` in ``C-N``), and from the
+        lower site ID between equal elements, so a bond's paint does not depend on which end it
+        lists first.
+        """
         color = self.bond(structure, bond).color
-        if color is not None and color != ENDS:
-            return (color, color)
-        return (self.site(structure.site(bond.a)).color, self.site(structure.site(bond.b)).color)
+        a, b = structure.site(bond.a), structure.site(bond.b)
+        start, end = self.site(a).color, self.site(b).color
+        if color == ENDS:
+            return ((0.0, start), (0.5, start), (0.5, end), (1.0, end))
+        if color == GRADIENT:
+            return ((0.0, start), (1.0, end))
+        if _is_stops(color):
+            if a.is_vacancy:
+                flip = True
+            elif b.is_vacancy:
+                flip = False
+            elif a.species != b.species:
+                flip = a.species > b.species
+            else:
+                flip = a.id > b.id
+            if flip:
+                color = tuple(reversed(color))
+            last = len(color) - 1
+            return tuple((i / last, stop) for i, stop in enumerate(color))
+        return ((0.0, color), (1.0, color))
 
     def orbital(self, orbital_id: str) -> OrbitalStyle:
         for layer in reversed(self.layers):
             if orbital_id in layer.orbitals:
                 return layer.orbitals[orbital_id]
         return OrbitalStyle()
+
+
+def paint_at(stops: tuple[tuple[float, Rgb], ...], t: float) -> Rgb:
+    """Colour at ``t`` in [0, 1]; at a jump (repeated ``t``) the colour after the jump."""
+    for (t0, c0), (t1, c1) in itertools.pairwise(stops):
+        if t0 <= t < t1:
+            w = (t - t0) / (t1 - t0)
+            return tuple(a + (b - a) * w for a, b in zip(c0, c1, strict=True))
+    return stops[-1][1]
+
+
+# Pattern geometry along a bond, in Å (SPEC D23). A dot is a ball as wide as the bond.
+DASH = 0.30
+GAP = 0.20
+DOT_GAP = 0.12
+
+
+def pattern_segments(pattern: str, length: float, radius: float) -> list[tuple[float, float]]:
+    """Drawn pieces ``(t0, t1)`` of a bond of ``length`` Å and half-thickness ``radius`` Å.
+
+    The pattern is centred on the bond midpoint so both ends look alike, and a bond too short
+    for one period is drawn whole: a pattern never makes a bond disappear. Dots are pieces of
+    length ``2 * radius``.
+    """
+    if pattern == "solid" or length <= 0:
+        return [(0.0, 1.0)]
+    dot = 2 * radius
+    pieces = {
+        "dashed": [(DASH, GAP)],
+        "dotted": [(dot, DOT_GAP)],
+        "dashdot": [(DASH, GAP), (dot, GAP)],
+    }[pattern]
+    period = sum(on + off for on, off in pieces)
+    if length < period:
+        return [(0.0, 1.0)]
+    count = int((length + pieces[-1][1]) // period)
+    used = count * period - pieces[-1][1]
+    position = (length - used) / 2
+    segments = []
+    for _ in range(count):
+        for on, off in pieces:
+            segments.append((position / length, (position + on) / length))
+            position += on + off
+    return segments
 
 
 # --- YAML ------------------------------------------------------------------------------------
@@ -225,7 +312,9 @@ def _check_keys(mapping: dict, allowed: set[str], where: str) -> None:
 
 def _style_out(style: Style) -> dict:
     out = {f.name: getattr(style, f.name) for f in fields(Style)}
-    if isinstance(style.color, tuple):
+    if _is_stops(style.color):
+        out["color"] = [list(stop) for stop in style.color]
+    elif isinstance(style.color, tuple):
         out["color"] = list(style.color)
     return {key: value for key, value in out.items() if value is not None}
 
@@ -234,7 +323,7 @@ def _style_in(data: dict, where: str) -> Style:
     _check_keys(data, _STYLE_KEYS, where)
     color = data.get("color")
     if isinstance(color, list):
-        color = tuple(color)
+        color = tuple(tuple(c) if isinstance(c, list) else c for c in color)
     return Style(**{**data, "color": color})
 
 

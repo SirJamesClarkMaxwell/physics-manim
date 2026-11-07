@@ -95,7 +95,7 @@ style:
     default: {color: [0.72, 0.20, 0.82], radius: 0.45, shape: sphere, mode: ghost, opacity: 0.35, visible: true}
   bonds:
     # `ends`: each half takes the colour of its end site, as in Defect-Studio.
-    default: {color: ends, radius: 0.10, shape: cylinder, opacity: 1.0, visible: true}
+    default: {color: ends, radius: 0.10, shape: cylinder, pattern: solid, opacity: 1.0, visible: true}
   vacancy_bonds:
     # `ends`: the atom half takes the atom colour, the vacancy half the vacancy colour.
-    default: {color: ends, radius: 0.06, shape: dashed, opacity: 0.6, visible: true}
+    default: {color: ends, radius: 0.06, shape: cylinder, pattern: dashed, opacity: 0.6, visible: true}

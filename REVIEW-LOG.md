@@ -388,3 +388,49 @@ Wszystkie 12 przyjęte; D23 przepisana, F0b ma nowe kryteria 1–9.
   więc także dla obiektów z Pythona; promień w Å dla każdego kształtu; F0b.7.
 - **#12** Ścieżka globalna: `~` rozwijane, jawnie wskazany brakujący plik → błąd, domyślnie
   `$XDG_CONFIG_HOME` albo `~/.config` na każdym systemie; F0b.2.
+
+---
+
+## Runda 4 — codex, 2026-11-07: gradienty i wzory wiązań (D23)
+
+Recenzent: `codex exec -s read-only` (codex-cli 0.160.0). Zakres: niezacommitowany diff po prośbie
+prelegenta „Kolory wiązań: wspieramy również gradienty, dashed, dotted itd”. Odpowiedź bez zmian.
+
+1. **[WAZNE] Wzory nie mają określonej geometrii.**
+
+   **Dowod:** [style.py:55](D:/Programming/Python/manim/manim-ssp/src/physics_manim/core/style.py:55) przechowuje wyłącznie nazwę `pattern`. D23 nie określa długości kreski, przerwy, kropki ani jednostek. Próby `dash_length: 0.2` i `dot_length: 0.1` kończą się `unknown keys`.
+
+   **Konsekwencja:** dla tego samego wiązania `cylinder + dashdot` renderer musi sam wymyślić proporcje i sposób rozmieszczenia wzoru. Nie wiadomo też, jak wzór zachowuje się na wiązaniu krótszym od pojedynczej kreski.
+
+   **Poprawka:** ustalić w D23 minimalną geometrię każdego wzoru, jednostki i zachowanie krótkich wiązań. Wystarczą jawne stałe; jeśli długości mają podlegać nadpisaniom, dodać pola z walidacją i dziedziczeniem.
+
+2. **[WAZNE] Odbiór F1 nadal pozwala pominąć gradienty i nowe wzory.**
+
+   **Dowod:** [PLAN.md:177](D:/Programming/Python/manim/manim-ssp/PLAN.md:177) wymienia dwukolorowe połówki; kryteria F1 sprawdzają demo i wydajność. Nowe F0b.10 sprawdza tylko punkty RGB i enumy. Tymczasem [style.py:229](D:/Programming/Python/manim/manim-ssp/src/physics_manim/core/style.py:229) reprezentuje `ends` przez dwa różne kolory przy tym samym `t=0.5`, a gradient zwraca bez informacji o interpretacji przezroczystości.
+
+   **Konsekwencja:** F1 może zaliczyć odbiór, renderując wyłącznie połówki. Zwykła interpolacja między kolejnymi punktami `ends` może też dzielić przez zero. Nie ustalono, czy np. gradient do wakancji o `opacity=0.35` używa jednolitego opacity wiązania, czy przezroczystości końców.
+
+   **Poprawka:** dopisać kontrakt: powtórzone `t` oznacza skok koloru; określić interpolację RGB oraz źródło opacity. Do odbioru F1 dodać gradient z przezroczystością, wzory dla obu kształtów oraz gradient do obrazu periodycznego, liczony na całej długości wiązania.
+
+3. **[DROBNE] Test kierunku gradientu nie chroni deklarowanej niezależności od kolejności końców.**
+
+   **Dowod:** [test_style.py:244](D:/Programming/Python/manim/manim-ssp/tests/test_style.py:244) wybiera pojedyncze wiązanie C–N i pojedyncze atom–wakancja, bez sprawdzenia odwróconej reprezentacji. Przypadek `gradient` dotyczy C–C o identycznych kolorach, więc przejdzie nawet po zamianie kolorów końców. Brakuje też jawnego testu listy kolorów między równymi pierwiastkami; reguła „od `bond.a`” występuje w docstringu, lecz nie w D23.
+
+   **Konsekwencja:** usunięcie części warunku odwracającego punkty może pozostawić test zielony. Podobnie błędne pobranie obu kolorów gradientu z jednego końca.
+
+   **Poprawka:** sprawdzić pary `(a,b,S)` i `(b,a,-S)` dla C–N oraz atom–wakancja, gradient między różnymi kolorami końcowymi i listę punktów dla C–C. Dopisać regułę równych pierwiastków do D23.
+
+Weryfikacja: 31 testów przeszło po wyłączeniu autouse fixture; dodatkowe asercje w pamięci sprawdziły odwracanie końców, przesunięcie periodyczne, dziedziczenie wzoru i koloru oraz YAML RGB/list punktów.
+
+Nie zmieniałem plików. Pełny pytest blokuje zapis katalogów tymczasowych; renderów GPU nie sprawdzałem, więc wygląd i przezroczystość pozostają niezweryfikowane.
+
+### Co weszło do planu
+
+Wszystkie 3 przyjęte.
+
+- **#1** D23: geometria wzorów w Å, wyśrodkowanie, krótkie wiązanie w całości;
+  `core.style.pattern_segments`.
+- **#2** D23: interpolacja liniowa RGB, powtórzone `t` = skok (`paint_at`), przezroczystość
+  z wiązania, `t` po całej długości do obrazu; F1.5 sprawdza to w renderze.
+- **#3** Między równymi pierwiastkami od niższego ID (kod i D23); testy odwróconej reprezentacji
+  dla C–N, C–C i atom–wakancja oraz gradientu o różnych kolorach końców.

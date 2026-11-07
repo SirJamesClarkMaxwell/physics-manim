@@ -95,11 +95,21 @@ Decyzje D-n zmieniamy tylko z podanym powodem; zmiana → runda recenzji codex (
     posortowana para (`C-N`), wiązania do wakancji per pierwiastek atomu. `sites` i `orbitals` —
     tylko dokładne ID, tylko w projekcie.
   - Pola: kolor, promień (Å dla każdego kształtu; dla wiązania połowa grubości), kształt
-    (atom/wakancja: sphere, cube, octahedron, tetrahedron; wiązanie: cylinder, line, dashed),
-    tryb (solid, ghost, wireframe — atomy i wakancje), przezroczystość, widoczność; wartości
-    walidowane (RGB w [0, 1], liczby skończone, prawdziwe bool), także dla obiektów z Pythona.
-    Kolor wiązania `ends` = połówki w kolorach końcowych stylów obu site'ów (także wakancji);
-    to wartość domyślna pakietu, odrębna od dziedziczenia.
+    (atom/wakancja: sphere, cube, octahedron, tetrahedron; wiązanie: cylinder, line), wzór
+    linii (tylko wiązania: solid, dashed, dotted, dashdot), tryb (solid, ghost, wireframe —
+    atomy i wakancje), przezroczystość, widoczność; wartości walidowane (RGB w [0, 1], liczby
+    skończone, prawdziwe bool), także dla obiektów z Pythona.
+  - Kolor wiązania (2026-11-07, prośba prelegenta o gradienty): RGB; `ends` = połówki w kolorach
+    końcowych stylów obu site'ów (także wakancji; domyślne pakietu, odrębne od dziedziczenia);
+    `gradient` = płynne przejście między tymi kolorami; lista ≥ 2 kolorów = gradient przez
+    punkty rozłożone równo, od atomu do wakancji, a między atomami od pierwiastka pierwszego
+    w kluczu pary (`C` w `C-N`), między równymi pierwiastkami od niższego ID — wynik nie zależy
+    od kolejności końców. Rdzeń daje rendererowi listę punktów (t, RGB) od `a` do `b`, `t` po
+    całej długości (także do obrazu periodycznego); RGB interpolowane liniowo, powtórzone `t` =
+    skok koloru; przezroczystość zawsze z wiązania, nie z końców (runda 4).
+  - Geometria wzorów (Å, wzdłuż wiązania): kreska 0.30, przerwa 0.20; kropka = kula o średnicy
+    grubości wiązania, przerwa 0.12; dashdot = kreska, przerwa, kropka, przerwa. Wzór wyśrodkowany
+    na wiązaniu; wiązanie krótsze od jednego okresu rysowane w całości (runda 4).
   - Nadpisanie site'u należy do site'u bez względu na obsadzenie (zostaje po wakancji).
   - Wiązanie widoczne tylko, gdy oba jego site'y są widoczne (logicznie; nierysowany obraz
     periodyczny nie ukrywa wiązania).
