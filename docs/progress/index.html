@@ -123,130 +123,375 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
 {
   "updated": "2026-11-07",
   "branch": "dev",
-  "commit": "46cd152",
-  "now": "F0b zamknięta, następna F1",
-  "tests": "65 zielonych",
+  "commit": "0dd15f8",
+  "now": "F1 czeka na Twoją ocenę animacji",
+  "tests": "76 zielonych",
   "phases": [
     {
-      "id": "F0", "name": "Rdzeń struktury", "status": "done", "budget": "~6 h",
+      "id": "F0",
+      "name": "Rdzeń struktury",
+      "status": "done",
+      "budget": "~6 h",
       "goal": "Struktura z ID, wakancje, podstawienia, sąsiedzi, wiązania i config YAML v1. Bez Manima.",
       "criteria": [
-        ["Diament 3×3×3: 1. powłoka 4 × 1.545 Å, 2. powłoka 12 × 2.523 Å", true],
-        ["Wakancja i podstawienie nie zmieniają ID site'ów", true],
-        ["Wiązania w diamencie 3×3×3: 432, po wakancji 428", true],
-        ["Round-trip YAML po wakancji i podstawieniu C→N", true],
-        ["Rdzeń bez importu Manima (reguła ruff TID251)", true],
-        ["CH4 tym samym kodem: 4 wiązania C–H po 1.090 Å", true],
-        ["Małe komórki: prymityw diamentu, łańcuch z PBC tylko w osi x", true],
-        ["Molekuła w pudełku bez PBC: brak wiązań przez ściany", true],
-        ["`base()` i edycje po kolei dają `structure()`", true],
-        ["Rekordy orbitali: round-trip, błędne referencje dają błąd", true]
+        [
+          "Diament 3×3×3: 1. powłoka 4 × 1.545 Å, 2. powłoka 12 × 2.523 Å",
+          true
+        ],
+        [
+          "Wakancja i podstawienie nie zmieniają ID site'ów",
+          true
+        ],
+        [
+          "Wiązania w diamencie 3×3×3: 432, po wakancji 428",
+          true
+        ],
+        [
+          "Round-trip YAML po wakancji i podstawieniu C→N",
+          true
+        ],
+        [
+          "Rdzeń bez importu Manima (reguła ruff TID251)",
+          true
+        ],
+        [
+          "CH4 tym samym kodem: 4 wiązania C–H po 1.090 Å",
+          true
+        ],
+        [
+          "Małe komórki: prymityw diamentu, łańcuch z PBC tylko w osi x",
+          true
+        ],
+        [
+          "Molekuła w pudełku bez PBC: brak wiązań przez ściany",
+          true
+        ],
+        [
+          "`base()` i edycje po kolei dają `structure()`",
+          true
+        ],
+        [
+          "Rekordy orbitali: round-trip, błędne referencje dają błąd",
+          true
+        ]
       ]
     },
     {
-      "id": "F0b", "name": "Styl warstwowy i wiązania do wakancji", "status": "done", "budget": "~2 h",
+      "id": "F0b",
+      "name": "Styl warstwowy i wiązania do wakancji",
+      "status": "done",
+      "budget": "~2 h",
       "goal": "Wygląd nadpisywany globalnie, per projekt, per pierwiastek i per atom: kolor, promień, kształt, tryb, przezroczystość. Wakancje i wiązania do wakancji mają te same poziomy.",
       "criteria": [
-        ["Kolejność warstw: pakiet < globalny < projekt < atom, także przy konflikcie tego samego pola", true],
-        ["Globalny plik stylu i jego zamrożona kopia w projekcie (powtarzalny render)", true],
-        ["Wiązania do wakancji: 4 po 1.545 Å, po C→N 3 do C i 1 do N, także przez obrazy periodyczne", true],
-        ["Ukryte wiązanie wygrywa z ręcznym", true],
-        ["Połówki wiązań w kolorach końców; wiązanie znika z ukrytym atomem", true],
-        ["Styl nadany atomowi zostaje, gdy atom staje się wakancją", true],
-        ["Walidacja: kształt, tryb, kolor RGB, liczby, zakresy", true],
-        ["Round-trip YAML ze wszystkimi kategoriami; stary format F0 dalej działa", true],
-        ["Krzem ma własny kolor (w Defect-Studio był jak tlen)", true]
+        [
+          "Kolejność warstw: pakiet < globalny < projekt < atom, także przy konflikcie tego samego pola",
+          true
+        ],
+        [
+          "Globalny plik stylu i jego zamrożona kopia w projekcie (powtarzalny render)",
+          true
+        ],
+        [
+          "Wiązania do wakancji: 4 po 1.545 Å, po C→N 3 do C i 1 do N, także przez obrazy periodyczne",
+          true
+        ],
+        [
+          "Ukryte wiązanie wygrywa z ręcznym",
+          true
+        ],
+        [
+          "Połówki wiązań w kolorach końców; wiązanie znika z ukrytym atomem",
+          true
+        ],
+        [
+          "Styl nadany atomowi zostaje, gdy atom staje się wakancją",
+          true
+        ],
+        [
+          "Walidacja: kształt, tryb, kolor RGB, liczby, zakresy",
+          true
+        ],
+        [
+          "Round-trip YAML ze wszystkimi kategoriami; stary format F0 dalej działa",
+          true
+        ],
+        [
+          "Krzem ma własny kolor (w Defect-Studio był jak tlen)",
+          true
+        ],
+        [
+          "Gradienty, wzory linii (dashed, dotted, dashdot), kolory niezależne od kolejności końców",
+          true
+        ]
       ]
     },
     {
-      "id": "F1", "name": "Kryształ w manimgl i pierwsze animacje", "status": "waiting", "budget": "~8 h",
+      "id": "F1",
+      "name": "Kryształ w manimgl i pierwsze animacje",
+      "status": "active",
+      "budget": "~8 h",
       "goal": "Mobject `Structure`, animacje `ShowNeighbors`, `CreateVacancy`, `Substitute`, pomiar 1000 atomów, klip GL w scenie CE.",
       "criteria": [
-        ["Demo diament → sąsiedzi → wakancja → N renderuje się do mp4", false],
-        ["1000 atomów: budowa ≤ 5 s, podgląd ≥ 30 fps, render ≤ 1 s/klatkę", false],
-        ["Klip GL w scenie CE zgrany co do klatki", false],
-        ["Twoja ocena: trzy animacje wyglądają różnie i czytelnie", false]
+        [
+          "Demo diament → sąsiedzi → wakancja → N renderuje się do mp4 1080p",
+          true
+        ],
+        [
+          "1000 atomów: budowa 3.9 s (≤ 5 s), podgląd 257 kl/s (≥ 30), render 0.23 s/klatkę (≤ 1 s)",
+          true
+        ],
+        [
+          "Klip GL w scenie CE zgrany co do klatki (różnica 0)",
+          true
+        ],
+        [
+          "Twoja ocena: trzy animacje wyglądają różnie i czytelnie",
+          false
+        ],
+        [
+          "Style wiązań w renderze: gradienty z przezroczystością, wzory, oba kształty, obrazy periodyczne",
+          true
+        ]
       ]
     },
     {
-      "id": "F6", "name": "Studio minimalne", "status": "waiting", "budget": "~12 h",
+      "id": "F6",
+      "name": "Studio minimalne",
+      "status": "waiting",
+      "budget": "~12 h",
       "goal": "Okno ImGui z widokiem manimgl: wybierasz, co widać i jak, zapis do YAML.",
       "criteria": [
-        ["POSCAR → zaznaczanie myszą → ukryj/pokaż, wakancja, podstawienie, wiązania, kolor/promień → YAML", false],
-        ["`Structure.from_config` daje tę samą scenę co edytor", false],
-        ["Undo/redo każdej operacji", false],
-        ["To samo dla molekuły z pliku XYZ", false]
+        [
+          "POSCAR → zaznaczanie myszą → ukryj/pokaż, wakancja, podstawienie, wiązania, kolor/promień → YAML",
+          false
+        ],
+        [
+          "`Structure.from_config` daje tę samą scenę co edytor",
+          false
+        ],
+        [
+          "Undo/redo każdej operacji",
+          false
+        ],
+        [
+          "To samo dla molekuły z pliku XYZ",
+          false
+        ]
       ]
     },
     {
-      "id": "F2a", "name": "Orbitale potrzebne NV⁻", "status": "waiting", "budget": "~12 h",
+      "id": "F2a",
+      "name": "Orbitale potrzebne NV⁻",
+      "status": "waiting",
+      "budget": "~12 h",
       "goal": "Orbitale wodoropodobne z Z_eff, hybrydy sp³, LCAO, izopowierzchnie, animacje orbitali, panel w Studio.",
       "criteria": [
-        ["Normalizacja R_nl dla C i N 2s, 2p", false],
-        ["Zgodność z próbkami Defect-Studio", false],
-        ["Hybrydy sp³: ortonormalne w tetraedrze, macierz Grama w odkształconej geometrii", false],
-        ["Baza orbitali końcowych: C†SC = I", false],
-        ["Mesh kuli poza początkiem układu: pole w granicy 1%", false],
-        ["Interpolacja orbitali z normą 1, bez przejścia przez zero", false],
-        ["Przezroczystość: 4 widoki do Twojej oceny", false],
-        ["Klatka 64³ × 4 orbitale: render ≤ 1 s", false],
-        ["Demo: sp³ z 2s + 2p, σ/σ* z dwóch sp³", false],
-        ["CH4: hybrydy z sąsiadów wskazują na 4 H", false],
-        ["Orbital ze Studio → YAML → ten sam orbital w scenie", false],
-        ["Undo/redo orbitali w Studio", false]
+        [
+          "Normalizacja R_nl dla C i N 2s, 2p",
+          false
+        ],
+        [
+          "Zgodność z próbkami Defect-Studio",
+          false
+        ],
+        [
+          "Hybrydy sp³: ortonormalne w tetraedrze, macierz Grama w odkształconej geometrii",
+          false
+        ],
+        [
+          "Baza orbitali końcowych: C†SC = I",
+          false
+        ],
+        [
+          "Mesh kuli poza początkiem układu: pole w granicy 1%",
+          false
+        ],
+        [
+          "Interpolacja orbitali z normą 1, bez przejścia przez zero",
+          false
+        ],
+        [
+          "Przezroczystość: 4 widoki do Twojej oceny",
+          false
+        ],
+        [
+          "Klatka 64³ × 4 orbitale: render ≤ 1 s",
+          false
+        ],
+        [
+          "Demo: sp³ z 2s + 2p, σ/σ* z dwóch sp³",
+          false
+        ],
+        [
+          "CH4: hybrydy z sąsiadów wskazują na 4 H",
+          false
+        ],
+        [
+          "Orbital ze Studio → YAML → ten sam orbital w scenie",
+          false
+        ],
+        [
+          "Undo/redo orbitali w Studio",
+          false
+        ]
       ]
     },
     {
-      "id": "F3", "name": "Teoria grup, minimum", "status": "waiting", "budget": "~5 h",
+      "id": "F3",
+      "name": "Teoria grup, minimum",
+      "status": "waiting",
+      "budget": "~5 h",
       "goal": "Operator rzutowy dla dowolnej grupy z danych, SALC, grupa site'u także dla wakancji.",
       "criteria": [
-        ["NV⁻: Γσ = 2A1 ⊕ E", false],
-        ["Podprzestrzenie irrep: domknięcie, tablica mnożenia, ślady", false],
-        ["Grupa site'u w NV rozpoznana jako 3m (C3v)", false],
-        ["Baza {a₁′, a₁, e_x, e_y}: C†SC = I", false],
-        ["Wakancja w czystym diamencie: -43m (Td), Γσ = A1 ⊕ T2", false]
+        [
+          "NV⁻: Γσ = 2A1 ⊕ E",
+          false
+        ],
+        [
+          "Podprzestrzenie irrep: domknięcie, tablica mnożenia, ślady",
+          false
+        ],
+        [
+          "Grupa site'u w NV rozpoznana jako 3m (C3v)",
+          false
+        ],
+        [
+          "Baza {a₁′, a₁, e_x, e_y}: C†SC = I",
+          false
+        ],
+        [
+          "Wakancja w czystym diamencie: -43m (Td), Γσ = A1 ⊕ T2",
+          false
+        ]
       ]
     },
     {
-      "id": "F4", "name": "Stany wieloelektronowe", "status": "waiting", "budget": "~6 h",
+      "id": "F4",
+      "name": "Stany wieloelektronowe",
+      "status": "waiting",
+      "budget": "~6 h",
       "goal": "Wyznaczniki Slatera dla N elektronów, stany NV⁻, diagramy poziomów i obsadzeń w CE.",
       "criteria": [
-        ["S² i S_z dla każdego pokazywanego stanu (reszta ≤ 1e-10)", false],
-        ["Gęstość aktywna 4, pełna 6, spinowa ³A₂ = 2", false],
-        ["¹E i ³E sprawdzane jako całe podprzestrzenie", false],
-        ["Każda energia na diagramie ma cytowane źródło", false],
-        ["2 elektrony w 2 orbitalach: S² = 2 (×3) i 0 (×3)", false]
+        [
+          "S² i S_z dla każdego pokazywanego stanu (reszta ≤ 1e-10)",
+          false
+        ],
+        [
+          "Gęstość aktywna 4, pełna 6, spinowa ³A₂ = 2",
+          false
+        ],
+        [
+          "¹E i ³E sprawdzane jako całe podprzestrzenie",
+          false
+        ],
+        [
+          "Każda energia na diagramie ma cytowane źródło",
+          false
+        ],
+        [
+          "2 elektrony w 2 orbitalach: S² = 2 (×3) i 0 (×3)",
+          false
+        ]
       ]
     },
     {
-      "id": "F5", "name": "Film NV⁻", "status": "waiting", "budget": "~6 h",
+      "id": "F5",
+      "name": "Film NV⁻",
+      "status": "waiting",
+      "budget": "~6 h",
       "goal": "Diament → wakancja + N → sp³ → SALC → poziomy → wyznaczniki → stany → ZPL 1.945 eV (637 nm).",
       "criteria": [
-        ["Jedno polecenie daje mp4 1080p", false],
-        ["Ponowny render daje identyczne klatki", false],
-        ["Klip GL i scena CE zgrane co do klatki", false],
-        ["Twoja ocena filmu", false],
-        ["Start od czystego diamentu, koniec zgodny z configiem ze Studio; zero kodu NV⁻ w src/", false]
+        [
+          "Jedno polecenie daje mp4 1080p",
+          false
+        ],
+        [
+          "Ponowny render daje identyczne klatki",
+          false
+        ],
+        [
+          "Klip GL i scena CE zgrane co do klatki",
+          false
+        ],
+        [
+          "Twoja ocena filmu",
+          false
+        ],
+        [
+          "Start od czystego diamentu, koniec zgodny z configiem ze Studio; zero kodu NV⁻ w src/",
+          false
+        ]
       ]
     }
   ],
   "side": [
     {
-      "id": "F2b", "name": "Pełny katalog orbitali", "status": "waiting", "budget": "~4 h",
+      "id": "F2b",
+      "name": "Pełny katalog orbitali",
+      "status": "waiting",
+      "budget": "~4 h",
       "goal": "Dowolne n, l, m; sp, sp²; σ/σ*, π/π*, δ/δ*. Nie blokuje filmu.",
       "criteria": [
-        ["Normalizacja R_nl dla n ≤ 6, Y_lm dla l ≤ 4", false],
-        ["sp 180°, sp² 120°, ortonormalność", false],
-        ["Symetria σ, π, δ względem osi wiązania", false],
-        ["Orbital antywiążący: zero w płaszczyźnie środkowej", false]
+        [
+          "Normalizacja R_nl dla n ≤ 6, Y_lm dla l ≤ 4",
+          false
+        ],
+        [
+          "sp 180°, sp² 120°, ortonormalność",
+          false
+        ],
+        [
+          "Symetria σ, π, δ względem osi wiązania",
+          false
+        ],
+        [
+          "Orbital antywiążący: zero w płaszczyźnie środkowej",
+          false
+        ]
       ]
     }
   ],
-  "demos": [],
-  "toReview": [],
+  "demos": [
+    {
+      "phase": "F1",
+      "title": "Diament: sąsiedzi, wakancja, azot",
+      "text": "Superkomórka 2×2×2 (64 atomy). `ShowNeighbors`: fala z centrum do 1. i 2. powłoki, sąsiedzi rozbłyskują. `CreateVacancy`: wiązania cofają się do sąsiadów, atom unosi się i znika, w jego miejscu duch wakancji i przerywane wiązania. `Substitute`: pierścień przechodzi przez atom, który zmienia się w azot. Kamera powoli krąży.",
+      "video": "demos/f1-diamond-defect.mp4",
+      "poster": "posters/f1-diamond-defect.jpg"
+    },
+    {
+      "phase": "F1",
+      "title": "Style wiązań",
+      "text": "Gradient przez trzy kolory z przezroczystością 0.6, cztery wzory dla walca i linii, domyślne połówki w kolorach końców, płynny gradient kolorów końców i gradient na wiązaniach do obrazów periodycznych (prymityw diamentu).",
+      "image": "posters/f1-bond-styles.png"
+    }
+  ],
+  "toReview": [
+    {
+      "title": "Trzy animacje kryształu (kryterium F1.4)",
+      "text": "Obejrzyj pierwszy film w sekcji Dema. Czy pokazanie sąsiadów, tworzenie wakancji i podstawienie wyglądają różnie i czytelnie? Co zmienić: tempo, kolory, kamerę, wielkość kryształu?"
+    }
+  ],
   "updates": [
     {
-      "date": "2026-11-07", "title": "F0b: własny wygląd na każdym poziomie",
+      "date": "2026-11-07",
+      "title": "F1: kryształ w manimgl i pierwsze animacje",
+      "items": [
+        "Obiekt `Structure` dla manimgl: kula, sześcian, ośmiościan, czworościan; tryby pełny, duch, siatka; wiązania jako walce albo linie z gradientami i wzorami.",
+        "Trzy animacje z własną choreografią: pokazanie sąsiadów, tworzenie wakancji, podstawienie.",
+        "Wydajność 1000 atomów spełnia wszystkie progi z dużym zapasem (raport B1).",
+        "Klip 3D z manimgl w scenie Manim CE trafia co do klatki (raport B3).",
+        "Gradienty i wzory wiązań (prośba z 7.11), recenzja codex runda 4: 3 uwagi, przyjęte.",
+        "Domyślny węgiel jest teraz szary: czarny z Defect-Studio ginął na ciemnym tle Manima."
+      ],
+      "commits": [
+        "4fe3ee5",
+        "0dd15f8"
+      ]
+    },
+    {
+      "date": "2026-11-07",
+      "title": "F0b: własny wygląd na każdym poziomie",
       "items": [
         "Nowa decyzja D23: kolor, promień, kształt (kula, sześcian, ośmiościan, czworościan), tryb (pełny, duch, siatka), przezroczystość i widoczność nadpisywane globalnie, per projekt, per pierwiastek i per atom.",
         "Wakancje i wiązania do wakancji mają własne kategorie stylu; wiązania do wakancji domyślnie przerywane.",
@@ -255,10 +500,13 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
         "Połówki wiązań biorą kolory końców; ukrycie atomu ukrywa jego wiązania.",
         "Recenzja codex, runda 3: 12 uwag, wszystkie przyjęte. Wszystkie kryteria F0b spełnione, 65 testów zielonych."
       ],
-      "commits": ["46cd152"]
+      "commits": [
+        "46cd152"
+      ]
     },
     {
-      "date": "2026-11-07", "title": "F0 zamknięta: rdzeń struktury",
+      "date": "2026-11-07",
+      "title": "F0 zamknięta: rdzeń struktury",
       "items": [
         "Jeden model dla kryształu i molekuły: site'y ze stałymi ID, komórka i PBC niezależne, wakancja jako site bez atomu.",
         "Sąsiedzi i wiązania przez wszystkie obrazy periodyczne: prymityw diamentu ma 4 wiązania, nie 1.",
@@ -267,10 +515,13 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
         "Kolory i promienie atomów z Defect-Studio. Rdzeń nie może importować Manima ani GUI (ruff).",
         "Wszystkie 10 kryteriów F0 spełnione, 33 testy zielone."
       ],
-      "commits": ["6adef96"]
+      "commits": [
+        "6adef96"
+      ]
     },
     {
-      "date": "2026-11-07", "title": "Decyzje i start F0",
+      "date": "2026-11-07",
+      "title": "Decyzje i start F0",
       "items": [
         "Scena CE renderuje przez Cairo; OpenGL w CE dopiero z portem 3D.",
         "Progi wydajności przyjęte.",
@@ -279,48 +530,137 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
         "Recenzja codex, runda 2: 8 uwag, wszystkie w planie.",
         "F0 w toku: dane pierwiastków i stylów z Defect-Studio, model struktury."
       ],
-      "commits": ["e85ea27"]
+      "commits": [
+        "e85ea27"
+      ]
     },
     {
-      "date": "2026-11-06", "title": "Repo, środowisko i plan",
+      "date": "2026-11-06",
+      "title": "Repo, środowisko i plan",
       "items": [
         "main: wizja, brief, licencja MIT.",
         "Środowisko uv na Pythonie 3.13: Manim CE 0.22.1 i manimgl 1.7.2 razem, ImGui, ASE, pymatgen, phonopy, spglib. 15 testów zielonych.",
         "SPEC: decyzje D1–D21.",
         "PLAN pierwszego wycinka (NV⁻) i recenzja codex, runda 1: 15 uwag, 14 przyjętych, 1 częściowo."
       ],
-      "commits": ["1aabd69", "bb81698", "63e3e50"]
+      "commits": [
+        "1aabd69",
+        "bb81698",
+        "63e3e50"
+      ]
     }
   ],
   "reviews": [
-    ["2026-11-06", "Runda 1: SPEC D1–D21, PLAN F0–F6. 15 uwag (3 krytyczne). 14 przyjętych, 1 częściowo: katalog orbitali zostaje, podzielony na F2a i F2b."],
-    ["2026-11-07", "Runda 3: styl warstwowy (D23). 12 uwag, wszystkie przyjęte: powtarzalność renderu przy globalnym stylu, konflikty tego samego pola, kolory połówek wiązań, widoczność wiązań, ukryte przed ręcznymi."],
-    ["2026-11-07", "Runda 2: decyzje z 2026-11-07 i D22. 8 uwag, wszystkie przyjęte: obrazy periodyczne w małych komórkach, grupa pustego site'u, stan przed edycjami, rekordy orbitali, komórka i PBC niezależne."]
+    [
+      "2026-11-07",
+      "Runda 4: gradienty i wzory wiązań. 3 uwagi, przyjęte: geometria wzorów w Å, interpolacja i przezroczystość, kolory niezależne od kolejności końców."
+    ],
+    [
+      "2026-11-06",
+      "Runda 1: SPEC D1–D21, PLAN F0–F6. 15 uwag (3 krytyczne). 14 przyjętych, 1 częściowo: katalog orbitali zostaje, podzielony na F2a i F2b."
+    ],
+    [
+      "2026-11-07",
+      "Runda 3: styl warstwowy (D23). 12 uwag, wszystkie przyjęte: powtarzalność renderu przy globalnym stylu, konflikty tego samego pola, kolory połówek wiązań, widoczność wiązań, ukryte przed ręcznymi."
+    ],
+    [
+      "2026-11-07",
+      "Runda 2: decyzje z 2026-11-07 i D22. 8 uwag, wszystkie przyjęte: obrazy periodyczne w małych komórkach, grupa pustego site'u, stan przed edycjami, rekordy orbitali, komórka i PBC niezależne."
+    ]
   ],
   "decisions": [
-    ["D1", "Seminaria, YouTube, wykłady; publiczne API, instalacja z pip"],
-    ["D2", "Repo po angielsku, dokumenty wewnętrzne po polsku"],
-    ["D3", "Scena CE (Cairo) jako gospodarz, 3D z manimgl przez SceneView"],
-    ["D4", "Renderuje Manim, bez własnego renderera"],
-    ["D5", "Czas wyznacza construct()"],
-    ["D6", "Defect-Studio jako wzorzec do przepisania, nie zależność"],
-    ["D7", "manim-plots, manim-cue, manim-sceneview dopiero przy pierwszym użyciu"],
-    ["D8", "Pierwszy wycinek: NV⁻ z orbitali sp³ i wyznaczników Slatera"],
-    ["D9", "Proces: SPEC, PLAN, recenzja codex przy każdej zmianie"],
-    ["D10", "Testy lokalnie"],
-    ["D11", "Zależności opcjonalne razem z milestone'em"],
-    ["D12", "uv, Python 3.13, piny z manim-cue"],
-    ["D13", "Obiekty użytkowe to mobjecty, fizyka pod spodem bez Manima"],
-    ["D14", "Wiele gałęzi fizyki jako podpakiety"],
-    ["D15", "UI to edytor plików konfiguracyjnych"],
-    ["D16", "Każda operacja fizyczna ma własną animację"],
-    ["D17", "Orbitale: Defect-Studio jako wyznacznik"],
-    ["D18", "Configi w YAML ze schema_version"],
-    ["D19", "Dwa wejścia: physics_manim.gl i physics_manim.ce"],
-    ["D20", "Własne minimum teorii grup do czasu publikacji zewnętrznego pakietu"],
-    ["D21", "Izopowierzchnie: mesher z Defect-Studio przepisany na NumPy"],
-    ["D22", "Implementacja ogólna: kryształ i molekuła jednym modelem, dane zamiast przypadków"],
-    ["D23", "Styl warstwowy: pakiet, globalny plik, projekt, atom; wakancje i wiązania do wakancji tak samo"]
+    [
+      "D1",
+      "Seminaria, YouTube, wykłady; publiczne API, instalacja z pip"
+    ],
+    [
+      "D2",
+      "Repo po angielsku, dokumenty wewnętrzne po polsku"
+    ],
+    [
+      "D3",
+      "Scena CE (Cairo) jako gospodarz, 3D z manimgl przez SceneView"
+    ],
+    [
+      "D4",
+      "Renderuje Manim, bez własnego renderera"
+    ],
+    [
+      "D5",
+      "Czas wyznacza construct()"
+    ],
+    [
+      "D6",
+      "Defect-Studio jako wzorzec do przepisania, nie zależność"
+    ],
+    [
+      "D7",
+      "manim-plots, manim-cue, manim-sceneview dopiero przy pierwszym użyciu"
+    ],
+    [
+      "D8",
+      "Pierwszy wycinek: NV⁻ z orbitali sp³ i wyznaczników Slatera"
+    ],
+    [
+      "D9",
+      "Proces: SPEC, PLAN, recenzja codex przy każdej zmianie"
+    ],
+    [
+      "D10",
+      "Testy lokalnie"
+    ],
+    [
+      "D11",
+      "Zależności opcjonalne razem z milestone'em"
+    ],
+    [
+      "D12",
+      "uv, Python 3.13, piny z manim-cue"
+    ],
+    [
+      "D13",
+      "Obiekty użytkowe to mobjecty, fizyka pod spodem bez Manima"
+    ],
+    [
+      "D14",
+      "Wiele gałęzi fizyki jako podpakiety"
+    ],
+    [
+      "D15",
+      "UI to edytor plików konfiguracyjnych"
+    ],
+    [
+      "D16",
+      "Każda operacja fizyczna ma własną animację"
+    ],
+    [
+      "D17",
+      "Orbitale: Defect-Studio jako wyznacznik"
+    ],
+    [
+      "D18",
+      "Configi w YAML ze schema_version"
+    ],
+    [
+      "D19",
+      "Dwa wejścia: physics_manim.gl i physics_manim.ce"
+    ],
+    [
+      "D20",
+      "Własne minimum teorii grup do czasu publikacji zewnętrznego pakietu"
+    ],
+    [
+      "D21",
+      "Izopowierzchnie: mesher z Defect-Studio przepisany na NumPy"
+    ],
+    [
+      "D22",
+      "Implementacja ogólna: kryształ i molekuła jednym modelem, dane zamiast przypadków"
+    ],
+    [
+      "D23",
+      "Styl warstwowy: pakiet, globalny plik, projekt, atom; wakancje, wiązania do wakancji, gradienty i wzory linii"
+    ]
   ]
 }
 </script>
