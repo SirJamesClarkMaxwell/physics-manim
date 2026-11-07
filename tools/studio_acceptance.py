@@ -78,6 +78,19 @@ def main(out: Path, kind: str) -> int:
         # away from the tools and the navigation gizmo in the picture's corners
         x0, y0, width, height = studio.view_box
 
+        def central_point_window(p) -> bool:
+            """A window point in the middle of the picture, away from the tools and gizmo."""
+            x0, y0, width, height = studio.view_box
+            return (
+                abs(p[0] - x0 - width / 2) < 0.3 * width
+                and abs(p[1] - y0 - height / 2) < 0.3 * height
+            )
+
+        def central_point(scene_point):
+            """The window point of a scene point, if it is in the middle of the picture."""
+            x, y = studio.to_screen(view.project_all(scene_point))[0]
+            return imgui.ImVec2(float(x), float(y)) if central_point_window((x, y)) else None
+
         def central(site) -> bool:  # and not covered by a bond pointing at the camera
             p = studio.screen_point(site.id)
             inner = abs(p.x - x0 - width / 2) < 0.3 * width
@@ -106,17 +119,6 @@ def main(out: Path, kind: str) -> int:
             states.append(document.config)
 
         click(a)
-        print(
-            "DEBUG",
-            a,
-            studio.screen_point(a),
-            studio.view_box,
-            studio.hover,
-            studio.selection,
-            studio.bond_selection,
-            studio.volume,
-            view.hit(*studio.to_view(studio.screen_point(a))),
-        )
         expect(studio.selection == {a}, f"click selects site {a}")
         click(b, imgui.Key.mod_shift)
         expect(studio.selection == {a, b}, f"shift+click adds site {b}")
@@ -162,9 +164,60 @@ def main(out: Path, kind: str) -> int:
         wanted = tuple(round(v / 255, 4) for v in typed.values())
         expect(color == wanted, f"site {b} colour {color}")
 
+        # F6c: a click on a bond selects the bond; a box around the picture selects every drawn
+        # site; Esc clears the selection
+        structure = view.structure
+
+        def on_bond(key):
+            """A point of the bond, in the middle of the picture, where a click hits it."""
+            pieces = [p for p in structure.bonds[key].submobjects if hasattr(p, "ends")]
+            if not pieces:
+                return None
+            start, end = np.asarray(pieces[0].ends[0]), np.asarray(pieces[-1].ends[1])
+            for t in np.linspace(0.2, 0.8, 13):
+                point = central_point(start + t * (end - start))
+                if point is not None and view.hit(*studio.to_view(point)) == ("bond", key):
+                    return point
+            return None
+
+        bond = next((k for k in structure.bonds if on_bond(k) is not None), None)
+        expect(bond is not None, "a bond to click")
+        if bond is not None:
+            ctx.mouse_move_to_pos(on_bond(bond))
+            ctx.mouse_click(0)
+            ctx.yield_(2)
+            expect(
+                studio.bond_selection == {bond} and not studio.selection,
+                f"click selects bond {bond}",
+            )
+        ctx.key_press(imgui.Key.b)
+        ctx.yield_(1)
+        x0, y0, width, height = studio.view_box
+        ctx.mouse_move_to_pos(imgui.ImVec2(x0 + 0.3 * width, y0 + 0.05 * height))
+        ctx.mouse_down(0)
+        ctx.mouse_move_to_pos(imgui.ImVec2(x0 + width - 2, y0 + height - 2))
+        ctx.mouse_up(0)
+        ctx.yield_(2)
+        drawn = {i for i, m in view.structure.atoms.items() if m.has_points() or m.submobjects}
+        inside = {
+            i
+            for i in drawn
+            if studio.screen_point(i).x >= x0 + 0.3 * width
+            and studio.screen_point(i).y >= y0 + 0.05 * height
+        }
+        expect(inside and studio.selection == inside, f"box selects sites {sorted(inside)}")
+        ctx.key_press(imgui.Key.q)
+        ctx.key_press(imgui.Key.escape)
+        ctx.yield_(1)
+        expect(
+            studio.tool == "select" and not studio.selection,
+            "Q and Esc: select tool, nothing selected",
+        )
+
         # hide volumes (F6b): a sphere on site b, its animation's start, a smaller end, inverted
         ctx.window_focus("//Volumes")
-        click(b)
+        studio.selection, studio.bond_selection = {b}, set()  # b may sit behind a bond now
+        ctx.yield_(1)
         ctx.item_click("Volumes/Add sphere")
         step("add a sphere")
         ball = document.config.hide_volumes[0]
@@ -196,6 +249,53 @@ def main(out: Path, kind: str) -> int:
         )
         ctx.item_click("Volumes/Show where animations start")
         ctx.yield_(3)
+
+        # F6c: the volume's edge selects the volume; Centre and Anchor on selection; the
+        # navigation gizmo's Z looks from above
+        click(a)
+        studio.volume = None
+        edge = next(
+            (
+                (line[i] + line[i + 1]) / 2
+                for _, lines in studio.outlines()
+                for line in lines
+                for i in range(len(line) - 1)
+                if central_point_window((line[i] + line[i + 1]) / 2)
+            ),
+            None,
+        )
+        expect(edge is not None, "a volume edge to click")
+        if edge is not None:
+            ctx.mouse_move_to_pos(imgui.ImVec2(*edge))
+            ctx.mouse_click(0)
+            ctx.yield_(2)
+            expect(studio.volume == ball.name, "click on its edge selects the volume")
+        studio.selection = {a}
+        ctx.yield_(1)
+        ctx.item_click("Volumes/**/Centre on selection")
+        step("centre on selection")
+        moved = document.config.hide_volumes[0]
+        site_a = document.config.structure().site(a).position
+        expect(
+            not moved.anchor and np.allclose(moved.center, site_a), "centred on site a, no anchor"
+        )
+        studio.selection = {a, b}
+        ctx.yield_(1)
+        ctx.item_click("Volumes/**/Anchor on selection")
+        step("anchor on selection")
+        expect(
+            document.config.hide_volumes[0].anchor == tuple(sorted((a, b))), "anchored on a and b"
+        )
+        x0, y0, width, height = studio.view_box
+        rotation = view.frame.get_orientation().as_matrix()
+        z = np.array([x0 + width - 74.0, y0 + 74.0]) + 41.0 * np.array(
+            [rotation[2][0], -rotation[2][1]]
+        )
+        ctx.mouse_move_to_pos(imgui.ImVec2(*z))
+        ctx.mouse_click(0)
+        ctx.yield_(2)
+        looking = view.frame.get_orientation().as_matrix()[:, 2]
+        expect(np.allclose(looking, (0, 0, 1), atol=1e-6), "gizmo Z: the camera looks from above")
 
         # the picture drawn in the window's context is the film scene's (ThreeDScene)
         def compare() -> None:  # GL work: on the main thread, where the contexts live
@@ -238,6 +338,7 @@ def main(out: Path, kind: str) -> int:
         expect(not document.dirty, "Ctrl+S saved")
         expect(configs.load(out / "scene.yaml") == document.config, "YAML loads to the same config")
 
+        studio.selection = {b}  # seen from above, b may be covered: select it directly
         ctx.key_press(imgui.Key.h)  # an unsaved change
         ctx.yield_(2)
         expect(studio.confirm_exit() is False, "closing with unsaved changes asks first")

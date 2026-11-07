@@ -22,7 +22,7 @@ from imgui_bundle import portable_file_dialogs as pfd
 from manimlib.constants import FRAME_HEIGHT, FRAME_WIDTH
 
 from physics_manim.core.elements import CATEGORY_COLORS, category, table_position
-from physics_manim.core.structure import Site
+from physics_manim.core.structure import Site, pair_key
 from physics_manim.core.style import package_layer
 from physics_manim.core.volumes import KINDS
 from physics_manim.studio import document as edits
@@ -889,33 +889,32 @@ class Studio:
             self.bond_selection = set()
             return
         imgui.set_item_tooltip("Hidden bonds stay in the rules; Bonds > Show every hidden bond.")
-        pairs = sorted(
-            {
-                "-".join(sorted((model.site(b.a).species or "X", model.site(b.b).species or "X")))
-                for b in chosen
-            }
-        )
-        for pair in pairs:
-            imgui.separator_text(f"Every {pair} bond")
-            imgui.push_id(f"bonds:{pair}")
-            a, b = pair.split("-")
-            sample = next(
-                bb
-                for bb in chosen
-                if {model.site(bb.a).species, model.site(bb.b).species} == {a, b}
-            )
+        groups = {}  # style table and key -> (heading, a bond it styles)
+        for bond in chosen:
+            a, b = model.site(bond.a), model.site(bond.b)
+            if a.is_vacancy or b.is_vacancy:
+                atom = b if a.is_vacancy else a
+                if atom.species:
+                    title = f"Every {atom.species} bond to a vacancy"
+                    groups.setdefault(("vacancy_bonds", atom.species), (title, bond))
+            else:
+                pair = pair_key(a.species, b.species)
+                groups.setdefault(("bonds", pair), (f"Every {pair} bond", bond))
+        for (table, name), (title, sample) in sorted(groups.items()):
+            imgui.separator_text(title)
+            imgui.push_id(f"{table}:{name}")
             radius = structure.sheet.bond(model, sample).radius
             changed, radius = imgui.drag_float("radius (Å)", radius, 0.002, 0.01, 1.0, "%.3f")
             if changed:
                 self.act(
                     edits.set_style,
-                    "bonds",
-                    [pair],
-                    preview=f"bonds:{pair}radius",
+                    table,
+                    [name],
+                    preview=f"{table}:{name}radius",
                     radius=round(radius, 4),
                 )
             if imgui.small_button("Reset"):
-                self.act(edits.set_style, "bonds", [pair], radius=None)
+                self.act(edits.set_style, table, [name], radius=None)
             imgui.pop_id()
 
     def style_editor(self, table: str, keys, style) -> None:
