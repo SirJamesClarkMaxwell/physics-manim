@@ -9,6 +9,7 @@ stored and validated here; evaluating them is the job of the orbital code.
 from __future__ import annotations
 
 import hashlib
+import os
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -24,6 +25,7 @@ from physics_manim.core.style import (
     layer_to_dict,
     package_layer,
 )
+from physics_manim.core.volumes import HideVolume, covered, volume_from_dict, volume_to_dict
 
 SCHEMA_VERSION = 1
 
@@ -143,6 +145,7 @@ class SceneConfig:
     global_style: StyleLayer | None = None
     selections: dict[str, tuple[int, ...]] = field(default_factory=dict)
     orbitals: tuple[Orbital, ...] = ()
+    hide_volumes: tuple[HideVolume, ...] = ()  # SPEC D24: a mask over the style
 
     def base(self) -> Structure:
         """Source structure in the configured supercell, before any edit."""
@@ -169,6 +172,11 @@ class SceneConfig:
 
     def validate(self) -> Structure:
         """Check every reference against the materialised structure; return that structure."""
+        reps = self.supercell
+        if len(reps) != 3 or any(
+            isinstance(n, bool) or not isinstance(n, int) or n < 1 for n in reps
+        ):
+            raise ValueError(f"supercell must be three positive integers, got {reps!r}")
         structure = self.structure()
 
         def site(site_id: int, where: str, atom: bool = False) -> None:
@@ -218,6 +226,15 @@ class SceneConfig:
         for orbital_id in self.style.orbitals:
             if orbital_id not in seen:
                 raise ValueError(f"style.orbitals: no orbital {orbital_id!r}")
+
+        names = [volume.name for volume in self.hide_volumes]
+        if len(set(names)) != len(names):
+            raise ValueError(f"hide_volumes: names must be unique, got {names}")
+        for volume in self.hide_volumes:
+            for site_id in volume.anchor:
+                site(site_id, f"hide_volumes.{volume.name}.anchor")
+        for volume in self.hide_volumes:
+            covered(structure, [volume.started(), volume])  # a fractional frame needs a cell
         return structure
 
 
@@ -297,9 +314,9 @@ def _orbital_in(data: dict) -> Orbital:
 def to_dict(config: SceneConfig, base_dir: Path) -> dict:
     """Plain YAML-ready data; the source path is written relative to ``base_dir``."""
     source = config.source
-    try:
-        path = source.path.relative_to(base_dir.resolve()).as_posix()
-    except ValueError:
+    try:  # relative, also through '..', so a project folder can move as a whole
+        path = Path(os.path.relpath(source.path, base_dir.resolve())).as_posix()
+    except ValueError:  # another drive on Windows
         path = source.path.as_posix()
     rules = config.bonds
     edits = []
@@ -338,6 +355,11 @@ def to_dict(config: SceneConfig, base_dir: Path) -> dict:
         ),
         "selections": {k: list(v) for k, v in config.selections.items()},
         "orbitals": [_orbital_out(o) for o in config.orbitals],
+        **(
+            {"hide_volumes": [volume_to_dict(v) for v in config.hide_volumes]}
+            if config.hide_volumes
+            else {}
+        ),
     }
 
 
@@ -358,6 +380,7 @@ def from_dict(data: dict, base_dir: Path) -> SceneConfig:
             "selections",
             "orbitals",
             "global_style",
+            "hide_volumes",
         },
         "config",
     )
@@ -401,6 +424,7 @@ def from_dict(data: dict, base_dir: Path) -> SceneConfig:
         ),
         selections={k: tuple(v) for k, v in data.get("selections", {}).items()},
         orbitals=tuple(_orbital_in(o) for o in data.get("orbitals", [])),
+        hide_volumes=tuple(volume_from_dict(v) for v in data.get("hide_volumes", [])),
     )
 
 

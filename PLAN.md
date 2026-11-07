@@ -7,9 +7,10 @@ przez `SceneView`.
 Zasady faz: zakres zamknięty, kryteria akceptacji niżej — nic poza nimi. Każda faza kończy się
 czymś, co da się uruchomić (test, scena, film). Kod DS przepisujemy, nie projektujemy od nowa (D6).
 
-**Kolejność (2026-11-07):** F0 → F0b → F1 → F6 → F2a → F3 → F4 → F5; F2b obok, nie blokuje. Studio
-zaraz po F1, bo strukturę i to, co ma być renderowane, prelegent ustala w edytorze. Numery faz
-zostają stałe (odwołania w `REVIEW-LOG.md`).
+**Kolejność (2026-11-07):** F0 → F0b → F1 → F6 → F6b → F2a → F3 → F4 → F5; F2b obok, nie
+blokuje. Studio zaraz po F1, bo strukturę i to, co ma być renderowane, prelegent ustala w
+edytorze; F6b (obszary ukrywania, D24) zaraz po nim, na prośbę prelegenta. Numery faz zostają
+stałe (odwołania w `REVIEW-LOG.md`).
 
 **Ogólność (D22):** w `src/` nic specyficznego dla NV⁻ — scena NV⁻ żyje w `examples/`. Każdy
 ogólny klocek ma w akceptacji drugi przypadek, inny niż NV⁻.
@@ -371,6 +372,52 @@ Akceptacja:
 - Wyjście: config YAML v1 (F0) — edycje domenowe, widoczność, wiązania, kolory, wielkości.
   Panel orbitali dochodzi w F2a.
 
+Ustalenia (2026-11-07, po spike'u):
+- **Jeden proces, wspólny kontekst GL.** Kamera manimgl (`SharedCamera`) tworzy kontekst
+  moderngl na kontekście okna ImGui (`moderngl.create_context()`), rysuje do własnego FBO,
+  a ImGui pokazuje teksturę tego FBO bez kopii przez CPU (spike: NaCl 27 jonów, ~1000 kl/s).
+  Bez procesu-robota jak w manim-cue — edytor nie odtwarza scen, tylko rysuje strukturę.
+  Widok to `gl.Structure.from_config(config)` z tym, co robi `ThreeDScene.add` (depth test,
+  `set_flat_stroke(False)`) i z kamerą o ustawieniach sceny filmowej (`film_camera`: tło,
+  rozdzielczość i MSAA z konfiguracji manimgl). Testy pikselowe: widok = `ThreeDScene` z tym
+  samym configiem (0 px, kontekst standalone) i widok po round-trip YAML = widok edytora;
+  w prawdziwym oknie (`tools/studio_acceptance.py`) obraz z kontekstu okna = `ThreeDScene`
+  (0 px albo pojedyncze piksele krawędzi MSAA o 1 poziom). `render()` przywraca powiązane
+  wcześniej FBO i viewport (runda 9, #1).
+- **Pakiet `physics_manim.studio`:** `document.py` bez GUI i bez Manima (zakaz importu jak
+  w rdzeniu): `Document` = lista stanów `SceneConfig` + indeks (undo/redo = ruch po liście,
+  nowa edycja po undo ucina gałąź redo); edycje to funkcje `SceneConfig → SceneConfig`
+  (ukryj/pokaż, wakancja, podstawienie, przywrócenie, styl w tabeli warstwy projektu,
+  skala wiązań globalna/para, ukryte/ręczne wiązania, format i klatka źródła).
+  Przeciąganie suwaka/koloru: `show` (podgląd bez kroku historii), `commit` po puszczeniu
+  myszy = jeden krok undo. `viewport.py`: kamera, przebudowa, rzut jak
+  `emit_gl_Position.glsl`, wybór myszą: promień z kamery przecinany z otoczką wypukłą
+  narysowanej bryły site'u (kula, wielościan; siatka liczona jak pełna), najbliższe wejście
+  wygrywa (runda 9, #2); orbit/pan/zoom.
+  `app.py`: panele ImGui.
+- **Mysz jak w DS:** środkowy przycisk = obrót, Shift + środkowy = przesunięcie, kółko =
+  zoom, Alt + lewy = obrót (touchpad), lewy klik = wybór (Ctrl przełącza, Shift dodaje).
+  Klawisze: Ctrl+Z/Ctrl+Y, Ctrl+S, H/Alt+H (ukryj/pokaż wszystko), Delete = wakancja, Esc.
+- Pokazanie site'u zdejmuje jego nadpisanie `visible`; jawne `visible: true` tylko, gdy
+  niższa warstwa go ukrywa.
+- Układ okresowy (katalog pierwiastków): `core.elements.table_position(z)`.
+- **ID są indeksami pliku (runda 9, #3–#5).** Zmiana klatki odrzucona, gdy config odwołuje się
+  do site'ów (edycje, style site'ów, wiązania, selekcje, orbitale), a nowa klatka ma pod tymi
+  ID inne pierwiastki. Superkomórki studio nie zmienia (numeracja obrazów przesunęłaby edycje);
+  ustawia się ją w YAML, `validate` wymaga trzech dodatnich liczb całkowitych.
+- `BondRules`: skala globalna i par dodatnia i skończona (runda 9, #6); klucze wiązań
+  porównywane kanonicznie w obu kierunkach (#7).
+- Wartości z widżetów zaokrąglane do 4 miejsc (ImGui liczy we float32).
+- Runda 10: krok undo należy do kontrolki (przeciąganie innej kontrolki albo inna edycja
+  zamyka poprzednie jako osobny krok); niezapisane zmiany przy otwieraniu pliku i zamykaniu
+  okna → modal Zapisz/Odrzuć/Anuluj (`confirm_exit` hello_imgui); widok, którego nie da się
+  zbudować, nie udaje aktualnego (przyciemniony, bez wyboru myszą); `Viewport` renderuje
+  i czyta we własnym kontekście GL; źródło zapisywane względem YAML także przez `..`.
+- `tools/studio_acceptance.py` (ImGui Test Engine w prawdziwym oknie): sukces tylko, gdy
+  test doszedł do ostatniego kroku i nie ma porażek; okno zamyka się po teście także po
+  błędzie. Funkcja testu biegnie w wątku silnika testów, więc praca GL idzie do kolejki
+  wykonywanej w wątku głównym.
+
 Akceptacja:
 1. Otwórz POSCAR → zaznacz atomy myszą → ukryj/pokaż, wakancja, podstawienie, reguła wiązań,
    kolor/promień → zapisz YAML.
@@ -380,6 +427,60 @@ Akceptacja:
 4. Ogólność: to samo dla molekuły z pliku XYZ (bez siatki).
 
 **Budżet:** ~12 h, raport przy 24 h.
+
+## F6b — obszary ukrywania (D24; port `SceneHideVolume` z DS)
+
+1. `core/volumes.py` (bez Manima): `HideVolume` — `name`, `kind` (sphere, box, cylinder),
+   `frame` (`angstrom`, `fractional`), `center`, `anchor` (ID site'ów; tylko `angstrom`; przy
+   kotwicy `center` zabroniony, środek to średnia pozycji), `rotation` (stopnie, XYZ jak
+   w DS), wymiary per kształt (`radius`; `half_sides`; `radius` + `half_height`; ≥ 0),
+   `invert`, `active`, `start` (wartości graniczne animacji: nadpisania `center` — nie przy
+   kotwicy —, `rotation` i wymiarów). Walidacja przy tworzeniu. `covered(structure, volumes)`
+   → ID site'ów pod maską; granica należy do wnętrza; wymiar zero = obszar pusty (kula
+   rosnąca od zera nic nie ukrywa na starcie, także site'u w środku). `fractional` wymaga
+   komórki pełnego rzędu (slab z zerowym wektorem → błąd; `angstrom` działa).
+2. Config YAML v1: sekcja `hide_volumes` (lista; nazwy unikalne; `anchor` istnieje;
+   `fractional` wymaga komórki). Kotwice należą do referencji chronionych przy zmianie
+   klatki (F6, runda 9 #4).
+3. `gl.Structure`: site pod maską nie jest rysowany (jak `visible: false`, razem z wiązaniami);
+   `from_config` przekazuje obszary. Obrys obszaru (krawędzie: prostopadłościan 12, walec
+   dwa okręgi i 4 tworzące, kula trzy koła wielkie) jako osobny mobject.
+4. `gl.animations.MoveHideVolume(structure, name, start=None, appear=FadeIn,
+   disappear=FadeOut, fade=0.15, show_outline=False)` (`appear`/`disappear`: klasa animacji
+   albo `mobject → Animation`). Kontrakt (runda 10):
+   - **Stan początkowy:** struktura ma już pokazywać obszar w stanie `start`
+     (`Structure.from_config(config, start=True)`); inna maska → `ValueError`, bez skoku.
+   - **Czas:** parametry obszaru (środek, obrót, wymiary) liniowo między `start` a stanem
+     zapisanym, w funkcji `rate_func(α)` animacji (domyślnie `smooth`; może się cofać).
+     Zdarzenia liczone w czasie α z próbek co 1/1000 animacji: przejście krótsze niż próbka
+     ginie (granica świadoma, w docstringu).
+   - **Widoczność wynikowa:** zdarzenie tylko przy zmianie widoczności site'u = styl ∧ brak
+     pokrycia przez którykolwiek aktywny obszar (także inne niż animowany); wiązanie: oba
+     końce widoczne ∧ styl wiązania.
+   - **Każde przejście osobno:** site może zniknąć i wrócić; animacja jednego zdarzenia trwa
+     `fade` czasu (wyśrodkowana na chwili przejścia), skrócona tak, by nie nachodziła na
+     następne zdarzenie tego samego site'u. Po końcu struktura = `from_config(config)`.
+5. Studio: panel obszarów — dodaj (kula/prostopadłościan/walec) w środku zaznaczenia i
+   zakotwiczony w nim, edycja wymiarów, środka, obrotu, `invert`, `active`, „zapisz jako start
+   animacji”; obrys w widoku; undo; YAML.
+6. Przykład: NaCl — klaster wokół wakancji wycięty kulą (`invert`) i animacja kurczenia kuli;
+   drugi przypadek: molekuła albo slab przycięty prostopadłościanem.
+
+Akceptacja:
+1. Testy rdzenia: każdy kształt, `invert`, `active`, obrót, `fractional` (komórka skośna),
+   kotwica, granica; molekuła bez komórki (`angstrom` działa, `fractional` → błąd).
+2. YAML round-trip; błędy walidacji (nieznany kształt, ujemny wymiar, kotwica bez site'u).
+3. Maska nie zmienia stylu: pokaż wszystko (Alt+H) nie odsłania site'ów pod maską; wyłączenie
+   `active` odsłania.
+4. Animacja: pierwsza klatka = struktura w stanie `start`, ostatnia = struktura po
+   zmianie (testy pikselowe); site'y znikają w kolejności mijania przez granicę (test
+   czasów); przejście tam i z powrotem (kula przesuwa się przez atom, maski na końcach
+   równe); nieliniowy `rate_func`; dwa nakładające się obszary, ukrycie stylem i wiązanie
+   z wciąż ukrytym końcem nie wywołują pojawienia się.
+5. Studio: dodanie i edycja obszaru, undo/redo, zapis; obraz z YAML = edytor.
+6. Próba prelegenta.
+
+**Budżet:** ~10 h, raport przy 20 h.
 
 ## F2a — orbitale potrzebne NV⁻ (blokuje F3–F5)
 

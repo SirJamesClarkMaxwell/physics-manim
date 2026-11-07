@@ -773,3 +773,260 @@ Wszystkie 7 przyjęte, każde z testem regresji (`tests/test_lattice.py`, `tests
 Poza recenzją: ostrzeżenie spglib 2.x o zmianie obsługi błędów wyciszone lokalnie przy
 naszych wywołaniach (flaga globalna wpływałaby na pymatgen).
 
+## Runda 9 — codex, 2026-11-07: F6, plan i rdzeń edytora
+
+Recenzent: `codex exec -s read-only`. Zakres: ustalenia F6 w PLAN po spike'u (wspólny kontekst
+GL ImGui i manimgl) oraz rdzeń studia bez GUI: `studio/document.py`, `studio/viewport.py`,
+`core/elements.table_position`, `tests/test_studio.py`. `app.py` jeszcze nie istniał. Odpowiedź
+poniżej bez zmian.
+
+1. **[WAZNE] `render()` pozostawia FBO kamery jako cel rysowania ImGui.**
+
+   **Dowód:** `src/physics_manim/studio/viewport.py:67–77` kończy render wywołaniem `Camera.blit()`. W manimgl 1.7.2 ta metoda zmienia `GL_DRAW_FRAMEBUFFER` bez przywracania poprzedniego. Próba bez okna: przed `render()` aktywne FBO miało numer **3**, po nim **2** — `camera.draw_fbo`. Backend `imgui_bundle/python_backends/opengl_backend_programmable.py:139` nie wybiera własnego FBO przed rysowaniem.
+
+   **Konsekwencja:** sekwencja „render struktury → render ImGui” rysuje interfejs do tekstury struktury zamiast do okna. Sam wspólny kontekst nie wystarcza do integracji opisanej w planie.
+
+   **Poprawka:** przywracać poprzednie powiązania READ/DRAW FBO i viewport po renderze albo jawnie ustanowić ten obowiązek po stronie integracji. Dodać próbę dwóch kolejnych klatek z backendem ImGui.
+
+2. **[WAZNE] Picking zaznacza atom na pustym tle przy kształtach innych niż kula.**
+
+   **Dowód:** `src/physics_manim/studio/viewport.py:107–112` zawsze sprawdza odległość od środka względem promienia koła. Tymczasem `gl/structure.py:180` buduje wielościany o zadanym promieniu opisanym. Dla pojedynczego C, `shape="cube"`, `radius=1`, kamery `reorient(0,0)` i kliknięcia `(0.05625, 0)` piksel obrazu wynosił **[0, 0, 0, 255]**, ale `pick()` zwrócił **0**.
+
+   **Konsekwencja:** użytkownik wybiera atom, którego nie ma pod kursorem. Przy nakładających się obiektach pusty fragment obwiedni może również zasłonić poprawne trafienie w inny atom.
+
+   **Poprawka:** użyć koła jako testu wstępnego, potem przecięcia promienia z właściwym kształtem; porównywać głębokość trafionej powierzchni. Zachować powyższy przypadek jako test regresji.
+
+3. **[WAZNE] Zmiana proporcji superkomórki przenosi edycje na inne obrazy atomów.**
+
+   **Dowód:** `src/physics_manim/studio/document.py:214–215` zmienia wyłącznie `supercell`. `core/structure.py:195–210` nadaje ID według kolejności obrazów. Odtworzenie na diamencie: po podstawieniu ID **8** w superkomórce `(2,1,1)` zmiana na `(1,2,1)` przechodzi walidację, ale pozycja podstawionego site’u zmienia się z **(3.567, 0, 0)** na **(0, 3.567, 0)**.
+
+   **Konsekwencja:** podstawienia, wakancje, style site’ów, selekcje i ręczne wiązania mogą bez ostrzeżenia dotyczyć innych obrazów. Walidacja sprawdza istnienie ID, więc tego nie wykrywa.
+
+   **Poprawka:** przemapować referencje przez parę „ID rodzica + współrzędne obrazu”. Referencje do usuniętych obrazów trzeba jawnie obsłużyć przed przyjęciem zmiany.
+
+4. **[WAZNE] Zmiana klatki zachowuje referencje, choć ID są tylko indeksami nowej klatki.**
+
+   **Dowód:** `src/physics_manim/studio/document.py:209–211` podmienia źródło, pozostawiając wszystkie edycje i referencje. Import ponownie tworzy ID z kolejności atomów. Jeśli klatka 0 ma C pod ID 0, a klatka 1 ma tam O, wcześniejsze `Substitution(0, "N")` zmienia teraz O w N. `tests/test_studio.py:140–148` sprawdza jedynie przesunięcie pozycji przy niezmienionej kolejności i składzie.
+
+   **Konsekwencja:** wieloklatkowy XYZ ze zmianą składu lub kolejności atomów może zostać poprawnie zwalidowany, ale z edycjami zastosowanymi do niewłaściwych atomów.
+
+   **Poprawka:** przed zachowaniem referencji sprawdzać zgodność topologii klatek. Przy braku gwarancji tożsamości wymagać resetu referencji albo jawnego mapowania; dopisać tę zasadę do ustaleń F6.
+
+5. **[WAZNE] `set_supercell()` przyjmuje ujemne powtórzenia i obcina ułamki.**
+
+   **Dowód:** `src/physics_manim/studio/document.py:215` wykonuje `int(n)`. W próbie:
+   - `(1.9,1,1)` zostało przyjęte jako `(1,1,1)`;
+   - `(-1,1,1)` przeszło również `Document`/`SceneConfig.validate()` i dało strukturę z **0 site’ów**.
+
+   **Konsekwencja:** błędne wejście może opróżnić widok zamiast zgłosić błąd. Konwersja maskuje też pomyłki użytkownika.
+
+   **Poprawka:** wymagać dokładnie trzech dodatnich liczb całkowitych, bez obcinania. Walidację umieścić również na wspólnej granicy `SceneConfig`/`repeat`, żeby YAML nie omijał ograniczenia.
+
+6. **[WAZNE] Skala wiązań omija deklarowaną walidację dokumentu.**
+
+   **Dowód:** `src/physics_manim/studio/document.py:162–173` konwertuje skalę na `float`, ale nie sprawdza zakresu ani skończoności. Zarówno **−1**, jak i **NaN** zostały przyjęte przez `Document(...)`, który wywołuje `SceneConfig.validate()`.
+
+   **Konsekwencja:** dokument uznany za poprawny zawiera regułę niemającą sensownej interpretacji geometrycznej. Zapis YAML utrwala taki stan, a problem ujawnia się dopiero przy wyznaczaniu wiązań.
+
+   **Poprawka:** walidować skończoną, nieujemną skalę globalną i wartości `pair_scale` we wspólnym modelu reguł. Dodać test odrzucenia NaN i wartości ujemnej przez dokument oraz loader.
+
+7. **[WAZNE] Usuwanie ręcznego wiązania zależy od sposobu zapisania jego klucza.**
+
+   **Dowód:** `src/physics_manim/studio/document.py:184–189` kanonizuje nowe `keys`, ale porównuje je z niekanonizowanym `rules.manual`. Konfiguracja z ręcznym `(7,0,(0,0,0))` jest obsługiwana przez renderer, jednak po `hide_bonds(..., [(7,0,(0,0,0))])` wpis nadal pozostaje w `manual`. Po `show_bonds(..., [0,7])` wraca do widoku. To samo dotyczy odwróconych kluczy z niezerowym przesunięciem.
+
+   **Konsekwencja:** równoważne YAML-e dają inne rezultaty tych samych poleceń edytora. Usunięte ręczne wiązanie może później nieoczekiwanie wrócić.
+
+   **Poprawka:** normalizować klucze zapisane w regułach albo kanonizować obie strony porównania. Objąć testem odwrócony klucz periodyczny i sekwencję hide → show.
+
+8. **[WAZNE] Test pikselowy nie potwierdza twierdzenia planu o zgodności edytora z renderem sceny.**
+
+   **Dowód:** `tests/test_studio.py:211–223` renderuje oba obiekty przez ten sam `Viewport`, tę samą kamerę standalone i ten sam `as_in_3d_scene`. Fixture w `:164–165` nie używa `SharedCamera`. Błąd w `as_in_3d_scene` wystąpi identycznie po obu stronach; brak przywracania FBO również nie wpływa na porównanie. Mimo tego `PLAN.md:379–380` przedstawia wynik „0 px” jako potwierdzenie zgodności z filmem.
+
+   **Konsekwencja:** test sprawdza odtworzenie konfiguracji, ale może przechodzić przy zepsutej integracji ImGui i przy błędnym odwzorowaniu zachowania `ThreeDScene`.
+
+   **Poprawka:** zachować go jako test renderowania po round-trip YAML. Osobno porównać rzeczywistą ścieżkę sceny z widokiem oraz sprawdzić współdzielony kontekst. Do tego czasu zawęzić twierdzenie w planie.
+
+9. **[DROBNE] Podgląd równy bieżącemu stanowi oznacza dokument jako zmieniony.**
+
+   **Dowód:** `src/physics_manim/studio/document.py:51–52` uznaje każdy istniejący `preview` za zmianę. `Document(config).show(config)` daje **`dirty == True`**, mimo że `commit()` nie doda kroku historii, ponieważ `apply()` rozpoznaje równość.
+
+   **Konsekwencja:** dotknięcie kontrolki lub powrót suwakiem do wartości początkowej może wywołać fałszywy komunikat o niezapisanych zmianach.
+
+   **Poprawka:** usuwać podgląd równy bieżącemu stanowi w `show()` albo uwzględniać tę równość w `dirty`. Sprawdzić przypadek również przy istniejącej gałęzi redo.
+
+10. **[DROBNE] `bonds_within()` zwraca także wiązania niewidoczne.**
+
+    **Dowód:** `src/physics_manim/studio/document.py:176–181` deklaruje klucze „drawn bonds”, lecz filtruje wyłącznie końce. Po ukryciu wszystkich ośmiu atomów diamentu funkcja nadal zwróciła **16 wiązań**. Pomija widoczność site’ów i styl kategorii wiązań.
+
+    **Konsekwencja:** polecenie operujące według tego kontraktu na narysowanych wiązaniach zmienia również elementy niewidoczne.
+
+    **Poprawka:** filtrować przez rozstrzygnięty styl wiązania albo jawnie zmienić kontrakt na wszystkie wiązania wynikające z reguł.
+
+Weryfikacja: przeszło 11 bezpośrednich wywołań istniejących testów, z modelem źródła i cache’em zastąpionymi w pamięci, oraz opisane próby regresji. Pełny pytest zablokował brak zapisywalnego katalogu tymczasowego.
+
+Nie sprawdziłem okna ImGui ani renderowania etykiet LaTeX; `app.py` poza zakresem. Zgodność wspólnego kontekstu z działającym interfejsem pozostaje niepotwierdzona.
+
+### Co weszło do kodu i planu
+
+Wszystkie 10 przyjęte, z testami regresji w `tests/test_studio.py`.
+
+- **#1** `Viewport.render()` zapamiętuje i przywraca powiązania READ/DRAW FBO i viewport.
+- **#2** Wybór myszą: promień z kamery przecinany z otoczką wypukłą narysowanej bryły
+  (`scipy.spatial.ConvexHull`, cache per site), koło tylko jako test wstępny; przypadek
+  sześcianu z recenzji jest testem.
+- **#3, #5** Studio nie zmienia superkomórki (usunięte `set_supercell` i pole w panelu);
+  `SceneConfig.validate` wymaga trzech dodatnich liczb całkowitych (także z YAML).
+- **#4** Zmiana klatki odrzucona, gdy config odwołuje się do site'ów, a nowa klatka ma pod
+  tymi ID inne pierwiastki.
+- **#6** `BondRules.__post_init__`: skala globalna i par dodatnia i skończona (bez `bool`);
+  `set_bond_scale` nie zamienia już wartości na `float` przed walidacją.
+- **#7** `hide_bonds` i `add_bond` porównują klucze kanonicznie w obu kierunkach.
+- **#8** Nowy test: widok = `ThreeDScene` z tym samym configiem (0 px). Wyszło przy tym, że
+  widok miał czarne tło, a film `#333333` z konfiguracji manimgl — kamera edytora bierze teraz
+  ustawienia sceny (`film_camera`). W prawdziwym oknie `tools/studio_acceptance.py` porównuje
+  obraz z kontekstu okna z `ThreeDScene` (0 px albo pojedyncze piksele krawędzi MSAA o 1
+  poziom na 255, różne w kolejnych przebiegach).
+- **#9** `show()` z configiem równym bieżącemu nie ustawia podglądu.
+- **#10** Kontrakt `bonds_within` zmieniony na „wiązania z reguł, narysowane czy nie”.
+
+## Runda 10 — codex, 2026-11-07: GUI studia (F6) oraz D24 i plan F6b
+
+Recenzent: `codex exec -s read-only`. Zakres: (A) cały kod F6 po rundzie 9 — `studio/app.py`,
+`document.py`, `viewport.py`, walidacje w rdzeniu, `tools/studio_acceptance.py`; (B) nowa
+decyzja D24 (obszary ukrywania, port `SceneHideVolume` z Defect-Studio, prośba prelegenta)
+i faza F6b w PLAN, przed kodem. Odpowiedź poniżej bez zmian.
+
+A — kod F6
+
+1. **[WAŻNE] Otwarcie innego pliku bezwarunkowo usuwa niezapisane zmiany.**
+
+   **Dowód:** `src/physics_manim/studio/app.py:75–85`: `open()` zastępuje dokument i historię bez sprawdzenia `dirty`. `runner()` nie rejestruje również ochrony przy zamknięciu okna.
+
+   **Konsekwencja:** otwarcie kolejnego POSCAR/YAML albo zamknięcie okna bezpowrotnie usuwa pracę, również trwający podgląd edycji.
+
+   **Poprawka:** przed zastąpieniem dokumentu i zamknięciem okna obsłużyć niezapisane zmiany: zapisz, odrzuć, anuluj. Anulowanie dialogu zapisu musi anulować również pierwotną operację.
+
+2. **[WAŻNE] Błąd pierwszej przebudowy widoku kończy się kolejnym wyjątkiem; późniejszy pozostawia nieaktualny obraz oznaczony jako aktualny.**
+
+   **Dowód:** `app.py:206–214` ustawia `self.shown = self.document.config` także po wyjątku z `view.show()`. Dalej `viewport()` bezwarunkowo korzysta z `view.structure.model`. Poprawny model dokumentu może mieć np. etykietę LaTeX, której kompilacja zawiedzie dopiero podczas tworzenia mobjectu.
+
+   **Konsekwencja:** przy pierwszym otwarciu `view.structure` pozostaje `None`, więc zamiast komunikatu pojawia się `AttributeError`. Przy istniejącym widoku edytor pokazuje poprzednią strukturę, ale zapisuje nową konfigurację i nie ponawia przebudowy.
+
+   **Poprawka:** ustawiać `shown` dopiero po udanym `show()`. Przy błędzie przerwać obsługę pickingu i zaznaczenia dla nowej konfiguracji; obsłużyć pusty widok bez dereferencji `None`.
+
+3. **[WAŻNE] Granicą kroku undo jest aktywność całego interfejsu, więc różne kontrolki mogą zlać się w jedną operację.**
+
+   **Dowód:** `app.py:124–127` zatwierdza podgląd wyłącznie wtedy, gdy nie jest aktywny żaden element i nie jest wciśnięty żaden przycisk myszy. `style_editor()` używa wspólnego podglądu dla koloru i promienia (`:354–364`). Przejście z aktywnego pola koloru do przeciągania promienia może zachować podgląd: podczas kliknięcia działa blokada myszy, później blokada nowego aktywnego elementu.
+
+   **Konsekwencja:** jedno undo cofa kolor i promień razem. Podobnie operacja natychmiastowa wykonana na `document.config` może zatwierdzić wcześniejszy podgląd wraz ze swoim wynikiem. Próba w pamięci: dwa podglądy różnych pól → commit → historia długości 2; jedno undo usuwa oba pola.
+
+   **Poprawka:** śledzić kontrolkę będącą właścicielem podglądu i zatwierdzać jej edycję przy zakończeniu albo zmianie właściciela. Dla `color_edit3` uwzględnić pola i picker w popupie. Przed odrębną operacją natychmiastową zatwierdzić poprzednią edycję.
+
+4. **[WAŻNE] Test porównujący widok z `ThreeDScene` renderuje scenę w niewłaściwym kontekście GL.**
+
+   **Dowód:** `tests/test_studio.py:322`: po utworzeniu sceny powstaje drugi `Camera`, który ustanawia własny kontekst standalone. Następne `scene.update_frame()` i `scene.camera.get_image()` nie wchodzą do `scene.camera.ctx`. W manimgl `Camera.capture()` nie przełącza kontekstu. Próba przez WGL potwierdziła dwa różne uchwyty kontekstów; aktywny pozostawał kontekst drugiej kamery. Numery FBO obu kamer mogą być identyczne.
+
+   **Konsekwencja:** wynik „0 px” może oznaczać odczyt i renderowanie w zasobach drugiej kamery, zamiast niezależnego porównania filmu z widokiem. Poprawka rundy 9 #8 pozostaje niepełna mimo deklaracji w `PLAN.md:382–383`.
+
+   **Poprawka:** cały render i odczyt filmu wykonać wewnątrz `with scene.camera.ctx`, a render widoku w jego kontekście. Dodać kontrolę, że obrazy zawierają oczekiwaną geometrię. Ścieżka `compare()` w narzędziu akceptacyjnym ma już jawne wejście do kontekstu sceny.
+
+5. **[WAŻNE] Narzędzie akceptacyjne może zakończyć się sukcesem mimo niedokończonego lub błędnego testu silnika.**
+
+   **Dowód:** `tools/studio_acceptance.py:184` sprawdza tylko własne `failures` oraz `len(log) < 10`. Nie sprawdza statusu testu ImGui ani ukończenia wszystkich etapów. Ponad dziesięć wpisów sukcesu powstaje przed zapisem i zakończeniem całej akceptacji. Zainstalowany imgui-bundle przechwytuje wyjątki callbacku i zapisuje je jako błąd silnika (`_imgui_test_engine_python_safety.py`), bez dopisania do tej listy.
+
+   **Konsekwencja:** po późnym wyjątku lub przerwaniu próby i ręcznym zamknięciu okna skrypt może zwrócić `0`, mimo niesprawdzonego zapisu lub redo.
+
+   **Poprawka:** wymagać jawnego znacznika ukończenia wszystkich etapów i pomyślnego statusu testu silnika. Zapewnić zakończenie aplikacji również po błędzie callbacku. Liczba wpisów logu nie powinna zastępować tych warunków.
+
+6. **[WAŻNE] Zapis źródła względem YAML działa tylko dla potomków katalogu zapisu.**
+
+   **Dowód:** `src/physics_manim/core/config.py`, `to_dict()`: `Path.relative_to()` przy źródle poza katalogiem YAML przechodzi na ścieżkę absolutną. Próba: źródło `D:/project/data/POSCAR`, YAML w `D:/project/scenes` → zapisane `D:/project/data/POSCAR`, zamiast `../data/POSCAR`.
+
+   **Konsekwencja:** typowy projekt z oddzielnymi katalogami danych i konfiguracji przestaje działać po przeniesieniu całego katalogu projektu.
+
+   **Poprawka:** użyć ścieżki względnej obejmującej `..`, np. `os.path.relpath`; ścieżkę absolutną pozostawić jako fallback dla różnych dysków Windows. Dodać przypadek katalogów sąsiednich.
+
+7. **[DROBNE] Błąd otwarcia pierwszego pliku jest niewidoczny.**
+
+   **Dowód:** `app.py:81–82` zapisuje komunikat, ale `status():187–189` wraca przed jego wyświetleniem, jeśli dokument nie istnieje.
+
+   **Konsekwencja:** nieistniejący plik, błędny YAML lub nieobsługiwany format pozostawia tylko instrukcję otwarcia pliku.
+
+   **Poprawka:** wyświetlać `message` również bez dokumentu.
+
+B — D24 i plan F6b
+
+8. **[WAŻNE] Plan nie określa kontraktu czasu dla animacji przekraczania granicy.**
+
+   **Dowód:** `PLAN.md:435–439` wymaga każdego przejścia osobno i dopuszcza dowolne `mobject → Animation`, ale nie określa długości animacji site’u, zachowania przy następnym przejściu ani obsługi cofającego `rate_func`. Akceptacja `:452–453` sprawdza końcową klatkę i kolejność, bez wielokrotnych przecięć.
+
+   **Konsekwencja:** przesuwana kula może objąć i opuścić atom między dwiema próbkami klatek. Porównanie masek kolejnych klatek nie zauważy obu zdarzeń. Dłuższy fade może też nadal trwać, gdy ten sam atom powinien ponownie się pojawić.
+
+   **Poprawka:** określić interpolację parametrów, sposób znajdowania wszystkich przecięć i regułę nakładających się animacji site’u. Dodać test wejście → wyjście przy jednakowej masce na końcach oraz test dla nieliniowego czasu. Zdarzenia wyliczać w animacji uruchamianej przez `construct()`, bez zapisywania osi czasu w YAML.
+
+9. **[WAŻNE] Animacja nie ma zdefiniowanego przejścia od statycznego stanu końcowego do `start`.**
+
+   **Dowód:** `PLAN.md:432–436`: `from_config` od razu stosuje zapisany obszar, natomiast `MoveHideVolume` ma animować od `start` do tego obszaru. Brakuje kontraktu stanu początkowego i semantyki wymiarów zerowych. D24 nazywa `start` wartościami granicznymi.
+
+   **Konsekwencja:** scena pokazująca strukturę przed wywołaniem animacji najpierw pokazuje maskę końcową, po czym przeskakuje do początkowej. Nie wiadomo też, czy start z promieniem lub wysokością równą zero jest dozwolony i czy obejmuje site dokładnie w środku.
+
+   **Poprawka:** ustalić, jak autor sceny przygotowuje strukturę w stanie początkowym i co dokładnie robi `begin()`. Jawnie opisać dopuszczalne stany zdegenerowane i przynależność granicy. Testować pierwszą klatkę oraz zakończenie, nie tylko ostatnią.
+
+10. **[WAŻNE] Walidacja `fractional` dopuszcza komórki, dla których współrzędne ułamkowe nie są jednoznaczne.**
+
+   **Dowód:** `PLAN.md:430–431` wymaga jedynie istnienia komórki. Rdzeń dopuszcza np. slab z `cell=diag(2,2,0)` i PBC `(True,True,False)`; jest to przypadek świadomie obsłużony po rundzie 8.
+
+   **Konsekwencja:** przeliczenie pozycji do przestrzeni ułamkowej przez odwrotność macierzy zawiedzie. Pseudoodwrotność bez dodatkowej semantyki zgubi odległość od płaszczyzny slabu i zmieni znaczenie objętości.
+
+   **Poprawka:** wymagać dla `fractional` pełnego rzędu komórki albo zdefiniować osobny kontrakt dla komórek osobliwych. Najmniejsza kompletna wersja: opisowy błąd i test slabu z zerowym wektorem; `angstrom` nadal działa.
+
+11. **[WAŻNE] Kotwice nie zostały włączone do ochrony referencji przy zmianie źródła.**
+
+   **Dowód:** F6b dodaje `anchor` jako ID site’ów (`PLAN.md:425`), lecz nie przewiduje zmiany `_refers_to_sites()` ani testu zmiany klatki. Obecna funkcja zna edycje, style, selekcje, wiązania i orbitale.
+
+   **Konsekwencja:** konfiguracja mająca wyłącznie obszar zakotwiczony w atomach będzie mogła przełączyć się na klatkę z innymi pierwiastkami pod tymi ID. Obszar zostanie zakotwiczony w innych atomach.
+
+   **Poprawka:** dopisać kotwice do zakresu ochrony źródła i testów F6b. Określić też, czy `center` przy kotwicy jest zabroniony, ignorowany czy stanowi przesunięcie — ma to bezpośrednie znaczenie dla `start.center`.
+
+12. **[WAŻNE] Animacja pojedynczego obszaru nie ma kontraktu łączenia z pozostałymi maskami i stylem.**
+
+   **Dowód:** `SPEC.md:146–148` definiuje sumę aktywnych masek oraz widoczność zależną od stylu. `PLAN.md:435–439` opisuje pojawianie się site’u przy przekroczeniu granicy jednego obszaru, bez odniesienia do pozostałych warunków.
+
+   **Konsekwencja:** opuszczenie animowanego obszaru nie może uruchamiać `FadeIn`, jeśli atom nadal obejmuje drugi obszar albo ukrywa go styl. Analogicznie wiązanie nie może wrócić, gdy drugi koniec pozostaje zamaskowany.
+
+   **Poprawka:** wyzwalać animacje wyłącznie przy zmianie wynikowej widoczności: styl ∧ brak pokrycia przez dowolną aktywną maskę. Dodać test dwóch nakładających się obszarów, ukrycia stylem oraz wiązania z nadal ukrytym końcem.
+
+Weryfikacja: przeszło osiem bezpośrednich wywołań istniejących testów, z odczytem źródła i cache’em zastąpionymi w pamięci. Sprawdziłem też render standalone i przełączanie kontekstów przez WGL.
+
+Nie otwierałem okna ImGui; pełny pytest i picking przez SciPy zablokował brak zapisywalnego katalogu tymczasowego. Zachowanie interakcji w prawdziwym oknie pozostaje niepotwierdzone.
+
+### Co weszło do kodu i planu
+
+Wszystkie 12 przyjęte.
+
+- **#1** Modal „Unsaved changes” (Zapisz/Odrzuć/Anuluj) przed otwarciem innego pliku i przed
+  zamknięciem okna (`confirm_exit` hello_imgui); anulowany dialog zapisu nie wykonuje
+  odłożonej operacji. Sprawdzane w prawdziwym oknie (skrypt akceptacji).
+- **#2** `shown` tylko po udanym `show()`; nieudana konfiguracja nie jest ponawiana co klatkę;
+  bez narysowanej struktury — komunikat zamiast wyjątku; obraz starszego stanu przyciemniony
+  i bez wyboru myszą.
+- **#3** Podgląd należy do kontrolki (`preview="<nazwa>"`): przeciągnięcie innej kontrolki
+  albo inna edycja (także Ctrl+Z/Y) najpierw zamyka poprzednie jako osobny krok. Skrypt
+  akceptacji: przeciągnięcie promienia = jeden krok undo.
+- **#4** `Viewport.render()` i `image()` pracują we własnym kontekście kamery (`with ctx`),
+  test `ThreeDScene` renderuje scenę w jej kontekście i sprawdza, że obraz zawiera kryształ.
+- **#5** Skrypt akceptacji: sukces tylko z flagą ostatniego kroku i bez porażek; okno zamyka
+  się po zakończeniu funkcji testu, także po wyjątku.
+- **#6** Ścieżka źródła przez `os.path.relpath` (także `../data/POSCAR`), absolutna tylko
+  przy innym dysku; test z katalogami obok siebie i przeniesionym projektem.
+- **#7** Komunikat błędu widoczny także bez otwartego dokumentu.
+- **#8, #9, #12** PLAN F6b pkt 4: kontrakt stanu początkowego (`from_config(start=True)`,
+  inna maska → błąd), czasu (parametry liniowo w `rate_func(α)`, zdarzenia z próbek co
+  1/1000 w czasie α, więc cofający się `rate_func` działa), widoczności wynikowej (styl ∧
+  wszystkie maski) i nienachodzących na siebie animacji jednego site'u; nowe testy
+  w akceptacji.
+- **#9, #10** Wymiar zero = obszar pusty (także site w środku); `fractional` wymaga komórki
+  pełnego rzędu także dla obszaru wyłączonego; testy (slab z zerowym wektorem).
+- **#11** Kotwice w `_refers_to_sites` (zmiana klatki odrzucona); przy kotwicy `center`
+  zabroniony (środek to średnia pozycji site'ów).
+

@@ -136,6 +136,23 @@ Decyzje D-n zmieniamy tylko z podanym powodem; zmiana → runda recenzji codex (
     atomów i wakancji.
   - Domyślne pakietu: dane DS w naszym formacie; Si poprawiony (w DS ma kolor O), C szary Jmol
     (czarny z DS ginie na ciemnym tle Manima).
+- **D24 Obszary ukrywania (2026-11-07, prośba prelegenta; port `SceneHideVolume` z DS).** Kula,
+  prostopadłościan albo walec ukrywa site'y wewnątrz (`invert`: na zewnątrz). Typowo: klaster
+  wokół defektu, środkowa warstwa slabu.
+  - Układ: `angstrom` (środek w Å albo średnia pozycji site'ów `anchor`, ten sam obszar w każdej
+    superkomórce; przy kotwicy bez `center`) albo `fractional` (ułamki wektorów komórki pełnego
+    rzędu; obszar rośnie z komórką, kula jest elipsoidą w komórce nieortogonalnej). Obrót: kąty
+    Eulera XYZ w stopniach (jak w DS). Granica należy do wnętrza; wymiar zero = obszar pusty.
+  - **Maska, nie styl:** site rysowany, gdy styl go pokazuje i nie pokrywa go żaden aktywny
+    obszar. Pokaż wszystko nie zdejmuje maski; obszar wyłącza `active`. Wiązanie znika z każdym
+    końcem (D23). Maska dotyczy także wakancji i etykiet.
+  - Config YAML v1, sekcja `hide_volumes`; edytor (F6b) tworzy i zmienia obszary.
+  - **Animacja (D16):** obszar przechodzi między stanem początkowym (`start`: wartości graniczne
+    zapisane w configu — środek, obrót, wymiary) a zapisanym; site znika albo pojawia się, gdy
+    mija go granica (każde przejście osobno; liczy się widoczność wynikowa: styl ∧ wszystkie
+    maski), nie wszystkie naraz. Scena zaczyna od struktury w stanie `start`. Config trzyma
+    stany, nie oś czasu (D5): kiedy, decyduje scena. Obrys obszaru w filmie opcjonalny
+    (domyślnie nie, jak `renderable` w DS).
 
 ## Otwarte
 

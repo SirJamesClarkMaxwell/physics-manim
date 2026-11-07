@@ -8,6 +8,8 @@ is a site without an atom rather than a removed entry.
 from __future__ import annotations
 
 import itertools
+import math
+import numbers
 from dataclasses import dataclass, field, replace
 from functools import cached_property
 from typing import NamedTuple
@@ -100,6 +102,15 @@ class BondRules:
     pair_scale: dict[str, float] = field(default_factory=dict)
     manual: tuple[BondKey, ...] = ()
     hidden: tuple[BondKey, ...] = ()
+
+    def __post_init__(self) -> None:
+        scales = [("scale", self.scale)] + [
+            (f"pair_scale[{k}]", v) for k, v in self.pair_scale.items()
+        ]
+        for name, value in scales:
+            number = isinstance(value, numbers.Real) and not isinstance(value, bool)
+            if not (number and math.isfinite(value) and value > 0):
+                raise ValueError(f"bond {name} must be a positive finite number, got {value!r}")
 
     def cutoff(self, first: str, second: str) -> float:
         """Bond cutoff for a species pair, Å."""

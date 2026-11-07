@@ -50,6 +50,9 @@ dependencies = [
 # Not on PyPI yet (SPEC D7): a pushed commit with SceneView, FrameSource and ChildView.
 manim-sceneview = { git = "https://github.com/SirJamesClarkMaxwell/manim-sceneview.git", rev = "ae30c737017657e9cd41c006b248405101f7b45e" }
 
+[project.scripts]
+physics-studio = "physics_manim.studio.__main__:main"
+
 [project.urls]
 Repository = "https://github.com/SirJamesClarkMaxwell/physics-manim"
 Issues = "https://github.com/SirJamesClarkMaxwell/physics-manim/issues"
@@ -92,3 +95,7 @@ extend-select = ["I", "TID251"]
 "tools/**" = ["TID251"]
 "src/physics_manim/gl/**" = ["TID251"]
 "src/physics_manim/ce/**" = ["TID251"]
+# The studio's document model stays engine-free; only its view and window touch GL and GUI.
+"src/physics_manim/studio/viewport.py" = ["TID251"]
+"src/physics_manim/studio/app.py" = ["TID251"]
+"src/physics_manim/studio/__main__.py" = ["TID251"]

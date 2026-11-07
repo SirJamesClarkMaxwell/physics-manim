@@ -23,6 +23,7 @@ from manimlib import (
     SurfaceMesh,
     Tex,
     VGroup,
+    VMobject,
 )
 from manimlib.utils.color import rgb_to_hex
 from manimlib.utils.tex_file_writing import get_full_tex, get_tex_config
@@ -38,6 +39,7 @@ from physics_manim.core.style import (
     paint_at,
     pattern_segments,
 )
+from physics_manim.core.volumes import HideVolume, covered
 
 # ponytail: one Surface per atom and per bond piece; measured fast enough for 1000 atoms with a
 # moving camera (reports/B1.md). Merge into one mesh only if larger scenes need it.
@@ -199,7 +201,8 @@ class Structure(Group):
     ``scale`` is scene units per Å; the cell centre (or, without a cell, the centroid) sits at
     the scene origin. Pass the scene's ``frame`` so outlines and labels keep facing the camera.
     ``style`` is the project's style layer, over the package's and the user's global style
-    (D23); ``sheet`` replaces the whole stack.
+    (D23); ``sheet`` replaces the whole stack. ``volumes`` are hide volumes (D24): a mask over
+    the style, so a site they cover is not drawn whatever its style says, nor are its bonds.
     Bonds that cross the cell boundary reach the image position without
     drawing the image atom; ``periodic_bonds=False`` leaves them out of the picture (the model
     keeps them). ``atom(id)`` and ``bond(key)`` return the submobjects; animations in
@@ -217,10 +220,13 @@ class Structure(Group):
         frame=None,
         *,
         style: StyleLayer | None = None,
+        volumes: tuple[HideVolume, ...] = (),
         **kwargs,
     ):
         super().__init__(**kwargs)
         self.model = model
+        self.volumes = tuple(volumes)
+        self.masked = covered(model, self.volumes)  # site IDs the volumes hide
         self.periodic_bonds = periodic_bonds
         self.frame = frame  # the scene's camera frame; outlines and labels turn to face it
         if sheet is not None and style is not None:
@@ -250,10 +256,14 @@ class Structure(Group):
         return cls(closed_cell(model) if closed else model, **kwargs)
 
     @classmethod
-    def from_config(cls, config: SceneConfig, base: bool = False, **kwargs) -> Structure:
-        """Mobject for ``config.structure()`` (or ``config.base()``) with the config's style."""
+    def from_config(
+        cls, config: SceneConfig, base: bool = False, start: bool = False, **kwargs
+    ) -> Structure:
+        """Mobject for ``config.structure()`` (or ``config.base()``) with the config's style and
+        hide volumes; ``start=True`` puts each volume in the state it animates from."""
         model = config.base() if base else config.structure()
-        return cls(model, sheet=config.style_sheet(), rules=config.bonds, **kwargs)
+        volumes = tuple(v.started() if start else v for v in config.hide_volumes)
+        return cls(model, sheet=config.style_sheet(), rules=config.bonds, volumes=volumes, **kwargs)
 
     # --- model ↔ scene ---------------------------------------------------------------------
 
@@ -283,7 +293,7 @@ class Structure(Group):
 
     def make_site(self, site: core.Site) -> Mobject:
         style = self.sheet.site(site)
-        if style.visible is False:
+        if style.visible is False or site.id in self.masked:
             return Group()
         radius = style.radius * self.scale_factor
         color = _hex(style.color)
@@ -327,7 +337,7 @@ class Structure(Group):
 
     def make_bond(self, model: core.Structure, bond: core.Bond) -> Mobject:
         style = self.sheet.bond(model, bond)
-        if style.visible is False:
+        if style.visible is False or bond.a in self.masked or bond.b in self.masked:
             return Group()
         start = self.point(model.site(bond.a).position)
         vector = model.bond_vector(*bond.key) * self.scale_factor
@@ -376,18 +386,32 @@ class Structure(Group):
             cylinder.set_rgba_array(np.hstack([rgb, np.ones((len(rgb), 1))]))
         return cylinder.set_opacity(opacity)
 
+    def volume_outline(self, volume: HideVolume, color: str = "#00FFFF", width: float = 2.0):
+        """A hide volume's edges as lines in this structure's scene coordinates (the editor
+        draws them; a film may show the cut)."""
+        lines = []
+        for polyline in volume.outline(self.model):
+            line = VMobject().set_points_as_corners([self.point(p) for p in polyline])
+            lines.append(line.set_stroke(color, width))
+        return VGroup(*lines)
+
     # --- state changes used by animations ---------------------------------------------------
 
-    def replace_model(self, model: core.Structure) -> dict:
-        """Switch to ``model``; build mobjects for changed sites and bonds without adding them.
+    def replace_model(self, model: core.Structure, volumes=None) -> dict:
+        """Switch to ``model`` (and ``volumes``, if given); build mobjects for changed sites and
+        bonds without adding them.
 
         Sites may be added, removed or changed; a new cell redraws every bond to a periodic
-        image. Returns old and new mobjects keyed by site ID and bond key so an animation can
-        move between them; call :meth:`commit` with the result when the animation ends.
+        image; a site the volumes start or stop hiding counts as changed. Returns old and new
+        mobjects keyed by site ID and bond key so an animation can move between them; call
+        :meth:`commit` with the result when the animation ends.
         """
+        volumes = self.volumes if volumes is None else tuple(volumes)
+        masked = covered(model, volumes)
         old_ids = {s.id for s in self.model.sites}
         new_ids = {s.id for s in model.sites}
         changed = {s.id for s in model.sites if s.id not in old_ids or s != self.model.site(s.id)}
+        changed |= (masked ^ self.masked) & new_ids
         removed = old_ids - new_ids
         old_bonds = {b.key for b in self.all_bonds(self.model)}
         new_bonds = {b.key: b for b in self.all_bonds(model)}
@@ -396,18 +420,27 @@ class Structure(Group):
         touched |= old_bonds ^ set(new_bonds)
         if model.cell != self.model.cell:
             touched |= {k for k in every if any(k[2])}
-        return {
-            "model": model,
-            "old_sites": {i: self.atoms[i] for i in (changed | removed) & old_ids},
-            "new_sites": {i: self.make_site(model.site(i)) for i in changed},
-            "old_bonds": {k: self.bonds[k] for k in touched if k in old_bonds},
-            "new_bonds": {
-                k: self.make_bond(model, new_bonds[k]) for k in touched if k in new_bonds
-            },
-        }
+        before, self.masked = self.masked, masked  # build the new parts under the new mask
+        try:
+            change = {
+                "model": model,
+                "volumes": volumes,
+                "masked": masked,
+                "old_sites": {i: self.atoms[i] for i in (changed | removed) & old_ids},
+                "new_sites": {i: self.make_site(model.site(i)) for i in changed},
+                "old_bonds": {k: self.bonds[k] for k in touched if k in old_bonds},
+                "new_bonds": {
+                    k: self.make_bond(model, new_bonds[k]) for k in touched if k in new_bonds
+                },
+            }
+        finally:
+            self.masked = before
+        return change
 
     def commit(self, change: dict) -> None:
         self.model = change["model"]
+        self.volumes = change.get("volumes", self.volumes)
+        self.masked = change.get("masked", self.masked)
         self.remove(*change["old_sites"].values(), *change["old_bonds"].values())
         for site_id in change["old_sites"]:
             self.atoms.pop(site_id, None)

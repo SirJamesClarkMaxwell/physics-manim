@@ -1,0 +1,367 @@
+"""Studio (F6): document edits with undo, and the view built from the same config."""
+
+import shutil
+from dataclasses import replace
+
+import ase.io
+import numpy as np
+import pytest
+from ase.build import bulk, molecule
+from ase.data import chemical_symbols
+from manimlib import Camera
+
+from physics_manim.core import config as configs
+from physics_manim.core.elements import table_position
+from physics_manim.gl import Structure
+from physics_manim.studio import document as doc
+from physics_manim.studio.document import Document
+from physics_manim.studio.viewport import Viewport, as_in_3d_scene, film_camera
+
+
+@pytest.fixture
+def poscar(tmp_path):
+    path = tmp_path / "POSCAR"
+    ase.io.write(path, bulk("C", "diamond", a=3.567, cubic=True), format="vasp")
+    return path
+
+
+@pytest.fixture
+def xyz(tmp_path):
+    path = tmp_path / "water.xyz"
+    ase.io.write(path, molecule("H2O"))
+    return path
+
+
+def _every_edit(config):
+    """The acceptance list (PLAN F6 #1) as edits: each a function of the current config."""
+    return [
+        lambda c: doc.set_visible(c, [0, 1], False),
+        lambda c: doc.make_vacancies(c, [2]),
+        lambda c: doc.substitute(c, [3], "N"),
+        lambda c: doc.set_bond_scale(c, 1.3),
+        lambda c: doc.set_bond_scale(c, 1.1, "N-C"),
+        lambda c: doc.hide_bonds(c, doc.bonds_within(c, [4, 5, 6, 7])[:1]),
+        lambda c: doc.set_style(c, "species", ["C"], color=(0.2, 0.4, 0.9), radius=0.4),
+        lambda c: doc.set_style(c, "sites", [5], color=(1.0, 0.5, 0.0)),
+    ]
+
+
+@pytest.mark.parametrize("fixture", ["poscar", "xyz"])
+def test_edits_saved_to_yaml_give_the_same_scene(fixture, request, tmp_path):
+    path = request.getfixturevalue(fixture)
+    document = Document.open(path)
+    edits = _every_edit(document.config)
+    if fixture == "xyz":  # three atoms: keep the edits that fit, on IDs that exist
+        edits = [
+            lambda c: doc.set_visible(c, [1], False),
+            lambda c: doc.make_vacancies(c, [2]),
+            lambda c: doc.substitute(c, [0], "S"),
+            lambda c: doc.set_bond_scale(c, 1.3),
+            lambda c: doc.set_style(c, "species", ["S"], color=(0.9, 0.9, 0.2), radius=0.5),
+        ]
+    for edit in edits:
+        document.apply(edit(document.config))
+    document.save(tmp_path / "scene.yaml")
+    loaded = configs.load(tmp_path / "scene.yaml")
+    assert loaded == document.config
+    model = loaded.structure()
+    assert model == document.config.structure()  # species, vacancies, IDs
+    sheet = loaded.style_sheet()
+    for site in model.sites:  # visibility and style per site
+        assert sheet.site(site) == document.config.style_sheet().site(site)
+    assert not document.dirty
+
+
+def test_every_edit_undoes_and_redoes(poscar):
+    document = Document.open(poscar)
+    states = [document.config]
+    for edit in _every_edit(document.config):
+        document.apply(edit(document.config))
+        states.append(document.config)
+    assert len(set(map(id, states))) == len(states)  # each edit made a new state
+    for state in reversed(states[:-1]):
+        assert document.undo()
+        assert document.config == state
+    assert not document.undo()
+    for state in states[1:]:
+        assert document.redo()
+        assert document.config == state
+    assert not document.redo()
+
+
+def test_new_edit_after_undo_drops_the_redo_branch(poscar):
+    document = Document.open(poscar)
+    document.apply(doc.make_vacancies(document.config, [0]))
+    document.undo()
+    document.apply(doc.make_vacancies(document.config, [1]))
+    assert not document.redo()
+    assert [e.site for e in document.config.edits] == [1]
+
+
+def test_dragged_value_is_one_undo_step(poscar):
+    document = Document.open(poscar)
+    start = document.config
+    for scale in (1.2, 1.25, 1.3):
+        document.show(doc.set_bond_scale(document.config, scale))
+    assert document.config.bonds.scale == 1.3 and len(document.history) == 1
+    document.commit()
+    assert len(document.history) == 2
+    document.undo()
+    assert document.config == start
+
+
+def test_showing_a_site_again_leaves_no_override(poscar):
+    document = Document.open(poscar)
+    hidden = doc.set_visible(document.config, [0], False)
+    assert hidden.style.sites[0].visible is False
+    assert 0 not in doc.set_visible(hidden, [0], True).style.sites
+    # hidden for the whole element: showing one site needs its own override
+    all_hidden = doc.set_style(document.config, "species", ["C"], visible=False)
+    assert doc.set_visible(all_hidden, [0], True).style.sites[0].visible is True
+
+
+def test_bond_edits(poscar):
+    config = Document.open(poscar).config
+    key = doc.bonds_within(config, range(8))[0]
+    hidden = doc.hide_bonds(config, [key])
+    assert key not in [b.key for b in hidden.structure().bonds(hidden.bonds)]
+    assert doc.show_bonds(hidden, key[:2]).bonds.hidden == ()
+    manual = doc.add_bond(config, 0, 7)
+    assert (0, 7, (0, 0, 0)) in [b.key for b in manual.structure().bonds(manual.bonds)]
+    assert doc.hide_bonds(manual, [(7, 0, (0, 0, 0))]).bonds.manual == ()
+
+
+def test_vacancy_needs_an_atom(poscar):
+    config = doc.make_vacancies(Document.open(poscar).config, [0])
+    with pytest.raises(ValueError, match="atom"):
+        doc.make_vacancies(config, [0])
+    assert doc.restore(config, [0]).edits == ()
+
+
+def test_another_frame_of_the_file(tmp_path):
+    path = tmp_path / "steps.xyz"
+    first, second = molecule("H2O"), molecule("H2O")
+    second.positions[0] += (0, 0, 0.5)
+    ase.io.write(path, [first, second])
+    document = Document.open(path, frame=0)
+    document.apply(doc.set_source(document.config, "xyz", 1))
+    assert document.config.source.format == "xyz" and document.config.source.frame == 1
+    assert np.allclose(document.config.structure().site(0).position, second.positions[0])
+
+
+def test_periodic_table_positions():
+    places = {table_position(z) for z in range(1, 119)}
+    assert len(places) == 118
+    named = {s: table_position(z) for z, s in enumerate(chemical_symbols) if z}
+    assert named["C"] == (1, 13) and named["Fe"] == (3, 7) and named["Hf"] == (5, 3)
+    assert named["La"] == (8, 3) and named["Lu"] == (8, 17) and named["Lr"] == (9, 17)
+    assert named["Og"] == (6, 17)
+
+
+# --- view -------------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def view():
+    return Viewport(Camera(**film_camera(resolution=(480, 270))))
+
+
+def test_click_picks_the_atom_in_front(view, tmp_path):
+    path = tmp_path / "pair.xyz"
+    ase.io.write(path, molecule("H2"))  # along z
+    view.show(Document.open(path).config)
+    view.frame.reorient(0, 0)  # camera on +z, looking down
+    front = max(view.structure.model.sites, key=lambda s: s.position[2]).id
+    assert view.pick(0.0, 0.0) == front
+    assert view.pick(0.9, 0.9) is None
+
+
+def test_click_on_a_site_hits_it(view, poscar):
+    config = Document.open(poscar).config
+    view.show(config)
+    view.home()
+    for site in view.structure.model.sites:
+        x, y, _, _ = view.project(view.structure.site_point(site.id))
+        hit = view.pick(x, y)
+        # the site itself, or one drawn in front of it
+        depth = view.project(view.structure.site_point(hit))[2]
+        assert hit == site.id or depth > view.project(view.structure.site_point(site.id))[2]
+    hidden = doc.set_visible(config, [0], False)
+    view.show(hidden)
+    x, y, _, _ = view.project(view.structure.site_point(0))
+    assert view.pick(x, y) != 0
+
+
+@pytest.mark.parametrize("site", [0, 5])
+def test_click_matches_the_picture(view, poscar, site):
+    """Paint one atom red, find it in the rendered picture, click there (bonds hidden: their
+    halves take the colours of their ends)."""
+    config = doc.set_style(Document.open(poscar).config, "sites", [site], color=(1.0, 0.0, 0.0))
+    config = doc.set_style(config, "bonds", ["default"], visible=False)
+    view.show(config)
+    view.home()
+    image = view.image().astype(int)
+    red = (image[..., 0] > 120) & (image[..., 1] < 60) & (image[..., 2] < 60)
+    rows, cols = np.nonzero(red)
+    assert len(rows) > 20
+    height, width = red.shape
+    x, y = 2 * (cols.mean() + 0.5) / width - 1, 1 - 2 * (rows.mean() + 0.5) / height
+    assert view.pick(x, y) == site
+
+
+def test_saved_yaml_renders_as_the_editor(view, poscar, tmp_path):
+    document = Document.open(poscar)
+    for edit in _every_edit(document.config):
+        document.apply(edit(document.config))
+    view.show(document.config)
+    view.home()
+    editor = view.image()
+    document.save(tmp_path / "scene.yaml")
+    crystal = Structure.from_config(configs.load(tmp_path / "scene.yaml"), frame=view.frame)
+    as_in_3d_scene(crystal)
+    view.structure = crystal
+    assert np.array_equal(view.image(), editor)
+    assert (editor != editor[0, 0]).any()  # something was drawn
+
+
+def test_render_shows_edits(view, poscar):
+    config = Document.open(poscar).config
+    view.show(config)
+    view.home()
+    before = view.image()
+    view.show(replace(config, style=doc.set_visible(config, range(8), False).style))
+    assert not np.array_equal(view.image(), before)
+
+
+# --- round 9 ----------------------------------------------------------------------------------
+
+
+def test_render_leaves_the_bound_framebuffer(view, poscar):
+    """The GUI sharing the context must keep drawing into its own framebuffer."""
+    import OpenGL.GL as gl
+
+    view.show(Document.open(poscar).config)
+    ctx = view.camera.ctx
+    gui = ctx.framebuffer(color_attachments=ctx.texture((8, 8), 4))
+    gui.use()
+    before = gl.glGetIntegerv(gl.GL_DRAW_FRAMEBUFFER_BINDING)
+    view.render()
+    assert gl.glGetIntegerv(gl.GL_DRAW_FRAMEBUFFER_BINDING) == before == gui.glo
+    assert gl.glGetIntegerv(gl.GL_READ_FRAMEBUFFER_BINDING) == gui.glo
+    assert tuple(gl.glGetIntegerv(gl.GL_VIEWPORT)) == (0, 0, 8, 8)
+
+
+def test_click_beside_a_cube_corner_misses(view, tmp_path):
+    path = tmp_path / "one.xyz"
+    ase.io.write(path, molecule("CH4")[:1])
+    config = doc.set_style(Document.open(path).config, "species", ["C"], shape="cube", radius=1.0)
+    view.show(config)
+    view.frame.reorient(0, 0)
+    assert view.pick(0.0, 0.0) == 0
+    image = view.image()
+    height, width = image.shape[:2]
+    x, y = 0.05625, 0.0
+    pixel = image[int((1 - y) / 2 * height), int((x + 1) / 2 * width)]
+    assert (pixel == image[0, 0]).all()  # background there (as in a corner) ...
+    assert view.pick(x, y) is None  # ... and no pick
+
+
+def test_frame_with_other_atoms_keeps_no_references(tmp_path):
+    path = tmp_path / "steps.xyz"
+    first, second = molecule("H2O"), molecule("H2O")
+    second.numbers[[0, 1]] = second.numbers[[1, 0]]  # O and H swap places in the list
+    ase.io.write(path, [first, second])
+    config = Document.open(path, frame=0).config
+    edited = doc.substitute(config, [0], "S")
+    with pytest.raises(ValueError, match="other atoms"):
+        doc.set_source(edited, "xyz", 1)
+    assert doc.set_source(config, "xyz", 1).source.frame == 1  # nothing refers to a site
+
+
+@pytest.mark.parametrize("reps", [(-1, 1, 1), (0, 1, 1), (1.9, 1, 1), (1, 1)])
+def test_supercell_must_be_three_positive_integers(poscar, reps):
+    config = replace(Document.open(poscar).config, supercell=reps)
+    with pytest.raises(ValueError, match="supercell"):
+        config.validate()
+
+
+@pytest.mark.parametrize("scale", [-1.0, 0.0, float("nan"), float("inf"), True])
+def test_bond_scale_must_be_positive_and_finite(poscar, scale, tmp_path):
+    document = Document.open(poscar)
+    with pytest.raises(ValueError, match="bond"):
+        doc.set_bond_scale(document.config, scale)
+    with pytest.raises(ValueError, match="bond"):
+        doc.set_bond_scale(document.config, scale, "C-C")
+    document.save(tmp_path / "scene.yaml")
+    text = (tmp_path / "scene.yaml").read_text(encoding="utf-8")
+    (tmp_path / "bad.yaml").write_text(text.replace("scale: 1.18", f"scale: {scale}"))
+    with pytest.raises(ValueError, match="bond"):
+        configs.load(tmp_path / "bad.yaml")
+
+
+def test_reversed_manual_bond_is_removed(poscar):
+    config = Document.open(poscar).config
+    rules = replace(config.bonds, manual=((7, 0, (0, 0, 0)), (3, 1, (1, 0, 0))))
+    config = replace(config, bonds=rules)
+    hidden = doc.hide_bonds(config, [(0, 7, (0, 0, 0)), (1, 3, (-1, 0, 0))])
+    assert hidden.bonds.manual == ()
+    shown = doc.show_bonds(hidden, range(8))
+    assert shown.bonds.manual == () and shown.bonds.hidden == ()
+    assert doc.add_bond(config, 0, 7).bonds.manual == config.bonds.manual
+
+
+def test_preview_of_the_current_state_is_not_a_change(poscar):
+    document = Document.open(poscar)
+    document.save(poscar.with_suffix(".yaml"))
+    document.show(document.config)
+    assert not document.dirty
+    document.show(doc.set_bond_scale(document.config, 1.3))
+    document.show(doc.set_bond_scale(document.config, 1.18))  # dragged back
+    assert not document.dirty
+
+
+def test_view_matches_a_three_d_scene(poscar):
+    """The view and a film scene (manimgl ThreeDScene.add) draw the same picture."""
+    from manimlib import ThreeDScene
+
+    config = doc.make_vacancies(Document.open(poscar).config, [0])
+    scene = ThreeDScene(skip_animations=True, camera_config={"resolution": (480, 270)})
+    scene.add(Structure.from_config(config, frame=scene.frame))
+    view = Viewport(Camera(**film_camera(resolution=(480, 270))))
+    view.show(config)
+    view.frame.become(scene.frame)
+    with scene.camera.ctx:  # each camera renders and reads in its own context
+        scene.update_frame(0, force_draw=True)
+        film = np.asarray(scene.camera.get_image())
+    assert (film != film[0, 0]).any()  # the crystal is in the picture
+    assert np.array_equal(view.image(), film)
+
+
+# --- round 10 ---------------------------------------------------------------------------------
+
+
+def test_source_beside_the_config_folder_is_relative(tmp_path):
+    data, scenes = tmp_path / "data", tmp_path / "scenes"
+    data.mkdir()
+    scenes.mkdir()
+    ase.io.write(data / "POSCAR", bulk("C", "diamond", a=3.567, cubic=True), format="vasp")
+    document = Document.open(data / "POSCAR")
+    document.save(scenes / "scene.yaml")
+    assert "path: ../data/POSCAR" in (scenes / "scene.yaml").read_text(encoding="utf-8")
+    moved = tmp_path / "moved"  # the project folder, elsewhere
+    for folder in ("data", "scenes"):
+        shutil.copytree(tmp_path / folder, moved / folder)
+    assert configs.load(moved / "scenes" / "scene.yaml").source.path == moved / "data" / "POSCAR"
+
+
+def test_volume_anchor_keeps_the_frame(tmp_path):
+    from physics_manim.core.volumes import HideVolume
+
+    path = tmp_path / "steps.xyz"
+    first, second = molecule("H2O"), molecule("H2O")
+    second.numbers[[0, 1]] = second.numbers[[1, 0]]
+    ase.io.write(path, [first, second])
+    config = Document.open(path, frame=0).config
+    anchored = replace(config, hide_volumes=(HideVolume("v", "sphere", anchor=(0,), radius=1.0),))
+    with pytest.raises(ValueError, match="volume anchors"):
+        doc.set_source(anchored, "xyz", 1)
