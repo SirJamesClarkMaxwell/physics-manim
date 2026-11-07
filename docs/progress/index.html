@@ -142,9 +142,9 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
 {
   "updated": "2026-11-07",
   "branch": "dev",
-  "commit": "2a26c92",
-  "now": "F6 (Studio) czeka na Twoją ocenę; trwa F6b — obszary ukrywania (kula, prostopadłościan, walec)",
-  "tests": "209 zielonych",
+  "commit": "a2ab3f5",
+  "now": "F6 (Studio) i F6b (obszary ukrywania) czekają na Twoją ocenę",
+  "tests": "221 zielonych",
   "phases": [
     {
       "id": "F0",
@@ -475,15 +475,15 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
         ],
         [
           "Animacja `MoveHideVolume`: każdy atom znika, gdy mija go granica; pierwsza i ostatnia klatka testowane",
-          false
+          true
         ],
         [
           "Studio: dodawanie i edycja obszaru, start animacji, undo, zapis",
-          false
+          true
         ],
         [
           "Przykład: klaster NaCl wokół wakancji; drugi przypadek",
-          false
+          true
         ],
         [
           "Twoja ocena",
@@ -665,6 +665,38 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
   ],
   "demos": [
     {
+      "phase": "F6b",
+      "title": "NaCl: klaster wokół wakancji wycięty kulą",
+      "text": "Wakancja Cl w bloku 2×2×2, potem kula zakotwiczona w wakancji kurczy się z 16 Å do 4.2 Å (`invert`: ukrywa to, co na zewnątrz). Każdy jon gaśnie w chwili, gdy mija go granica; wiązania znikają z końcami. Obrys kuli opcjonalny (`show_outline`).",
+      "video": "demos/f6b-nacl-cluster.mp4",
+      "poster": "posters/f6b-nacl-cluster.jpg",
+      "source": "examples/f6b_volumes.py",
+      "names": [
+        "SALT",
+        "STYLE",
+        "NaClCluster"
+      ],
+      "code": "from ase.build import bulk\nfrom manimlib import ThreeDScene\nfrom physics_manim.core.lattice import closed_cell\nfrom physics_manim.core.structure import Structure as Model\nfrom physics_manim.core.style import Style, StyleLayer\nfrom physics_manim.core.volumes import HideVolume\nfrom physics_manim.gl import Structure\nfrom physics_manim.gl.animations import CreateVacancy, MoveHideVolume\n\n\nSALT = bulk(\"NaCl\", \"rocksalt\", a=5.64, cubic=True).repeat((2, 2, 2))\n\n\nSTYLE = StyleLayer(\n    species={\"Na\": Style(radius=0.38), \"Cl\": Style(radius=0.5)},\n    vacancies={\"default\": Style(label=\"auto\")},\n)\n\n\nclass NaClCluster(ThreeDScene):\n    def construct(self):\n        self.frame.reorient(-28, 72)\n        model = closed_cell(Model.from_ase(SALT))\n        centre = model.nearest(model.centre(), \"Cl\")\n        # keep what is within 4.2 Å of the vacancy: the six Na and the twelve Cl around it\n        cluster = HideVolume(\n            \"cluster\", \"sphere\", anchor=(centre,), radius=4.2, invert=True, start={\"radius\": 16.0}\n        )\n        crystal = Structure(\n            model,\n            style=STYLE,\n            scale=0.4,\n            volumes=(cluster,),\n            start_volumes=True,\n            frame=self.frame,\n        )\n        self.add(crystal)\n        self.play(CreateVacancy(crystal, centre))\n        self.play(MoveHideVolume(crystal, \"cluster\", show_outline=True, run_time=4.0))\n        self.wait()\n"
+    },
+    {
+      "phase": "F6b",
+      "title": "Diament: warstwa wycięta prostopadłościanem w ułamkach komórki",
+      "text": "Drugi przypadek: prostopadłościan w układzie `fractional` (ułamki wektorów komórki) zwęża się do środkowej warstwy kryształu 3×3×3.",
+      "video": "demos/f6b-diamond-layer.mp4",
+      "poster": "posters/f6b-diamond-layer.jpg",
+      "source": "examples/f6b_volumes.py",
+      "names": [
+        "DiamondLayer"
+      ],
+      "code": "from ase.build import bulk\nfrom manimlib import ThreeDScene\nfrom physics_manim.core.lattice import closed_cell\nfrom physics_manim.core.structure import Structure as Model\nfrom physics_manim.core.style import Style, StyleLayer\nfrom physics_manim.core.volumes import HideVolume\nfrom physics_manim.gl import Structure\nfrom physics_manim.gl.animations import CreateVacancy, MoveHideVolume\n\n\nclass DiamondLayer(ThreeDScene):\n    def construct(self):\n        self.frame.reorient(-28, 72)\n        diamond = bulk(\"C\", \"diamond\", a=3.567, cubic=True).repeat((3, 3, 3))\n        layer = HideVolume(\n            \"layer\",\n            \"box\",\n            frame=\"fractional\",\n            center=(0.5, 0.5, 0.5),\n            half_sides=(0.6, 0.6, 0.1),\n            invert=True,\n            start={\"half_sides\": (0.6, 0.6, 0.6)},\n        )\n        crystal = Structure.from_ase(\n            diamond,\n            scale=0.35,\n            periodic_bonds=False,\n            volumes=(layer,),\n            start_volumes=True,\n            frame=self.frame,\n        )\n        self.add(crystal)\n        self.play(MoveHideVolume(crystal, \"layer\", show_outline=True, run_time=4.0))\n        self.wait()\n"
+    },
+    {
+      "phase": "F6b",
+      "title": "Studio: panel obszarów",
+      "text": "Kula dodana wokół zaznaczonego atomu, promień startowy 9 Å zapisany przyciskiem „Use these values as the start”, końcowy 1.7 Å, odwrócona. Obrys jest nakładką edytora (nie trafia do filmu); w outlinerze atomy pod maską oznaczone „(in a volume)”.",
+      "image": "posters/f6b-studio-volume.png"
+    },
+    {
       "phase": "F6",
       "title": "Studio: kryształ z POSCAR",
       "text": "Zrzut prawdziwego okna po przeklikaniu akceptacji przez ImGui Test Engine: zaznaczanie myszą, ukryj/pokaż, wakancja (Delete), podstawienie C → N z układu okresowego, skala wiązań 1.3, promień i kolor atomu, undo/redo wszystkiego, zapis YAML. Widok to ten sam `gl.Structure` co w filmie, rysowany przez kamerę manimgl we wspólnym kontekście GL okna.",
@@ -751,11 +783,26 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
   ],
   "toReview": [
     {
-      "title": "Studio (F6)",
-      "text": "Uruchom: `uv run physics-studio ścieżka/do/POSCAR` (także CIF, XYZ albo zapisany `scene.yaml`). Mysz jak w DS: środkowy = obrót, Shift + środkowy = przesunięcie, kółko = zoom, Alt + lewy = obrót z touchpada, lewy klik = wybór (Ctrl przełącza, Shift dodaje). Klawisze: H ukryj, Alt+H pokaż wszystko, Delete wakancja, Ctrl+Z/Y, Ctrl+S, Home widok. Co poprawić? W międzyczasie robię F6b — obszary ukrywania."
+      "title": "Studio (F6) i obszary ukrywania (F6b)",
+      "text": "Studio: `uv run physics-studio ścieżka/do/POSCAR` (także CIF, XYZ, `scene.yaml`). Mysz jak w DS (środkowy = obrót, Shift + środkowy = przesunięcie, kółko = zoom, Alt + lewy = obrót z touchpada, lewy klik = wybór); H, Alt+H, Delete, Ctrl+Z/Y, Ctrl+S, Home. Obszary: panel „Volumes” w prawym dolnym rogu; w scenie `Structure.from_config(config, start=True)` i `MoveHideVolume(crystal, \"nazwa\")`. Filmy F6b wyżej. Co poprawić?"
     }
   ],
   "updates": [
+    {
+      "date": "2026-11-07",
+      "title": "F6b: obszary ukrywania",
+      "items": [
+        "Kula, prostopadłościan i walec ukrywają atomy w środku albo na zewnątrz, jak `SceneHideVolume` w DS: w Å (z kotwicą w atomach — ten sam obszar w każdej superkomórce) albo w ułamkach komórki; obrót, włącz/wyłącz. To maska, nie styl: „pokaż wszystko” jej nie zdejmuje.",
+        "YAML: sekcja `hide_volumes`; wartości `start` to stan, od którego rusza animacja (wartości graniczne), zapisany stan to koniec.",
+        "`MoveHideVolume(crystal, \"nazwa\")`: granica przesuwa się od `start` do stanu zapisanego; każdy atom znika albo wraca, gdy mija go granica, każde przejście osobno; animacje pojawienia i znikania jako parametr (`appear`, `disappear`).",
+        "Studio: panel „Volumes” — dodaj wokół zaznaczenia, wymiary, obrót, odwrócenie, „Use these values as the start”, podgląd stanu startowego; obrys tylko w edytorze.",
+        "Przy okazji: części dodawane w trakcie animacji (np. obrys i etykieta nowej wakancji) dostają teraz test głębi sceny 3D, jak reszta kryształu.",
+        "Recenzja codex, runda 11: 5 uwag, wszystkie przyjęte (m.in. atom niewidoczny w połowie przejścia wycinał dziurę w atomie za nim; `rate_func` z `play()` był ignorowany)."
+      ],
+      "commits": [
+        "a2ab3f5"
+      ]
+    },
     {
       "date": "2026-11-07",
       "title": "F6: Studio; F1 zamknięte; start F6b",
@@ -919,6 +966,10 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
     }
   ],
   "reviews": [
+    [
+      "2026-11-07",
+      "Runda 11: kod obszarów ukrywania (F6b). 5 uwag, wszystkie przyjęte: zasłanianie przez atom w połowie przejścia, test głębi nowych części, `rate_func` z `play()`, listy we wektorach, podgląd startu po błędzie."
+    ],
     [
       "2026-11-07",
       "Runda 10: GUI studia i plan obszarów ukrywania (F6, F6b). 12 uwag, wszystkie przyjęte: niezapisane zmiany, kroki undo per kontrolka, kontekst GL w teście, ścieżki względne, kontrakt czasu animacji, kotwice."
