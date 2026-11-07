@@ -16,16 +16,17 @@ import pyglet
 
 pyglet.options["shadow_window"] = False  # manimgl's hidden pyglet window would steal focus
 
-from ase.data import atomic_numbers, chemical_symbols
+from ase.data import chemical_symbols
 from imgui_bundle import hello_imgui, imgui
 from imgui_bundle import portable_file_dialogs as pfd
 from manimlib.constants import FRAME_HEIGHT, FRAME_WIDTH
 
-from physics_manim.core.elements import table_position
+from physics_manim.core.elements import CATEGORY_COLORS, category, table_position
 from physics_manim.core.structure import Site
 from physics_manim.core.style import package_layer
 from physics_manim.core.volumes import KINDS
 from physics_manim.studio import document as edits
+from physics_manim.studio import theme
 from physics_manim.studio.document import Document
 from physics_manim.studio.viewport import SharedCamera, Viewport, film_camera
 
@@ -77,6 +78,7 @@ class Studio:
         self.gizmo_drag = None  # (volume, axis, mouse at start, centre at start)
         self.nav_drag = False  # orbiting by the navigation gizmo's disc
         self.view_box = (0.0, 0.0, 1.0, 1.0)  # the picture in window coordinates
+        self.category_colors = False  # periodic table: textbook categories, not style colours
 
     # --- state -------------------------------------------------------------------------------
 
@@ -1092,29 +1094,58 @@ class Studio:
         imgui.pop_id()
 
     def elements(self) -> None:
-        avail = imgui.get_content_region_avail()
-        spacing = imgui.get_style().item_spacing.x
-        cell = max(18.0, min(40.0, (avail.x - 17 * spacing) / 18))
+        """The periodic table (Defect-Studio's element catalog): click picks the element for
+        "Substitute"; cells coloured by the package style or by textbook category."""
+        if imgui.radio_button("Style colour", not self.category_colors):
+            self.category_colors = False
+        imgui.same_line()
+        if imgui.radio_button("Category", self.category_colors):
+            self.category_colors = True
+        imgui.same_line()
+        imgui.text_disabled(f"   chosen: {self.element}")
+        style = imgui.get_style()
+        spacing = imgui.ImVec2(style.item_spacing.x + 3, style.item_spacing.y + 3)
+        widest = imgui.calc_text_size("Mg")
+        cell = imgui.ImVec2(
+            widest.x + style.frame_padding.x * 4, widest.y + style.frame_padding.y * 2
+        )
+        avail = imgui.get_content_region_avail().x
+        if 18 * cell.x + 17 * spacing.x > avail:  # narrow panel: smaller cells, same layout
+            cell.x = max(18.0, (avail - 17 * spacing.x) / 18)
         colors = package_layer().species
         start = imgui.get_cursor_screen_pos()
+        draw = imgui.get_window_draw_list()
         for z in range(1, 119):
             symbol = chemical_symbols[z]
             row, column = table_position(z)
             imgui.set_cursor_screen_pos(
                 imgui.ImVec2(
-                    start.x + column * (cell + spacing), start.y + row * (cell * 0.8 + spacing)
+                    start.x + column * (cell.x + spacing.x), start.y + row * (cell.y + spacing.y)
                 )
             )
-            rgb = colors[symbol].color if symbol in colors and colors[symbol].color else (0.4,) * 3
-            chosen = symbol == self.element
-            imgui.push_style_color(imgui.Col_.button, imgui.ImVec4(*rgb, 1.0 if chosen else 0.45))
-            imgui.push_style_color(
-                imgui.Col_.text, imgui.ImVec4(0, 0, 0, 1) if chosen else imgui.ImVec4(1, 1, 1, 1)
-            )
-            if imgui.button(symbol, imgui.ImVec2(cell, cell * 0.8)):
+            if self.category_colors:
+                rgb = CATEGORY_COLORS[category(z)]
+            else:
+                own = colors.get(symbol)
+                rgb = own.color if own is not None and isinstance(own.color, tuple) else (0.55,) * 3
+            light = 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2] > 0.6  # Rec. 601
+            fill = imgui.ImVec4(*rgb, 1.0)
+            for slot in (imgui.Col_.button, imgui.Col_.button_hovered, imgui.Col_.button_active):
+                imgui.push_style_color(slot, fill)
+            ink = (0.05, 0.05, 0.05, 1.0) if light else (0.95, 0.95, 0.95, 1.0)
+            imgui.push_style_color(imgui.Col_.text, imgui.ImVec4(*ink))
+            if imgui.button(symbol, cell):
                 self.element = symbol
-            imgui.pop_style_color(2)
-            imgui.set_item_tooltip(f"{symbol} (Z = {atomic_numbers[symbol]})")
+            imgui.pop_style_color(4)
+            if symbol == self.element:
+                draw.add_rect(
+                    imgui.get_item_rect_min(),
+                    imgui.get_item_rect_max(),
+                    imgui.IM_COL32(255, 215, 0, 255),
+                    0.0,
+                    2.5,
+                )
+            imgui.set_item_tooltip(f"{symbol}, Z = {z}: {category(z)}")
 
 
 def runner(studio: Studio) -> hello_imgui.RunnerParams:
@@ -1137,6 +1168,8 @@ def runner(studio: Studio) -> hello_imgui.RunnerParams:
     params.callbacks.show_menus = studio.menus
     params.callbacks.show_status = studio.status
     params.callbacks.confirm_exit = studio.confirm_exit
+    params.callbacks.setup_imgui_style = theme.apply
+    params.callbacks.load_additional_fonts = theme.load_fonts
     params.docking_params.docking_splits = [
         hello_imgui.DockingSplit("MainDockSpace", "Left", imgui.Dir.left, 0.17),
         hello_imgui.DockingSplit("MainDockSpace", "Right", imgui.Dir.right, 0.27),
