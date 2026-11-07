@@ -88,7 +88,8 @@ Port `Domain/Crystal` + `Domain/Defects` na Python nad ASE/spglib.
   etykieta liczona); komórka i PBC per oś **niezależne** — obecność komórki nie włącza PBC,
   oś periodyczna wymaga komórki (molekuła = PBC wyłączone, pudełko zostaje; runda 2, #7);
   wakancja jako site bez atomu z `source_species` (DS `VacancySite`); edycje zwracające nowy
-  stan; supercela `repeat` z mapowaniem ID: site `k·n + i` = site `i` rodzica w obrazie `k`.
+  stan; supercela `repeat` z mapowaniem ID: site `k·m + id` = site `id` rodzica w obrazie `k`,
+  `m` = największe ID + 1 (obraz 0 zachowuje ID; runda 5, #3).
 - Sąsiedzi i wiązania przez **wszystkie obrazy w promieniu odcięcia** (ASE `neighbor_list`),
   nie minimum image. Sąsiad = `(site_id, periodic_shift)`; wiązanie `(i, j, S) ≡ (j, i, −S)`,
   `i = j` dozwolone dla `S ≠ 0` (runda 2, #1). Reguły wiązań z portu `BondGenerator` (skala
