@@ -11,6 +11,7 @@ import itertools
 from collections import Counter
 from pathlib import Path
 
+import numpy as np
 import pyglet
 
 pyglet.options["shadow_window"] = False  # manimgl's hidden pyglet window would steal focus
@@ -18,6 +19,7 @@ pyglet.options["shadow_window"] = False  # manimgl's hidden pyglet window would 
 from ase.data import atomic_numbers, chemical_symbols
 from imgui_bundle import hello_imgui, imgui
 from imgui_bundle import portable_file_dialogs as pfd
+from manimlib.constants import FRAME_HEIGHT, FRAME_WIDTH
 
 from physics_manim.core.elements import table_position
 from physics_manim.core.structure import Site
@@ -27,7 +29,8 @@ from physics_manim.studio import document as edits
 from physics_manim.studio.document import Document
 from physics_manim.studio.viewport import SharedCamera, Viewport, film_camera
 
-ASPECT = 16 / 9  # manimgl's frame; the film's picture is scaled to fit the panel
+AXIS_RGB = ((230, 70, 70), (90, 210, 90), (90, 150, 240))  # Defect-Studio's x, y, z
+OUTLINE_PICK = 5.0  # pixels: a click this near a volume's edge selects the volume
 SELECTED = imgui.ImVec4(1.0, 0.65, 0.1, 1.0)
 HOVERED = imgui.ImVec4(1.0, 1.0, 1.0, 0.6)
 CONFIG_FILTER = ["Scene config", "*.yaml *.yml"]
@@ -35,6 +38,14 @@ CONFIG_FILTER = ["Scene config", "*.yaml *.yml"]
 
 def _u32(color: imgui.ImVec4) -> int:
     return imgui.color_convert_float4_to_u32(color)
+
+
+def _polyline_distance(point: np.ndarray, line: np.ndarray) -> float:
+    """Distance from a point to a polyline (rows), both in window pixels."""
+    a, b = line[:-1], line[1:]
+    ab = b - a
+    t = np.clip(np.einsum("ij,ij->i", point - a, ab) / np.maximum((ab * ab).sum(1), 1e-12), 0, 1)
+    return float(np.min(np.linalg.norm(point - (a + t[:, None] * ab), axis=1)))
 
 
 class Studio:
@@ -53,8 +64,19 @@ class Studio:
         self.pending = None  # an action waiting for an answer about unsaved changes
         self.failed = None  # (config, start view) the view could not draw: not retried
         self.homed = None  # the document the camera was last fitted to
-        self.volume = None  # the hide volume edited in the Volumes panel
+        self.volume = None  # the selected hide volume, edited in the Volumes panel
         self.show_start = False  # draw the hide volumes where their animations start
+        self.bond_selection: set = set()  # bond keys
+        self.tool = "select"  # left button in the view: select, box or circle
+        self.brush = 48.0  # circle tool radius, pixels (Defect-Studio's default)
+        self.box_start = None  # where a box drag started (window point)
+        self.hover = None  # what the mouse is over in the view, as :meth:`hit_at` gives
+        self.hover_key = None  # mouse, view and picture the hover was found for
+        self.show_lengths = False  # bond lengths over every drawn bond
+        self.show_film_frame = True
+        self.gizmo_drag = None  # (volume, axis, mouse at start, centre at start)
+        self.nav_drag = False  # orbiting by the navigation gizmo's disc
+        self.view_box = (0.0, 0.0, 1.0, 1.0)  # the picture in window coordinates
 
     # --- state -------------------------------------------------------------------------------
 
@@ -155,16 +177,6 @@ class Studio:
         except (ValueError, OSError) as error:
             self.message = str(error)
 
-    def select(self, site_id: int | None) -> None:
-        """Click on a site (or on nothing): Ctrl toggles, Shift adds, else select only it."""
-        io = imgui.get_io()
-        if io.key_ctrl and site_id is not None:
-            self.selection ^= {site_id}
-        elif io.key_shift and site_id is not None:
-            self.selection.add(site_id)
-        elif not io.key_ctrl and not io.key_shift:
-            self.selection = set() if site_id is None else {site_id}
-
     # --- frame -------------------------------------------------------------------------------
 
     def post_init(self) -> None:
@@ -199,12 +211,28 @@ class Studio:
             self.selection = {s.id for s in self.model()[0].sites}
         elif key(imgui.Key.h) and io.key_alt:
             self.act(edits.set_visible, [s.id for s in self.model()[0].sites], True)
-        elif key(imgui.Key.h) and self.selection:
-            self.act(edits.set_visible, sorted(self.selection), False)
+        elif key(imgui.Key.h) and (self.selection or self.bond_selection):
+            if self.selection:
+                self.act(edits.set_visible, sorted(self.selection), False)
+            if self.bond_selection:
+                self.act(edits.hide_bonds, sorted(self.bond_selection))
+                self.bond_selection = set()
         elif key(imgui.Key.delete) and self.selection:
             self.act(edits.make_vacancies, sorted(self.selection))
+        elif key(imgui.Key.delete) and self.bond_selection:
+            self.act(edits.hide_bonds, sorted(self.bond_selection))
+            self.bond_selection = set()
+        elif key(imgui.Key.delete) and self.volume is not None:
+            self.act(edits.remove_volume, self.volume)
+            self.volume = None
+        elif key(imgui.Key.q) or key(imgui.Key.b) or key(imgui.Key.c):
+            self.tool = "select" if key(imgui.Key.q) else "box" if key(imgui.Key.b) else "circle"
+            self.box_start = None
         elif key(imgui.Key.escape):
-            self.selection = set()
+            if self.tool != "select":
+                self.tool, self.box_start = "select", None
+            else:
+                self.selection, self.bond_selection, self.volume = set(), set(), None
         elif key(imgui.Key.home) and self.view is not None:
             self.view.home()
 
@@ -275,18 +303,19 @@ class Studio:
         if view.structure is None:
             imgui.text_disabled("Nothing drawn yet.")
             return
+
+        # the picture fills the panel: the camera draws at the panel's size in pixels
+        avail = imgui.get_content_region_avail()
+        width, height = max(1.0, avail.x), max(1.0, avail.y)
+        corner = imgui.get_cursor_screen_pos()
+        pixels = imgui.get_io().display_framebuffer_scale
+        if hasattr(view.camera, "resize"):
+            view.camera.resize(round(width * pixels.x), round(height * pixels.y))
         if self.homed is not self.document:
             view.home()
             self.homed = self.document
         stale = self.shown is not config  # the picture is of an earlier state
         texture = view.render()
-
-        avail = imgui.get_content_region_avail()
-        width = max(1.0, min(avail.x, avail.y * ASPECT))
-        height = width / ASPECT
-        corner = imgui.get_cursor_screen_pos()
-        corner = imgui.ImVec2(corner.x + (avail.x - width) / 2, corner.y + (avail.y - height) / 2)
-        imgui.set_cursor_screen_pos(corner)
         self.view_box = (corner.x, corner.y, width, height)
         imgui.invisible_button(
             "view",
@@ -300,18 +329,96 @@ class Studio:
         draw.add_image(
             imgui.ImTextureRef(texture), corner, end, imgui.ImVec2(0, 1), imgui.ImVec2(1, 0), tint
         )
-        if stale:  # no picking against a picture that is not the document
-            draw.add_text(corner, _u32(imgui.ImVec4(1, 0.5, 0.4, 1)), "  not the current state")
-            return
+        draw.push_clip_rect(corner, end, True)  # overlays stay on the picture
+        try:
+            if self.show_film_frame:
+                self.film_frame(draw)
+            if stale:  # no picking against a picture that is not the document
+                draw.add_text(corner, _u32(imgui.ImVec4(1, 0.5, 0.4, 1)), "  not the current state")
+                return
+            owned = self.navigation_gizmo(draw, hovered)
+            owned = self.volume_gizmo(draw, hovered and not owned) or owned
+            self.view_input(hovered and not owned, active)
+            self.overlays(draw, hovered and not owned)
+        finally:
+            draw.pop_clip_rect()
+        self.toolbar(corner)
 
-        io = imgui.get_io()
+    def to_view(self, p) -> tuple[float, float]:
+        """Window point to picture coordinates ([-1, 1] across, y up)."""
+        x0, y0, width, height = self.view_box
+        return 2 * (p.x - x0) / width - 1, 1 - 2 * (p.y - y0) / height
+
+    def to_screen(self, projected) -> np.ndarray:
+        """Rows ``(x, y, ...)`` of :meth:`Viewport.project_all` to window points (rows)."""
+        x0, y0, width, height = self.view_box
+        projected = np.asarray(projected).reshape(-1, 4)
+        return np.column_stack(
+            [x0 + (projected[:, 0] + 1) * width / 2, y0 + (1 - projected[:, 1]) * height / 2]
+        )
+
+    def screen_point(self, site_id: int) -> imgui.ImVec2:
+        """Where the view draws a site's centre, in window coordinates."""
+        x, y = self.to_screen(self.view.project_all(self.view.structure.site_point(site_id)))[0]
+        return imgui.ImVec2(float(x), float(y))
+
+    def film_frame(self, draw) -> None:
+        """The film's 16:9 frame on the wider (or taller) editor picture."""
+        across, up = self.view.extent
+        x0, y0, width, height = self.view_box
+        cx, cy = x0 + width / 2, y0 + height / 2
+        half = (width / 2 * FRAME_WIDTH / across, height / 2 * FRAME_HEIGHT / up)
+        if half[0] >= width / 2 - 1 and half[1] >= height / 2 - 1:
+            return  # the picture is the film's frame
+        color = _u32(imgui.ImVec4(1, 1, 1, 0.35))
+        draw.add_rect(
+            imgui.ImVec2(cx - half[0], cy - half[1]),
+            imgui.ImVec2(cx + half[0], cy + half[1]),
+            color,
+        )
+        draw.add_text(imgui.ImVec2(cx - half[0] + 4, cy - half[1] + 2), color, "film")
+
+    def outlines(self) -> list[tuple[str, list[np.ndarray]]]:
+        """Each hide volume's edges as window-point polylines (scene points kept per drawn
+        structure and volume state)."""
+        structure = self.view.structure
+        cache = structure.__dict__.setdefault("outline_cache", {})
+        result = []
+        for volume in self.document.config.hide_volumes:
+            state = volume.started() if self.show_start else volume
+            key = repr(state)  # a volume holds a dict (start): not hashable
+            if key not in cache:
+                cache[key] = [structure.point(line) for line in state.outline(structure.model)]
+            lines = cache[key]
+            screen = []
+            if lines:
+                points = self.to_screen(self.view.project_all(np.vstack(lines)))
+                screen = np.split(points, np.cumsum([len(line) for line in lines])[:-1])
+            result.append((volume.name, screen))
+        return result
+
+    def hit_at(self, mouse) -> tuple[str, object] | None:
+        """What a click at a window point selects: a hide volume's edge (drawn over the
+        picture, within a few pixels), else the site or bond nearest the camera."""
+        point = np.array([mouse.x, mouse.y])
+        for name, polylines in self.outlines():
+            for line in polylines:
+                if len(line) > 1 and _polyline_distance(point, line) <= OUTLINE_PICK:
+                    return ("volume", name)
+        return self.view.hit(*self.to_view(mouse))
+
+    def view_input(self, hovered: bool, active: bool) -> None:
+        """Mouse in the view (Defect-Studio): middle drag orbits, Shift + middle pans, wheel
+        zooms, Alt + left orbits (touchpads); left button by tool: click selects, box drag
+        selects a rectangle, the circle brush paints a selection (wheel: brush size)."""
+        view, io = self.view, imgui.get_io()
         mouse = io.mouse_pos
-
-        def to_view(p) -> tuple[float, float]:
-            return 2 * (p.x - corner.x) / width - 1, 1 - 2 * (p.y - corner.y) / height
-
+        _, _, width, height = self.view_box
         if hovered and io.mouse_wheel:
-            view.zoom(io.mouse_wheel)
+            if self.tool == "circle":
+                self.brush = float(np.clip(self.brush + 6.0 * io.mouse_wheel, 6.0, 400.0))
+            else:
+                view.zoom(io.mouse_wheel)
         drag = io.mouse_delta.x / width, io.mouse_delta.y / height
         middle = imgui.is_mouse_down(2)
         touch = io.key_alt and imgui.is_mouse_down(0)
@@ -320,38 +427,312 @@ class Studio:
                 view.pan(*drag)
             else:
                 view.orbit(*drag)
-        if hovered and imgui.is_mouse_clicked(0) and not io.key_alt:
-            self.select(view.pick(*to_view(mouse)))
+        if io.key_alt:
+            return
+        if self.tool == "select":
+            if hovered and imgui.is_mouse_clicked(0):
+                self.select_hit(self.hit_at(mouse))
+            key = (mouse.x, mouse.y, self.view_box, view.revision, hovered)
+            if imgui.is_any_mouse_down():  # orbiting or dragging: no hover to show
+                self.hover, self.hover_key = None, None
+            elif key != self.hover_key:
+                self.hover_key = key
+                self.hover = self.hit_at(mouse) if hovered else None
+        elif self.tool == "box":
+            if hovered and imgui.is_mouse_clicked(0):
+                self.box_start = (mouse.x, mouse.y)
+            if self.box_start is not None and imgui.is_mouse_released(0):
+                (ax, ay), (bx, by) = self.box_start, (mouse.x, mouse.y)
+                self.box_start = None
+                low, high = (
+                    np.array([min(ax, bx), min(ay, by)]),
+                    np.array([max(ax, bx), max(ay, by)]),
+                )
+                mode = "add" if io.key_shift else "subtract" if io.key_ctrl else "replace"
+                self.select_region(lambda p: np.all((p >= low) & (p <= high), axis=1), mode)
+        elif self.tool == "circle" and hovered and imgui.is_mouse_down(0):
+            centre = np.array([mouse.x, mouse.y])
+            self.select_region(
+                lambda p: np.linalg.norm(p - centre, axis=1) <= self.brush,
+                "subtract" if io.key_shift else "add",
+            )
 
-        structure = view.structure.model
-        hover = view.pick(*to_view(mouse)) if hovered else None
-        for site_id, color in [(hover, HOVERED)] + [(i, SELECTED) for i in self.selection]:
-            if site_id is None or site_id not in view.structure.atoms:
-                continue
-            site = structure.site(site_id)
-            scale = view.project(view.structure.site_point(site_id))[3]
-            radius = view.structure.sheet.site(site).radius * view.structure.scale_factor * scale
-            draw.add_circle(self.screen_point(site_id), radius * width / 2 + 3, _u32(color), 0, 2)
-        for volume in config.hide_volumes:  # outlines over the picture: not part of the film
-            state = volume.started() if self.show_start else volume
-            bright = 1.0 if volume.name == self.volume else 0.45
+    def select_region(self, inside, mode: str) -> None:
+        """Select the drawn sites (centres) and bonds (midpoints) whose window points pass
+        ``inside`` (rows -> bools): replace the selection, add to it, or subtract from it."""
+        structure = self.view.structure
+        sites = [i for i, m in structure.atoms.items() if m.has_points() or m.submobjects]
+        bonds = [k for k, m in structure.bonds.items() if m.submobjects]
+        found_sites, found_bonds = set(), set()
+        if sites:
+            points = self.to_screen(self.view.project_all([structure.site_point(i) for i in sites]))
+            found_sites = {i for i, ok in zip(sites, inside(points)) if ok}
+        if bonds:
+            middles = [structure.bonds[k].get_center() for k in bonds]
+            points = self.to_screen(self.view.project_all(middles))
+            found_bonds = {k for k, ok in zip(bonds, inside(points)) if ok}
+        if mode == "replace":
+            self.selection, self.bond_selection, self.volume = found_sites, found_bonds, None
+        elif mode == "add":
+            self.selection |= found_sites
+            self.bond_selection |= found_bonds
+        else:
+            self.selection -= found_sites
+            self.bond_selection -= found_bonds
+
+    def select_hit(self, hit) -> None:
+        """Click on a site, bond or volume edge (or on nothing): Ctrl toggles, Shift adds,
+        else select only it."""
+        io = imgui.get_io()
+        kind, key = hit if hit is not None else (None, None)
+        if not (io.key_ctrl or io.key_shift):
+            self.selection, self.bond_selection = set(), set()
+            if kind != "volume":
+                self.volume = None
+        if kind == "volume":
+            self.volume = key
+        elif kind is not None:
+            chosen = self.selection if kind == "site" else self.bond_selection
+            if io.key_ctrl:
+                chosen ^= {key}
+            else:
+                chosen.add(key)
+
+    def select(self, site_id: int | None) -> None:
+        """Click on a site in the outliner (or on nothing): as :meth:`select_hit`."""
+        self.select_hit(None if site_id is None else ("site", site_id))
+
+    def overlays(self, draw, hovered: bool) -> None:
+        """Hover and selection marks, volume edges, bond lengths and the selection tools'
+        shapes, drawn over the picture (none of it is in the film)."""
+        view, structure = self.view, self.view.structure
+        model = structure.model
+        marks = [(self.hover, HOVERED)] if hovered and self.tool == "select" else []
+        marks += [(("site", i), SELECTED) for i in self.selection]
+        marks += [(("bond", k), SELECTED) for k in self.bond_selection]
+        sites = [(i, c) for (kind, i), c in (m for m in marks if m[0]) if kind == "site"]
+        sites = [(i, c) for i, c in sites if i in structure.atoms]
+        if sites:
+            projected = view.project_all([structure.site_point(i) for i, _ in sites])
+            screen = self.to_screen(projected)
+            _, _, width, _ = self.view_box
+            for (i, color), (x, y), row in zip(sites, screen, projected):
+                radius = structure.sheet.site(model.site(i)).radius * structure.scale_factor
+                draw.add_circle(
+                    imgui.ImVec2(x, y), radius * row[3] * width / 2 + 3, _u32(color), 0, 2
+                )
+        for (kind, key), color in (m for m in marks if m[0]):
+            if kind == "bond" and key in structure.bonds:
+                for piece in structure.bonds[key].submobjects:
+                    if hasattr(piece, "ends"):
+                        a, b = self.to_screen(view.project_all(np.array(piece.ends)))
+                        draw.add_line(imgui.ImVec2(*a), imgui.ImVec2(*b), _u32(color), 4.0)
+        for name, polylines in self.outlines():
+            volume = next(v for v in self.document.config.hide_volumes if v.name == name)
+            hovered_edge = self.hover == ("volume", name)
+            bright = 1.0 if name == self.volume or hovered_edge else 0.45
             color = _u32(imgui.ImVec4(0.0, 1.0, 1.0, bright if volume.active else 0.2))
-            for polyline in state.outline(structure):
-                points = []
-                for p in polyline:
-                    x, y, _, _ = view.project(view.structure.point(p))
-                    points.append(
-                        imgui.ImVec2(
-                            corner.x + (x + 1) * width / 2, corner.y + (1 - y) * height / 2
-                        )
-                    )
-                draw.add_polyline(points, color, 1.5, 0)
+            for line in polylines:
+                draw.add_polyline([imgui.ImVec2(*p) for p in line], color, 1.5, 0)
+        if self.show_lengths or self.bond_selection:
+            self.bond_lengths(draw)
+        io = imgui.get_io()
+        brush = _u32(imgui.ImVec4(1.0, 0.78, 0.24, 1.0))
+        fill = _u32(imgui.ImVec4(1.0, 0.78, 0.24, 0.16))
+        if self.tool == "box" and self.box_start is not None:
+            a = imgui.ImVec2(*self.box_start)
+            b = io.mouse_pos
+            low = imgui.ImVec2(min(a.x, b.x), min(a.y, b.y))
+            high = imgui.ImVec2(max(a.x, b.x), max(a.y, b.y))
+            draw.add_rect_filled(low, high, fill)
+            draw.add_rect(low, high, brush)
+        elif self.tool == "circle" and hovered:
+            draw.add_circle_filled(io.mouse_pos, self.brush, fill)
+            draw.add_circle(io.mouse_pos, self.brush, brush)
 
-    def screen_point(self, site_id: int) -> imgui.ImVec2:
-        """Where the view draws a site's centre, in window coordinates."""
-        x0, y0, width, height = self.view_box
-        x, y, _, _ = self.view.project(self.view.structure.site_point(site_id))
-        return imgui.ImVec2(x0 + (x + 1) * width / 2, y0 + (1 - y) * height / 2)
+    def bond_lengths(self, draw) -> None:
+        """Bond lengths in Å at the bonds' middles: every drawn bond with the toggle on, else
+        the selected ones (Defect-Studio's bond labels)."""
+        structure = self.view.structure
+        keys = structure.bonds if self.show_lengths else self.bond_selection
+        keys = [k for k in keys if k in structure.bonds and structure.bonds[k].submobjects]
+        if not keys:
+            return
+        lengths = {b.key: b.length for b in structure.found_bonds[1]}
+        middles = self.to_screen(
+            self.view.project_all([structure.bonds[k].get_center() for k in keys])
+        )
+        color = _u32(imgui.ImVec4(0.92, 0.92, 0.85, 1.0))
+        shade = _u32(imgui.ImVec4(0.0, 0.0, 0.0, 0.55))
+        for key, (x, y) in zip(keys, middles):
+            text = f"{lengths.get(key, 0.0):.2f} Å"
+            size = imgui.calc_text_size(text)
+            low = imgui.ImVec2(x - size.x / 2 - 2, y - size.y / 2)
+            draw.add_rect_filled(low, imgui.ImVec2(x + size.x / 2 + 2, y + size.y / 2), shade, 3.0)
+            draw.add_text(imgui.ImVec2(x - size.x / 2, y - size.y / 2), color, text)
+
+    def toolbar(self, corner) -> None:
+        """Tools over the picture's top-left corner (Defect-Studio's viewport toolbar), in a
+        child window: it lies above the picture, so the view does not take its clicks."""
+        imgui.set_cursor_screen_pos(imgui.ImVec2(corner.x + 8, corner.y + 8))
+        imgui.push_style_color(imgui.Col_.child_bg, imgui.ImVec4(0.07, 0.063, 0.055, 0.85))
+        imgui.begin_child(
+            "tools",
+            imgui.ImVec2(0, 0),
+            imgui.ChildFlags_.auto_resize_x
+            | imgui.ChildFlags_.auto_resize_y
+            | imgui.ChildFlags_.always_use_window_padding,
+            imgui.WindowFlags_.no_scrollbar,
+        )
+        for tool, label, tip in (
+            ("select", "Select", "Click selects atoms, bonds and volume edges (Q)"),
+            ("box", "Box", "Drag a rectangle; Shift adds, Ctrl subtracts (B)"),
+            ("circle", "Circle", "Paint with the brush; Shift subtracts, wheel sizes it (C)"),
+        ):
+            on = self.tool == tool
+            if on:
+                imgui.push_style_color(
+                    imgui.Col_.button, imgui.get_style_color_vec4(imgui.Col_.button_active)
+                )
+            if imgui.button(label, imgui.ImVec2(64, 0)):
+                self.tool, self.box_start = tool, None
+            if on:
+                imgui.pop_style_color()
+            imgui.set_item_tooltip(tip)
+        imgui.spacing()
+        self.show_lengths = imgui.checkbox("Lengths", self.show_lengths)[1]
+        imgui.set_item_tooltip("Bond lengths in Å (selected bonds always show theirs)")
+        self.show_film_frame = imgui.checkbox("Film", self.show_film_frame)[1]
+        imgui.set_item_tooltip("The film's 16:9 frame")
+        imgui.end_child()
+        imgui.pop_style_color()
+
+    def navigation_gizmo(self, draw, hovered: bool) -> bool:
+        """Axes in the top-right corner (Defect-Studio, Blender style): click an axis to look
+        along it, drag the disc to orbit. True while it owns the mouse."""
+        x0, y0, width, _ = self.view_box
+        radius, reach = 60.0, 41.0
+        centre = np.array([x0 + width - radius - 14.0, y0 + radius + 14.0])
+        rotation = self.view.frame.get_orientation().as_matrix()  # columns: screen axes
+        markers = []  # (depth, axis, sign, screen point)
+        for axis in range(3):
+            for sign in (1, -1):
+                v = sign * rotation[axis]  # the world axis in screen coordinates (row of R)
+                markers.append((v[2], axis, sign, centre + reach * np.array([v[0], -v[1]])))
+        io = imgui.get_io()
+        mouse = np.array([io.mouse_pos.x, io.mouse_pos.y])
+        inside = hovered and np.linalg.norm(mouse - centre) <= radius
+        pointed = None
+        if inside:
+            for depth, axis, sign, point in sorted(markers, key=lambda m: -m[0]):
+                if np.linalg.norm(mouse - point) <= (14.0 if sign > 0 else 10.0):
+                    pointed = (axis, sign)
+                    break
+        draw.add_circle_filled(imgui.ImVec2(*centre), radius, imgui.IM_COL32(18, 18, 22, 90))
+        for depth, axis, sign, point in sorted(markers, key=lambda m: m[0]):
+            front = depth >= 0
+            r, g, b = AXIS_RGB[axis]
+            line = imgui.IM_COL32(r, g, b, 255 if front else 115)
+            if sign > 0:
+                draw.add_line(imgui.ImVec2(*centre), imgui.ImVec2(*point), line, 2.0)
+            mark = pointed == (axis, sign)
+            disc = (
+                imgui.IM_COL32(255, 255, 255, 255)
+                if mark
+                else line
+                if sign > 0
+                else imgui.IM_COL32(r, g, b, 110 if front else 60)
+            )
+            draw.add_circle_filled(imgui.ImVec2(*point), 14.0 if sign > 0 else 10.0, disc)
+            if sign > 0 or mark:
+                text = ("" if sign > 0 else "-") + "XYZ"[axis]
+                size = imgui.calc_text_size(text)
+                draw.add_text(
+                    imgui.ImVec2(point[0] - size.x / 2, point[1] - size.y / 2),
+                    imgui.IM_COL32(20, 20, 24, 255),
+                    text,
+                )
+        if inside and imgui.is_mouse_clicked(0):
+            if pointed is not None:
+                self.view.look_along(*pointed)
+            else:
+                self.nav_drag = True
+        if self.nav_drag:
+            if imgui.is_mouse_down(0):
+                _, _, w, h = self.view_box
+                self.view.orbit(io.mouse_delta.x / w, io.mouse_delta.y / h)
+            else:
+                self.nav_drag = False
+        return bool(inside or self.nav_drag)
+
+    def volume_gizmo(self, draw, hovered: bool) -> bool:
+        """Arrows on the selected hide volume's centre (Defect-Studio's translate gizmo): drag
+        one to move the volume along that axis, one undo step per drag. An anchored volume
+        follows its sites and gets no arrows. True while it owns the mouse."""
+        config = self.document.config
+        volume = next((v for v in config.hide_volumes if v.name == self.volume), None)
+        if volume is None or volume.anchor:
+            self.gizmo_drag = None
+            return False
+        structure = self.view.structure
+        model = structure.model
+        try:
+            space = volume._space(model)
+        except ValueError:
+            return False
+        if self.show_start:  # the arrows move the saved state, not the start
+            return False
+        centre = volume.centre(model) if space is None else volume.centre(model) @ space
+        ends = [structure.point(centre)] + [
+            structure.point(centre + np.eye(3)[a]) for a in range(3)
+        ]
+        screen = self.to_screen(self.view.project_all(np.array(ends)))
+        pivot, per_angstrom = screen[0], screen[1:] - screen[0]
+        io = imgui.get_io()
+        mouse = np.array([io.mouse_pos.x, io.mouse_pos.y])
+        tips = []
+        for a in range(3):
+            length = np.linalg.norm(per_angstrom[a])
+            tips.append(None if length < 1.0 else pivot + per_angstrom[a] / length * 100.0)
+        pointed = None
+        if self.gizmo_drag is None and hovered:
+            near = [
+                (_polyline_distance(mouse, np.array([pivot, tip])), a)
+                for a, tip in enumerate(tips)
+                if tip is not None
+            ]
+            near = [n for n in near if n[0] <= 8.0]
+            pointed = min(near)[1] if near else None
+            if pointed is not None and imgui.is_mouse_clicked(0):
+                self.gizmo_drag = (volume.name, pointed, mouse, centre)
+        for a, tip in enumerate(tips):
+            if tip is None:
+                continue
+            r, g, b = AXIS_RGB[a]
+            busy = pointed == a or (self.gizmo_drag is not None and self.gizmo_drag[1] == a)
+            color = imgui.IM_COL32(255, 255, 255, 255) if busy else imgui.IM_COL32(r, g, b, 200)
+            direction = (tip - pivot) / 100.0
+            across = np.array([-direction[1], direction[0]])
+            base = tip - 16.0 * direction
+            draw.add_line(imgui.ImVec2(*pivot), imgui.ImVec2(*base), color, 3.5)
+            draw.add_triangle_filled(
+                imgui.ImVec2(*tip),
+                imgui.ImVec2(*(base + 6.0 * across)),
+                imgui.ImVec2(*(base - 6.0 * across)),
+                color,
+            )
+        draw.add_circle_filled(imgui.ImVec2(*pivot), 5.0, imgui.IM_COL32(235, 235, 235, 255))
+        if self.gizmo_drag is not None:
+            name, axis, start, origin = self.gizmo_drag
+            if imgui.is_mouse_down(0):
+                step = per_angstrom[axis]
+                moved = (mouse - start) @ step / max(step @ step, 1e-9)  # Å along the axis
+                point = origin + round(float(moved), 3) * np.eye(3)[axis]
+                self.act(edits.place_volume, name, point, preview=f"{name} gizmo")
+            else:
+                self.gizmo_drag = None
+            return True
+        return pointed is not None
 
     def outliner(self) -> None:
         if self.document is None:
@@ -379,6 +760,45 @@ class Studio:
                     self.select(site.id)
                 imgui.pop_id()
             imgui.tree_pop()
+        self.outliner_bonds()
+        volumes = self.document.config.hide_volumes
+        if volumes and imgui.tree_node_ex(
+            f"Volumes  ({len(volumes)})###volumes", imgui.TreeNodeFlags_.default_open
+        ):
+            for volume in volumes:
+                text = f"{volume.name}  ({volume.kind}{'' if volume.active else ', off'})"
+                if imgui.selectable(f"{text}###{volume.name}", volume.name == self.volume)[0]:
+                    self.select_hit(("volume", volume.name))
+            imgui.tree_pop()
+
+    def outliner_bonds(self) -> None:
+        """The bonds the rules give (drawn or hidden), one row each, clipped to the rows in
+        sight: a big cell has thousands."""
+        if self.view is None or self.view.structure is None:
+            return
+        structure = self.view.structure
+        found = structure.found_bonds[1]
+        if not found or not imgui.tree_node_ex(f"Bonds  ({len(found)})###bonds", 0):
+            return
+        model = structure.model
+        clipper = imgui.ListClipper()
+        clipper.begin(len(found))
+        while clipper.step():
+            for row in range(clipper.display_start, clipper.display_end):
+                bond = found[row]
+                a, b = model.site(bond.a), model.site(bond.b)
+                image = "'" if any(bond.shift) else ""
+                drawn = bool(
+                    structure.bonds.get(bond.key, None) and structure.bonds[bond.key].submobjects
+                )
+                text = (
+                    f"{a.display_label} {a.id} - {b.display_label} {b.id}{image}"
+                    f"  {bond.length:.3f} Å{'' if drawn else '  (hidden)'}"
+                )
+                if imgui.selectable(f"{text}###bond{row}", bond.key in self.bond_selection)[0]:
+                    self.select_hit(("bond", bond.key))
+        clipper.end()
+        imgui.tree_pop()
 
     def properties(self) -> None:
         if self.document is None:
@@ -387,7 +807,16 @@ class Studio:
         ids = {s.id for s in structure.sites}
         chosen = sorted(self.selection & ids)
         if not chosen:
-            imgui.text_disabled("Click an atom in the view or the outliner.")
+            if self.bond_selection:
+                self.bond_properties()
+            elif self.volume is not None:
+                volume = next(
+                    (v for v in self.document.config.hide_volumes if v.name == self.volume), None
+                )
+                if volume is not None:
+                    self.volume_editor(volume)
+            else:
+                imgui.text_disabled("Click an atom, a bond or a volume's edge in the view.")
             return
         sites = [structure.site(i) for i in chosen]
         counts = Counter(s.display_label for s in sites)
@@ -435,6 +864,57 @@ class Studio:
             # a site no override names: the element's style alone
             bare = Site(id=-1, species=species, position=(0.0, 0.0, 0.0))
             self.style_editor("species", [species], sheet.site(bare))
+
+    def bond_properties(self) -> None:
+        """Selected bonds: their lengths, hiding them, the bond radius of their pairs."""
+        structure = self.view.structure if self.view is not None else None
+        if structure is None:
+            return
+        found = {b.key: b for b in structure.found_bonds[1]}
+        chosen = [found[k] for k in sorted(self.bond_selection) if k in found]
+        model = structure.model
+        imgui.text(f"{len(chosen)} bond{'s' if len(chosen) != 1 else ''}")
+        for bond in chosen[:12]:
+            a, b = model.site(bond.a), model.site(bond.b)
+            image = "  (to an image)" if any(bond.shift) else ""
+            imgui.text_disabled(
+                f"{a.display_label} {a.id} - {b.display_label} {b.id}: {bond.length:.4f} Å{image}"
+            )
+        if len(chosen) > 12:
+            imgui.text_disabled("...")
+        if imgui.button("Hide (H)"):
+            self.act(edits.hide_bonds, [b.key for b in chosen])
+            self.bond_selection = set()
+            return
+        imgui.set_item_tooltip("Hidden bonds stay in the rules; Bonds > Show every hidden bond.")
+        pairs = sorted(
+            {
+                "-".join(sorted((model.site(b.a).species or "X", model.site(b.b).species or "X")))
+                for b in chosen
+            }
+        )
+        for pair in pairs:
+            imgui.separator_text(f"Every {pair} bond")
+            imgui.push_id(f"bonds:{pair}")
+            a, b = pair.split("-")
+            sample = next(
+                bb
+                for bb in chosen
+                if {model.site(bb.a).species, model.site(bb.b).species} == {a, b}
+            )
+            radius = structure.sheet.bond(model, sample).radius
+            changed, radius = imgui.drag_float("radius (Å)", radius, 0.002, 0.01, 1.0, "%.3f")
+            if changed:
+                self.act(
+                    edits.set_style,
+                    "bonds",
+                    [pair],
+                    preview=f"bonds:{pair}radius",
+                    radius=round(radius, 4),
+                )
+            if imgui.small_button("Reset"):
+                self.act(edits.set_style, "bonds", [pair], radius=None)
+            imgui.pop_id()
 
     def style_editor(self, table: str, keys, style) -> None:
         """Colour and radius for ``keys`` of a style table; drags are one undo step each."""
@@ -568,6 +1048,20 @@ class Studio:
             imgui.text_disabled(f"centre: sites {', '.join(map(str, volume.anchor))}")
         else:
             drag("centre", volume.center, "center", low=-1e4)
+        chosen = sorted(self.selection)
+        imgui.begin_disabled(not chosen)
+        if imgui.button("Centre on selection"):
+            self.act(edits.centre_volume, name, chosen)
+        imgui.set_item_tooltip("Move the centre to the selected sites' middle, once.")
+        imgui.same_line()
+        imgui.begin_disabled(volume.frame != "angstrom")
+        if imgui.button("Anchor on selection"):
+            self.act(edits.anchor_volume, name, chosen)
+        imgui.end_disabled()
+        imgui.set_item_tooltip(
+            "The centre follows the selected sites from now on (a volume in Å only)."
+        )
+        imgui.end_disabled()
         changed, turn = imgui.drag_float3(
             "rotation (deg)", list(volume.rotation), 0.5, -360, 360, "%.1f"
         )

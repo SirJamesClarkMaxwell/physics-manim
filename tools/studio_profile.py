@@ -1,0 +1,269 @@
+"""Frame time of the studio window on real scenes, split by panel (PLAN F6c).
+
+    uv run python tools/studio_profile.py [CONFIG] [--big] [--size=WxH] [--cprofile]
+
+Opens CONFIG (default ``examples/data/nacl.yaml``; ``--big`` repeats its structure 2x2x2) in
+the studio and lets the ImGui test engine drive it the way a user does: the mouse moving over
+the view, an orbit drag, an atom selected, a hide volume selected, and drags of real widgets
+(the volume's radius, a species' radius and colour, the bond scale), each checked to change the
+value and to make exactly one undo step. Vsync and idling are off, so a frame interval is the
+real cost of a frame (application loop and GPU submission; not the time to the screen).
+
+Prints, per phase: median and 95th percentile of the frame interval after the first frames,
+the first frame (the reaction to the change) and the longest, and the median milliseconds of
+each panel. Exits 1 when the test did not finish, a step failed, or a phase misses the PLAN
+target (median and p95; the big scene has its own). ``--cprofile`` prints the functions taking
+the most time and does not judge the target (the profiler slows everything down).
+"""
+
+import sys
+
+args = [a for a in sys.argv[1:] if not a.startswith("--")]
+flags = [a for a in sys.argv[1:] if a.startswith("--")]
+sys.argv = sys.argv[:1]  # manimgl reads the command line when it is imported
+
+import cProfile
+import pstats
+import time
+from collections import defaultdict
+from dataclasses import replace
+from pathlib import Path
+
+import numpy as np
+from imgui_bundle import hello_imgui, imgui
+
+from physics_manim.core import config as configs
+from physics_manim.studio.app import Studio, runner
+
+te = imgui.test_engine
+# PLAN F6c: (median, p95) frame interval in ms; the 64-ion block at 60 FPS, the big one at 30
+TARGETS = {"normal": (1000 / 60, 1000 / 30), "big": (1000 / 30, 1000 / 15)}
+SETTLE = 3  # frames of a phase not in its median and p95 (counted in "first" and "longest")
+
+
+def judge(times, target: tuple[float, float]) -> dict:
+    """Statistics of a phase's frame intervals (ms) and whether they meet ``target``."""
+    times = np.asarray(times, dtype=float)
+    steady = times[SETTLE:] if len(times) > SETTLE + 5 else times
+    median, p95 = float(np.median(steady)), float(np.percentile(steady, 95))
+    return {
+        "median": median,
+        "p95": p95,
+        "first": float(times[0]),
+        "longest": float(times.max()),
+        "frames": len(times),
+        "ok": median <= target[0] and p95 <= target[1],
+    }
+
+
+def main(path: str) -> int:
+    big = "--big" in flags
+    if big:  # the same scene repeated 2x2x2 (8 times the sites)
+        config = configs.load(path)
+        config = replace(config, supercell=tuple(2 * n for n in config.supercell))
+        path = str(Path(path).with_name(Path(path).stem + "-big.yaml"))
+        configs.save(config, path)
+    size = next((f[7:] for f in flags if f.startswith("--size=")), "1600x960")
+    studio = Studio(path)
+    params = runner(studio)
+    params.fps_idling.enable_idling = False
+    params.fps_idling.vsync_to_monitor = False
+    params.use_imgui_test_engine = True
+    params.ini_disable = True
+    params.app_window_params.window_geometry.size = tuple(int(v) for v in size.split("x"))
+
+    phase = ["load"]
+    parts: dict[tuple[str, str], list[float]] = defaultdict(list)
+    frames: dict[str, list[float]] = defaultdict(list)
+    started = [None, None]  # when the current frame started, and in which phase
+    failures: list[str] = []
+    finished: list[bool] = []
+    ended: list[bool] = []
+
+    def timed(name, function):
+        def wrapper():
+            begin = time.perf_counter()
+            function()
+            parts[phase[0], name].append(1000 * (time.perf_counter() - begin))
+
+        return wrapper
+
+    for window in params.docking_params.dockable_windows:
+        window.gui_function = timed(window.label, window.gui_function)
+    panels = timed("frame", params.callbacks.show_gui)
+
+    def show_gui() -> None:
+        now = time.perf_counter()
+        if started[0] is not None:  # the interval belongs to the frame that just ended
+            frames[started[1]].append(1000 * (now - started[0]))
+        started[:] = [now, phase[0]]
+        panels()
+        if ended:
+            ended.append(True)
+            if len(ended) > 3:
+                studio.quit()
+
+    params.callbacks.show_gui = show_gui
+
+    def expect(condition, what: str) -> None:
+        if not condition:
+            failures.append(what)
+
+    def steps(ctx) -> None:
+        try:
+            run(ctx)
+            finished.append(True)
+        finally:
+            ended.append(True)
+
+    def run(ctx) -> None:
+        ctx.yield_(20)  # the first frames build the structure and the camera
+        document = studio.document
+        x0, y0, width, height = studio.view_box
+        rng = np.random.default_rng(0)
+
+        def wander(n: int) -> None:
+            for _ in range(n):
+                fx, fy = rng.uniform(0.25, 0.75, 2)
+                ctx.mouse_move_to_pos(imgui.ImVec2(x0 + fx * width, y0 + fy * height))
+
+        phase[0] = "hover"
+        wander(100)
+        phase[0] = "orbit"
+        before = studio.view.frame.get_orientation().as_quat().copy()
+        ctx.mouse_move_to_pos(imgui.ImVec2(x0 + width / 2, y0 + height / 2))
+        ctx.mouse_down(2)
+        for i in range(100):
+            ctx.mouse_move_to_pos(
+                imgui.ImVec2(x0 + width / 2 + 3 * (i % 40), y0 + height / 2 + (i % 20))
+            )
+        ctx.mouse_up(2)
+        turned = studio.view.frame.get_orientation().as_quat()
+        expect(not np.allclose(before, turned), "orbit: the view turned")
+        phase[0] = "selected"
+        drawn = studio.view.structure
+        site = next(i for i in drawn.atoms if i not in drawn.masked)
+        studio.selection = {site}
+        ctx.yield_(2)
+        expect(studio.selection == {site}, "selected: one site")
+        wander(100)
+        config = document.config
+        volume = config.hide_volumes[0].name if config.hide_volumes else None
+        if volume is not None:
+            phase[0] = "volume"
+            ctx.window_focus("//Volumes")
+            studio.volume = volume
+            ctx.yield_(2)
+            expect(ctx.item_exists("Volumes/**/radius (Å)"), "volume: its editor is open")
+            wander(100)
+
+        def drag(name: str, ref: str, read) -> None:
+            """Hold the mouse on a widget and drag left and right for 60 frames."""
+            phase[0] = "between"
+            ctx.mouse_move(ref)
+            start = studio_mouse()
+            steps_before, value = len(document.history), read()
+            ctx.mouse_down(0)
+            phase[0] = name
+            for i in range(60):
+                ctx.mouse_move_to_pos(imgui.ImVec2(start.x + 120 * np.sin(i / 9), start.y))
+            ctx.mouse_up(0)
+            phase[0] = "between"
+            ctx.yield_(3)
+            expect(read() != value, f"{name}: the value changed")
+            expect(len(document.history) == steps_before + 1, f"{name}: one undo step")
+            expect(not studio.message, f"{name}: no error ({studio.message})")
+
+        if volume is not None:
+            drag(
+                "volume radius",
+                "Volumes/**/radius (Å)",
+                lambda: document.config.hide_volumes[0].radius,
+            )
+        species = document.config.structure().site(site).species  # Properties shows it
+        ctx.window_focus("//Properties")
+        ctx.yield_(2)
+        own = f"Properties/**/species:{species}"
+        drag(
+            "species radius",
+            f"{own}/radius (Å)",
+            lambda: document.config.style.species.get(species),
+        )
+        drag(
+            "species colour",
+            f"{own}/colour/##X",
+            lambda: document.config.style.species.get(species),
+        )
+        ctx.window_focus("//Bonds")
+        ctx.yield_(2)
+        drag("bond scale", "Bonds/scale", lambda: document.config.bonds.scale)
+        phase[0] = "end"
+
+    def studio_mouse() -> imgui.ImVec2:
+        position = imgui.get_io().mouse_pos
+        return imgui.ImVec2(position.x, position.y)
+
+    def register() -> None:
+        engine = hello_imgui.get_imgui_test_engine()
+        te.get_io(engine).config_run_speed = te.TestRunSpeed.fast
+        test = te.register_test(engine, "studio", "profile")
+        test.test_func = steps
+        te.queue_test(engine, test)
+
+    params.callbacks.register_tests = register
+    profiler = cProfile.Profile() if "--cprofile" in flags else None
+    if profiler:
+        profiler.enable()
+    hello_imgui.run(params)
+    if profiler:
+        profiler.disable()
+
+    structure = studio.view.structure if studio.view else None
+    if structure is not None:
+        print(
+            f"{Path(path).name}: {len(structure.atoms)} sites, {len(structure.bonds)} bonds, "
+            f"picture {tuple(studio.view.camera.default_pixel_shape)} px, window {size}"
+        )
+    target = TARGETS["big" if big else "normal"]
+    names = [w.label for w in params.docking_params.dockable_windows] + ["frame"]
+    slow = []
+    for name in (
+        "hover",
+        "orbit",
+        "selected",
+        "volume",
+        "volume radius",
+        "species radius",
+        "species colour",
+        "bond scale",
+    ):
+        if name not in frames:
+            print(f"{name:15s} not measured")
+            continue
+        result = judge(frames[name], target)
+        if not result["ok"]:
+            slow.append(name)
+        print(
+            f"{name:15s} median {result['median']:6.2f} ms ({1000 / result['median']:4.0f} FPS)"
+            f"  p95 {result['p95']:6.2f}  first {result['first']:6.2f}"
+            f"  longest {result['longest']:6.2f}  ({result['frames']} frames)"
+            + ("" if result["ok"] else "  SLOW")
+        )
+        costs = {n: np.median(parts[name, n]) for n in names if parts[name, n]}
+        print(" " * 16 + "  ".join(f"{n} {c:.2f}" for n, c in costs.items() if c >= 0.05))
+    if profiler:
+        stats = pstats.Stats(profiler)
+        stats.sort_stats("tottime").print_stats(25)
+        stats.sort_stats("cumulative").print_stats(40)
+    for line in failures:
+        print("FAIL", line)
+    if not finished:
+        print("FAIL the test did not reach its last step (see the engine's log above)")
+    print(f"target: median <= {target[0]:.1f} ms, p95 <= {target[1]:.1f} ms")
+    if failures or not finished:
+        return 1
+    return 0 if profiler or not slow else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(args[0] if args else "examples/data/nacl.yaml"))

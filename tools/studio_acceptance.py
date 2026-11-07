@@ -74,9 +74,18 @@ def main(out: Path, kind: str) -> int:
         document = studio.document
         ctx.yield_(5)
         view = studio.view
-        # the two sites nearest the camera: nothing is drawn in front of them
+        # the two sites nearest the camera (nothing is drawn in front of them) among those
+        # away from the tools and the navigation gizmo in the picture's corners
+        x0, y0, width, height = studio.view_box
+
+        def central(site) -> bool:  # and not covered by a bond pointing at the camera
+            p = studio.screen_point(site.id)
+            inner = abs(p.x - x0 - width / 2) < 0.3 * width
+            inner = inner and abs(p.y - y0 - height / 2) < 0.3 * height
+            return inner and view.hit(*studio.to_view(p)) == ("site", site.id)
+
         front = sorted(
-            document.config.structure().sites,
+            filter(central, document.config.structure().sites),
             key=lambda s: -view.project(view.structure.site_point(s.id))[2],
         )
         a, b = front[0].id, front[1].id
@@ -97,6 +106,17 @@ def main(out: Path, kind: str) -> int:
             states.append(document.config)
 
         click(a)
+        print(
+            "DEBUG",
+            a,
+            studio.screen_point(a),
+            studio.view_box,
+            studio.hover,
+            studio.selection,
+            studio.bond_selection,
+            studio.volume,
+            view.hit(*studio.to_view(studio.screen_point(a))),
+        )
         expect(studio.selection == {a}, f"click selects site {a}")
         click(b, imgui.Key.mod_shift)
         expect(studio.selection == {a, b}, f"shift+click adds site {b}")
@@ -184,7 +204,7 @@ def main(out: Path, kind: str) -> int:
             with scene.camera.ctx:  # the scene's own context; the window's is current after
                 scene.update_frame(0, force_draw=True)
                 film = np.asarray(scene.camera.get_image()).astype(int)
-            mine = view.image().astype(int)
+            mine = view.image(scene.camera.get_pixel_shape()).astype(int)  # film size
             gap = np.abs(film - mine).max(axis=2)
             where = np.argwhere(gap > 0)[:3].tolist()
             expect(  # MSAA edges may round one level apart between contexts

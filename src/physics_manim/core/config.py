@@ -155,11 +155,15 @@ class SceneConfig:
         return structure
 
     def structure(self) -> Structure:
-        """Base structure with all edits applied in order."""
-        structure = self.base()
-        for edit in self.edits:
-            structure = edit.apply(structure)
-        return structure
+        """Base structure with all edits applied in order (worked out once per config: a
+        config does not change, and editors ask often)."""
+        cached = self.__dict__.get("_structure")
+        if cached is None:
+            cached = self.base()
+            for edit in self.edits:
+                cached = edit.apply(cached)
+            object.__setattr__(self, "_structure", cached)
+        return cached
 
     def style_sheet(self) -> StyleSheet:
         """Package defaults, the user's global style, then this project's style."""

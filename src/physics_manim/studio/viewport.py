@@ -13,7 +13,7 @@ import contextlib
 import moderngl
 import numpy as np
 import OpenGL.GL as gl
-from manimlib import Camera, ThreeDScene, VMobject
+from manimlib import Camera, Line, ThreeDScene, VMobject
 from manimlib.config import manim_config
 from manimlib.constants import FRAME_HEIGHT, FRAME_WIDTH, RIGHT, UP
 from scipy.spatial import ConvexHull, QhullError
@@ -23,10 +23,22 @@ from physics_manim.gl.structure import Structure
 
 ORIENTATION = (-30, 70)  # manimgl ThreeDScene.default_frame_orientation, degrees
 ZOOM_STEP = 0.9
+LOOK_FROM = {  # (axis, side) -> manimgl's (theta, phi) with the camera on that side
+    (0, 1): (90, 90),
+    (0, -1): (-90, 90),
+    (1, 1): (180, 90),
+    (1, -1): (0, 90),
+    (2, 1): (0, 0),
+    (2, -1): (0, 180),
+}
+LINE_PICK = 0.012  # how near a line bond a click counts as on it, in picture half-widths
 
 
 class SharedCamera(Camera):
-    """A manimgl camera drawing into the OpenGL context current at creation (the GUI's)."""
+    """A manimgl camera drawing into the OpenGL context current at creation (the GUI's).
+
+    :meth:`resize` makes it draw a picture of any shape: the film's frame (16:9) stays in the
+    middle at the same scale, and the picture shows more around it, wider or taller."""
 
     in_window_context = True  # always current on the GUI thread; never entered or left
 
@@ -40,6 +52,42 @@ class SharedCamera(Camera):
         window = gl.glGetIntegerv(gl.GL_FRAMEBUFFER_BINDING)
         super().init_fbo()
         gl.glBindFramebuffer(gl.GL_FRAMEBUFFER, int(window))
+
+    def resize(self, width: int, height: int) -> bool:
+        """Draw ``width`` × ``height`` pixels (new framebuffers, the old ones released); True
+        when the size changed."""
+        size = (max(1, int(width)), max(1, int(height)))
+        if size == tuple(self.default_pixel_shape):
+            return False
+        for fbo in {self.fbo_for_files, self.draw_fbo}:
+            for attachment in (*fbo.color_attachments, fbo.depth_attachment):
+                attachment.release()
+            fbo.release()
+        self.default_pixel_shape = size
+        self.init_fbo()
+        return True
+
+    @property
+    def extent(self) -> tuple[float, float]:
+        """Scene units across and up the picture at frame scale 1 (the film: 16:9 of them)."""
+        width, height = self.default_pixel_shape
+        aspect = width / height
+        if aspect >= FRAME_WIDTH / FRAME_HEIGHT:
+            return FRAME_HEIGHT * aspect, FRAME_HEIGHT
+        return FRAME_WIDTH, FRAME_WIDTH / aspect
+
+    def refresh_uniforms(self) -> None:
+        """manimgl projects onto the fixed 16:9 frame; this camera onto its own extent."""
+        super().refresh_uniforms()
+        frame = self.frame
+        across, up = self.extent
+        scale = frame.get_scale()
+        self.uniforms["frame_rescale_factors"] = (
+            2.0 / across,
+            2.0 / up,
+            scale / frame.get_focal_distance(),
+        )
+        self.uniforms["pixel_size"] = up * scale / self.default_pixel_shape[1]
 
 
 def film_camera(**overrides) -> dict:
@@ -60,15 +108,24 @@ class Viewport:
         self.camera = camera
         self.frame = camera.frame
         self.structure: Structure | None = None
-        self.hulls: dict[int, tuple] = {}  # site ID -> (drawn body, its convex hull)
+        self.hulls: dict[int, tuple] = {}  # id of a drawn body -> (body, its convex hull)
+        self.drawn = None  # what the last picture showed: structure, camera, picture size
+        self.revision = 0  # counts the pictures drawn: hover results keyed by it stay valid
+
+    @property
+    def extent(self) -> tuple[float, float]:
+        return getattr(self.camera, "extent", (FRAME_WIDTH, FRAME_HEIGHT))
 
     def show(self, config: SceneConfig, start: bool = False) -> None:
         """Rebuild the drawn structure from ``config`` (the camera stays where it is);
-        ``start=True`` shows the hide volumes where their animations start."""
-        # ponytail: a full rebuild per edit; diff by site ID (Structure.replace_model) if large
-        # supercells make editing slow
-        self.structure = Structure.from_config(config, start=start, frame=self.frame)
-        as_in_3d_scene(self.structure)
+        ``start=True`` shows the hide volumes where their animations start. Parts whose inputs
+        did not change are taken over from the previous structure."""
+        # depth_test=True: what ThreeDScene.add does (as_in_3d_scene), given to new parts only
+        self.structure = Structure.from_config(
+            config, start=start, frame=self.frame, reuse=self.structure, depth_test=True
+        )
+        drawn = {id(m) for m in self.structure.get_family()}
+        self.hulls = {k: v for k, v in self.hulls.items() if k in drawn}  # let old parts go
 
     def home(self) -> None:
         """Default orientation, zoomed to fit the structure."""
@@ -85,23 +142,47 @@ class Viewport:
             self.frame.set_height(max(2.0, 2.8 * reach))
 
     def render(self) -> int:
-        """Draw the structure; returns the OpenGL name of the texture holding the picture
-        (bottom row first, as OpenGL stores it)."""
-        camera = self.camera
-        with self._drawing():
-            if self.structure is not None:
-                self.structure.update(0)
-                camera.capture(self.structure)
-            else:
-                camera.clear()
-            camera.blit(camera.fbo, camera.draw_fbo)
+        """Draw the structure, unless nothing changed since the last picture; returns the
+        OpenGL name of the texture holding the picture (bottom row first, as OpenGL stores
+        it)."""
+        camera, structure = self.camera, self.structure
+        if structure is not None:
+            structure.update(0)
+        frame = self.frame
+        state = (
+            structure,
+            frame.get_points().tobytes(),
+            frame.uniforms["orientation"].tobytes(),
+            float(frame.uniforms["fovy"]),
+            tuple(camera.default_pixel_shape),
+        )
+        changed = structure is not None and structure._data_has_changed
+        if changed or state != self.drawn:
+            with self._drawing():
+                if structure is not None:
+                    camera.capture(structure)
+                else:
+                    camera.clear()
+                camera.blit(camera.fbo, camera.draw_fbo)
+            self.drawn = state
+            self.revision += 1
         return camera.draw_fbo.color_attachments[0].glo
 
-    def image(self) -> np.ndarray:
-        """A fresh render as an RGBA array, top row first."""
-        self.render()
-        with self._drawing():
-            return np.asarray(self.camera.get_image())
+    def image(self, size: tuple[int, int] | None = None) -> np.ndarray:
+        """The current picture as an RGBA array, top row first; with ``size`` (pixels) drawn at
+        that size first (the film's resolution gives the film's frame), the camera's own size
+        back after."""
+        resize = getattr(self.camera, "resize", None)
+        before = tuple(self.camera.default_pixel_shape)
+        if size is not None and resize is not None:
+            resize(*size)
+        try:
+            self.render()
+            with self._drawing():
+                return np.asarray(self.camera.get_image())
+        finally:
+            if size is not None and resize is not None:
+                resize(*before)
 
     @contextlib.contextmanager
     def _drawing(self):
@@ -125,54 +206,102 @@ class Viewport:
 
     # --- projection and picking ---------------------------------------------------------------
 
-    def project(self, point) -> tuple[float, float, float, float]:
-        """``(x, y, depth, scale)`` of a scene point: x and y in [-1, 1] across the picture
-        (y up), depth larger nearer the camera, ``scale`` turning a scene length at that point
-        into the same units as x."""
+    def project_all(self, points) -> np.ndarray:
+        """Rows ``(x, y, depth, scale)`` for scene points (rows of ``points``): x and y in
+        [-1, 1] across the picture (y up), depth larger nearer the camera, ``scale`` turning a
+        scene length at that point into the same units as x."""
+        points = np.asarray(points, dtype=float).reshape(-1, 3)
         frame = self.frame
-        v = frame.to_fixed_frame_point(point)
-        w = 1.0 - v[2] * frame.get_scale() / frame.get_focal_distance()
-        sx = 2.0 / FRAME_WIDTH / w
-        return v[0] * sx, v[1] * 2.0 / FRAME_HEIGHT / w, v[2], sx / frame.get_scale()
+        view = frame.get_view_matrix()
+        v = points @ view[:3, :3].T + view[:3, 3]
+        scale = frame.get_scale()
+        w = 1.0 - v[:, 2] * scale / frame.get_focal_distance()
+        across, up = self.extent
+        sx = 2.0 / across / w
+        return np.column_stack([v[:, 0] * sx, v[:, 1] * 2.0 / up / w, v[:, 2], sx / scale])
+
+    def project(self, point) -> tuple[float, float, float, float]:
+        """:meth:`project_all` of one point."""
+        return tuple(float(v) for v in self.project_all(point)[0])
 
     def pick(self, x: float, y: float) -> int | None:
         """ID of the drawn site under the picture point ``(x, y)`` (as in :meth:`project`),
-        the nearest to the camera when several overlap; None for empty space.
+        the nearest to the camera when several overlap; None for empty space."""
+        hit = self.hit(x, y, bonds=False)
+        return None if hit is None else hit[1]
+
+    def hit(self, x: float, y: float, bonds: bool = True) -> tuple[str, object] | None:
+        """``("site", id)`` or ``("bond", key)`` of what is drawn nearest the camera under the
+        picture point ``(x, y)``; None for empty space.
 
         The ray from the camera through the point is clipped against the convex hull of each
-        site's drawn body (sphere or polyhedron; a wireframe counts as filled), so a click
-        beside a cube's corner misses it."""
+        drawn body (sphere, polyhedron, bond cylinder or dot; a wireframe counts as filled), so
+        a click beside a cube's corner misses it and a click in a dashed bond's gap misses the
+        bond. A bond drawn as a line is hit within a few pixels of it."""
         if self.structure is None:
             return None
-        aspect = FRAME_WIDTH / FRAME_HEIGHT
+        structure = self.structure
+        across, up = self.extent
         frame = self.frame
         origin = frame.get_implied_camera_location()
-        ray = frame.from_fixed_frame_point((x * FRAME_WIDTH / 2, y * FRAME_HEIGHT / 2, 0)) - origin
+        ray = frame.from_fixed_frame_point((x * across / 2, y * up / 2, 0)) - origin
+        candidates = []  # (key, bodies) near the point on the picture
+        sites = [
+            (site_id, getattr(mob, "body", mob))
+            for site_id, mob in structure.atoms.items()
+            if mob.has_points() or mob.submobjects  # a hidden site is an empty group
+        ]
+        if sites:
+            model, sheet = structure.model, structure.sheet
+            near = self.project_all([structure.site_point(i) for i, _ in sites])
+            radius = np.array([sheet.site(model.site(i)).radius for i, _ in sites])
+            reach = radius * structure.scale_factor * near[:, 3]  # circumradius on the picture
+            gap = np.hypot(x - near[:, 0], (y - near[:, 1]) * up / across)
+            candidates += [
+                (("site", i), [body]) for (i, body), ok in zip(sites, gap <= 1.05 * reach) if ok
+            ]
+        spans = _bond_spans(structure) if bonds else None
+        if spans is not None:  # bonds near the point on the picture, all at once
+            keys, pieces, ends, widest = spans
+            projected = self.project_all(ends.reshape(-1, 3)).reshape(-1, 2, 4)
+            squash = np.array([1.0, up / across])
+            a, b = projected[:, 0, :2] * squash, projected[:, 1, :2] * squash
+            p = np.array([x, y]) * squash
+            ab = b - a
+            t = np.clip(((p - a) * ab).sum(1) / np.maximum((ab * ab).sum(1), 1e-12), 0, 1)
+            gap = np.linalg.norm(p - (a + t[:, None] * ab), axis=1)
+            reach = widest * projected[:, :, 3].max(axis=1) + LINE_PICK
+            for i in np.flatnonzero(gap <= 1.5 * reach):
+                candidates.append((("bond", keys[i]), pieces[i]))
         best = None
-        for site in self.structure.model.sites:
-            mob = self.structure.atom(site.id)
-            body = getattr(mob, "body", mob)
-            if not body.get_all_points().size:  # hidden: an empty group
-                continue
-            style = self.structure.sheet.site(site)
-            px, py, _, scale = self.project(self.structure.site_point(site.id))
-            reach = style.radius * self.structure.scale_factor * scale  # circumradius
-            if np.hypot(x - px, (y - py) / aspect) > 1.05 * reach:
-                continue
-            hit = self._enter(site.id, body, origin, ray)
-            if hit is not None and (best is None or hit < best[0]):
-                best = (hit, site.id)
+        for key, bodies in candidates:
+            for body in bodies:
+                if isinstance(body, Line):
+                    enter = self._near_line(x, y, body, origin)
+                else:
+                    enter = self._enter(body, origin, ray)
+                if enter is not None and (best is None or enter < best[0]):
+                    best = (enter, key)
         return None if best is None else best[1]
 
-    def _enter(self, site_id: int, body, origin, ray) -> float | None:
+    def _near_line(self, x, y, line, origin) -> float | None:
+        """Ray parameter of a line bond's piece under the point, if within a few pixels."""
+        projected = self.project_all(np.array(line.ends))
+        a, b = projected[0, :2], projected[1, :2]
+        if _segment_distance(np.array([x, y]), a, b, self.extent) > LINE_PICK:
+            return None
+        middle = (np.asarray(line.ends[0]) + np.asarray(line.ends[1])) / 2
+        return float(np.linalg.norm(middle - origin))
+
+    def _enter(self, body, origin, ray) -> float | None:
         """Where the ray ``origin + t * ray`` enters the body's convex hull (``t``), or None."""
-        cached = self.hulls.get(site_id)
+        cached = self.hulls.get(id(body))
         if cached is None or cached[0] is not body:
             try:
                 cached = (body, ConvexHull(body.get_all_points()).equations)
             except QhullError:  # flat or degenerate: no volume to hit
                 cached = (body, None)
-            self.hulls[site_id] = cached
+            self.hulls[id(body)] = cached
         planes = cached[1]
         if planes is None:
             return None
@@ -197,8 +326,48 @@ class Viewport:
 
     def pan(self, dx: float, dy: float) -> None:
         """Move the view so the scene follows a drag of ``(dx, dy)`` (y down)."""
-        fixed = dx * FRAME_WIDTH * RIGHT - dy * FRAME_HEIGHT * UP
+        across, up = self.extent
+        fixed = dx * across * RIGHT - dy * up * UP
         self.frame.shift(-self.frame.from_fixed_frame_point(fixed, relative=True))
 
     def zoom(self, steps: float) -> None:
         self.frame.scale(ZOOM_STEP**steps)
+
+    def look_along(self, axis: int, sign: int) -> None:
+        """Put the camera on the ``sign`` side of world axis ``axis`` (0, 1, 2 = x, y, z),
+        looking back at the centre (z up in side views, y up from above or below)."""
+        self.frame.reorient(*LOOK_FROM[axis, sign])
+
+
+def _bond_spans(structure: Structure):
+    """Drawn bonds of a structure for picking: keys, their pieces, each bond's first and last
+    point (scene) and its widest piece's radius; worked out once per structure (an editor
+    makes a new structure for every change)."""
+    cached = structure.__dict__.get("bond_spans")
+    if cached is None:
+        keys, pieces, ends, widest = [], [], [], []
+        for key, mob in structure.bonds.items():
+            drawn = [p for p in mob.submobjects if hasattr(p, "span")]
+            if not drawn:
+                continue
+            points = [p.ends[i] for p in drawn if hasattr(p, "ends") for i in (0, 1)]
+            points = points or [p.get_center() for p in drawn]  # dots only
+            keys.append(key)
+            pieces.append(drawn)
+            ends.append((points[0], points[-1]))
+            widest.append(max(getattr(p, "radius", 0.0) for p in drawn))
+        cached = (
+            (keys, pieces, np.array(ends).reshape(-1, 2, 3), np.array(widest)) if keys else None
+        )
+        structure.bond_spans = cached
+    return cached
+
+
+def _segment_distance(p, a, b, extent) -> float:
+    """Distance from ``p`` to the segment ``a``–``b`` in picture coordinates, measured in
+    half-widths (y rescaled so a distance looks the same either way)."""
+    squash = np.array([1.0, extent[1] / extent[0]])
+    p, a, b = p * squash, a * squash, b * squash
+    ab = b - a
+    t = np.clip((p - a) @ ab / (ab @ ab), 0, 1) if ab @ ab > 0 else 0.0
+    return float(np.linalg.norm(p - (a + t * ab)))

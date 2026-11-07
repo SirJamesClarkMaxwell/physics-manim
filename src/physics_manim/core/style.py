@@ -192,9 +192,18 @@ class StyleSheet:
 
     layers: tuple[StyleLayer, ...]
 
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "_picked", {})  # the layers never change: resolve each once
+
     def _pick(self, category: str, key: str | None, *more: tuple[str, str | None]) -> Style:
         """Walk the layers weakest first; in each, every ``(category, key)`` in order, its
         ``default`` entry before the specific one. Layer beats category and specificity."""
+        memo = (category, key, more)
+        if memo not in self._picked:
+            self._picked[memo] = self._walk(category, key, *more)
+        return self._picked[memo]
+
+    def _walk(self, category: str, key: str | None, *more: tuple[str, str | None]) -> Style:
         result = Style()
         for layer in self.layers:
             for name, entry in ((category, key), *more):

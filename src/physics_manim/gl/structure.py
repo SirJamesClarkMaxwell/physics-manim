@@ -6,17 +6,17 @@ import itertools
 import subprocess
 import tempfile
 from dataclasses import replace
-from functools import lru_cache
+from functools import cache, lru_cache
 from pathlib import Path
 
 import numpy as np
 from manimlib import (
     WHITE,
     Circle,
+    Cylinder,
     DashedVMobject,
     Group,
     Line,
-    Line3D,
     Mobject,
     SGroup,
     Sphere,
@@ -26,7 +26,8 @@ from manimlib import (
     VGroup,
     VMobject,
 )
-from manimlib.utils.color import rgb_to_hex
+from manimlib.utils.color import hex_to_rgb, rgb_to_hex
+from manimlib.utils.space_ops import z_to_vector
 from manimlib.utils.tex_file_writing import get_full_tex, get_tex_config
 
 from physics_manim.core import structure as core
@@ -121,6 +122,12 @@ def _face_camera(group: Mobject) -> None:
     rotation = frame.get_orientation().as_matrix() if frame is not None else np.identity(3)
     scale = body.get_width() / group.body_width if group.body_width else 1.0
     centre = body.get_center()
+    # Writing the same points again would still mark the whole structure as changed, and
+    # manimgl would then re-read every part's data before the next frame.
+    state = (rotation.tobytes(), scale, centre.tobytes(), tuple(map(id, group.submobjects)))
+    if getattr(group, "faced", None) == state:
+        return
+    group.faced = state
     for billboard in group.submobjects:
         if billboard is body:
             continue
@@ -128,6 +135,64 @@ def _face_camera(group: Mobject) -> None:
             flat = getattr(part, "flat_points", None)
             if flat is not None and len(flat) == part.get_num_points():
                 part.set_points(flat * scale @ rotation.T + centre)
+
+
+@cache
+def _unit(kind: str, resolution: tuple[int, int]) -> Surface:
+    """Unit sphere, or unit cylinder along z, sampled once per resolution: manimgl samples a
+    surface point by point in Python (about 1.7 ms a sphere), a copy takes microseconds."""
+    if kind == "sphere":
+        return Sphere(radius=1.0, resolution=resolution)
+    return Cylinder(height=1.0, radius=1.0, resolution=resolution)
+
+
+def _from_unit(kind: str, resolution, affine) -> Surface:
+    """A copy of the unit surface with ``affine`` applied to its points (and to the nudged
+    points manimgl's shader takes normals from)."""
+    mob = _unit(kind, resolution).copy()
+    for key in mob.pointlike_data_keys:
+        mob.data[key] = affine(mob.data[key])
+    mob.refresh_bounding_box()
+    return mob
+
+
+def _sphere(radius: float, centre, color: str, resolution=SPHERE_RESOLUTION) -> Surface:
+    """``Sphere(radius=radius, resolution=resolution, color=color).move_to(centre)``, from the
+    template (the same points: manimgl centres the bounding box of the samples)."""
+    middle = _unit("sphere", tuple(resolution)).get_center()
+    centre = np.asarray(centre, dtype=float)
+    mob = _from_unit("sphere", tuple(resolution), lambda p: radius * (p - middle) + centre)
+    mob.radius = radius
+    return mob.set_color(color)
+
+
+def _cylinder(start, end, radius: float, resolution=BOND_RESOLUTION) -> Surface:
+    """``Line3D(start, end, width=2 * radius, resolution=resolution)`` from the template, with
+    manimgl's steps: scale and stretch about the samples' bounding-box centre, turn the z axis
+    onto the line, move to its midpoint."""
+    axis = end - start
+    middle = _unit("cylinder", tuple(resolution)).get_center()
+    stretch = np.array([radius, radius, np.linalg.norm(axis)])
+    turn = z_to_vector(axis)
+    shift = (start + end) / 2
+
+    def affine(p):
+        return (stretch * (p - middle) + middle) @ turn.T + shift
+
+    mob = _from_unit("cylinder", tuple(resolution), affine)
+    mob.height, mob.radius, mob.axis = stretch[2], radius, axis
+    return mob
+
+
+def _set_parts(group: Mobject, parts: list[Mobject]) -> None:
+    """``group.set_submobjects(parts)`` without manimgl's membership checks, which take
+    quadratic time (seconds for a few thousand parts); ``parts`` are distinct."""
+    for part in group.submobjects:
+        part.parents.remove(group)
+    group.submobjects = list(parts)
+    for part in group.submobjects:
+        part.parents.append(group)
+    group.note_changed_family()
 
 
 def _see_through(mob: Mobject) -> bool:
@@ -145,6 +210,12 @@ def _draw_rank(mob: Mobject, is_site: bool) -> tuple[bool, bool]:
 
 def _hex(rgb) -> str:
     return rgb_to_hex(np.clip(np.asarray(rgb, dtype=float), 0, 1))
+
+
+@lru_cache(maxsize=1024)
+def _rgb(rgb: tuple[float, float, float]) -> np.ndarray:
+    """The colour manimgl stores for ``set_color(_hex(rgb))`` (8 bits a channel)."""
+    return hex_to_rgb(_hex(rgb))
 
 
 class _Triangle(Surface):
@@ -225,6 +296,7 @@ class Structure(Group):
         style: StyleLayer | None = None,
         volumes: tuple[HideVolume, ...] = (),
         start_volumes: bool = False,
+        reuse: Structure | None = None,
         **kwargs,
     ):
         super().__init__(**kwargs)
@@ -247,12 +319,50 @@ class Structure(Group):
         self.origin = np.asarray(model.centre() if origin is None else origin, dtype=float)
         self.atoms: dict[int, Mobject] = {}
         self.bonds: dict[core.BondKey, Mobject] = {}
+        self._spare = self._spare_parts(reuse)
         for site in model.sites:
             self.atoms[site.id] = self.make_site(site)
-        for bond in self.all_bonds(model):
+        inputs = (model, self.rules, periodic_bonds)  # all the bond search depends on
+        found = getattr(reuse, "found_bonds", None)
+        if found is None or found[0] != inputs:
+            found = (inputs, self.all_bonds(model))
+        self.found_bonds = found
+        for bond in found[1]:
             self.bonds[bond.key] = self.make_bond(model, bond)
-        self.add(*self.atoms.values(), *self.bonds.values())
+        self._spare = {}
+        if reuse is not None:  # manimgl keeps parents: the old structure lets go of its parts
+            _set_parts(reuse, [])
+        _set_parts(self, [*self.atoms.values(), *self.bonds.values()])
         self.see_through_last()
+
+    def _spare_parts(self, reuse: Structure | None) -> dict:
+        """Parts of ``reuse`` this structure may take over: each is taken only when everything
+        it was built from is the same here (an editor rebuilds after every change). ``reuse``
+        is left empty."""
+        if reuse is None or (
+            reuse.scale_factor != self.scale_factor
+            or not np.array_equal(reuse.origin, self.origin)
+            or reuse.frame is not self.frame
+            or reuse.periodic_bonds != self.periodic_bonds
+            or reuse.depth_test != self.depth_test
+        ):
+            return {}
+        spare = {("site", i): mob for i, mob in reuse.atoms.items()}
+        spare.update({("bond", k): mob for k, mob in reuse.bonds.items()})
+        return spare
+
+    def _part(self, key, inputs: tuple, build, repaint) -> Mobject:
+        """The part ``key`` from ``inputs = (shape, paint)``: a spare one built from the same
+        inputs; one of the same shape given the new paint (``repaint(mob)`` true when it could:
+        a repainted part keeps its GPU buffers); or ``build()``."""
+        mob = self._spare.pop(key, None)
+        old = getattr(mob, "inputs", None)
+        if old == inputs or (old is not None and old[0] == inputs[0] and repaint(mob)):
+            mob.inputs = inputs
+            return mob
+        mob = self.match_scene(build())
+        mob.inputs = inputs
+        return mob
 
     @classmethod
     def from_ase(cls, atoms, closed: bool = False, **kwargs) -> Structure:
@@ -313,14 +423,44 @@ class Structure(Group):
         return mob
 
     def make_site(self, site: core.Site) -> Mobject:
-        return self.match_scene(self._make_site(site))
+        style, tex = self.sheet.site(site), self.sheet.label_tex(site)
+        masked = site.id in self.masked
+        shape = (site, replace(style, color=None), tex, masked)
+
+        def repaint(mob) -> bool:  # a bare body only; outline and label take the colour too
+            if hasattr(mob, "body") or style.mode == "wireframe":
+                return False
+            mob.set_color(_hex(style.color))  # opacity stays
+            return True
+
+        return self._part(
+            ("site", site.id),
+            (shape, style.color),
+            lambda: self._make_site(site, style, tex, masked),
+            repaint,
+        )
 
     def make_bond(self, model: core.Structure, bond: core.Bond) -> Mobject:
-        return self.match_scene(self._make_bond(model, bond))
+        style, paint = self.sheet.bond(model, bond), self.sheet.bond_paint(model, bond)
+        masked = bond.a in self.masked or bond.b in self.masked
+        ends = (model.site(bond.a).position, model.site(bond.b).position, model.cell)
+        shape = (bond, style, tuple(t for t, _ in paint), masked, ends)
+        opacity = style.opacity if style.opacity is not None else 1.0
 
-    def _make_site(self, site: core.Site) -> Mobject:
-        style = self.sheet.site(site)
-        if style.visible is False or site.id in self.masked:
+        def repaint(mob) -> bool:  # same pieces: each takes its colours from the new stops
+            for piece in mob.submobjects:
+                self._paint_piece(piece, paint, opacity)
+            return True
+
+        return self._part(
+            ("bond", bond.key),
+            (shape, tuple(c for _, c in paint)),
+            lambda: self._make_bond(model, bond, style, paint, masked),
+            repaint,
+        )
+
+    def _make_site(self, site: core.Site, style, tex, masked: bool) -> Mobject:
+        if style.visible is False or masked:
             return Group()
         radius = style.radius * self.scale_factor
         color = _hex(style.color)
@@ -334,7 +474,7 @@ class Structure(Group):
             mob.set_stroke(opacity=opacity)
         else:
             if style.shape == "sphere":
-                mob = Sphere(radius=radius, resolution=SPHERE_RESOLUTION, color=color)
+                mob = _sphere(radius, self.point(site.position), color)
             else:
                 mob = _polyhedron(style.shape, radius, color)
             mob.set_opacity(opacity)
@@ -346,7 +486,6 @@ class Structure(Group):
                 count, ratio = OUTLINE_DASHES[style.outline]
                 circle = DashedVMobject(circle, num_dashes=count, positive_space_ratio=ratio)
             extras.append(_flat(circle.set_stroke(color, opacity=1.0), (0, 0, 0)))
-        tex = self.sheet.label_tex(site)
         if tex:
             label = _Label(tex, color=WHITE)
             label.set_height(max(LABEL_MIN_HEIGHT, 0.9 * radius))
@@ -362,13 +501,11 @@ class Structure(Group):
         group.add_updater(_face_camera)  # also keeps outline and label at the body's scale
         return group
 
-    def _make_bond(self, model: core.Structure, bond: core.Bond) -> Mobject:
-        style = self.sheet.bond(model, bond)
-        if style.visible is False or bond.a in self.masked or bond.b in self.masked:
+    def _make_bond(self, model: core.Structure, bond: core.Bond, style, paint, masked) -> Mobject:
+        if style.visible is False or masked:
             return Group()
         start = self.point(model.site(bond.a).position)
         vector = model.bond_vector(*bond.key) * self.scale_factor
-        paint = self.sheet.bond_paint(model, bond)
         breaks = sorted({t for t, _ in paint})
         opacity = style.opacity if style.opacity is not None else 1.0
         radius = style.radius * self.scale_factor
@@ -376,42 +513,43 @@ class Structure(Group):
         for t0, t1, kind in pattern_segments(style.pattern or "solid", bond.length, style.radius):
             if kind == "dot":
                 mid = (t0 + t1) / 2
-                dot = Sphere(radius=radius, resolution=(12, 6), color=_hex(paint_at(paint, mid)))
-                pieces.append(dot.move_to(start + mid * vector).set_opacity(opacity))
+                dot = _sphere(radius, start + mid * vector, WHITE, (12, 6))
+                dot.span = (mid, mid)
+                pieces.append(self._paint_piece(dot, paint, opacity))
                 continue
             # Cut the dash at colour stops so each piece blends linearly between its ends.
             cuts = [t0, *[t for t in breaks if t0 < t < t1], t1]
             for s0, s1 in itertools.pairwise(cuts):
-                c0 = paint_at(paint, s0)
-                c1 = paint_at(paint, s1 - 1e-9) if s1 > s0 else c0
-                pieces.append(
-                    self._piece(
-                        style.shape,
-                        start + s0 * vector,
-                        start + s1 * vector,
-                        radius,
-                        c0,
-                        c1,
-                        opacity,
-                    )
-                )
+                p0, p1 = start + s0 * vector, start + s1 * vector
+                if style.shape == "line":
+                    piece = Line(p0, p1).set_stroke(width=2 * radius * LINE_WIDTH_PER_UNIT)
+                else:
+                    piece = _cylinder(p0, p1, radius)
+                piece.span, piece.ends = (s0, s1), (p0, p1)
+                pieces.append(self._paint_piece(piece, paint, opacity))
         return Group(*pieces)
 
     @staticmethod
-    def _piece(shape, p0, p1, radius, c0, c1, opacity) -> Mobject:
-        if shape == "line":
-            line = Line(p0, p1)
-            line.set_stroke([_hex(c0), _hex(c1)], width=2 * radius * LINE_WIDTH_PER_UNIT)
-            return line.set_stroke(opacity=opacity)
-        cylinder = Line3D(p0, p1, width=2 * radius, resolution=BOND_RESOLUTION)
-        if np.allclose(c0, c1):
-            cylinder.set_color(_hex(c0))
+    def _paint_piece(piece: Mobject, paint, opacity: float) -> Mobject:
+        """Colour a bond piece from the bond's stops: a dot one colour, a line or a cylinder
+        blending linearly between the colours at its ends (``piece.span``, along the bond)."""
+        s0, s1 = piece.span
+        c0 = paint_at(paint, s0)
+        c1 = paint_at(paint, s1 - 1e-9) if s1 > s0 else c0
+        if isinstance(piece, Line):
+            piece.set_stroke([_hex(c0), _hex(c1)])
+            return piece.set_stroke(opacity=opacity)
+        rgba = piece.data["rgba"]  # written directly: thousands of pieces repaint per frame
+        if max(abs(a - b) for a, b in zip(c0, c1)) < 1e-8:
+            rgba[:, :3] = _rgb(tuple(c0))  # one colour, through hex as set_color(hex) does
         else:
+            p0, p1 = piece.ends
             axis = p1 - p0
-            s = np.clip((cylinder.get_points() - p0) @ axis / (axis @ axis), 0, 1)[:, None]
-            rgb = np.asarray(c0) * (1 - s) + np.asarray(c1) * s
-            cylinder.set_rgba_array(np.hstack([rgb, np.ones((len(rgb), 1))]))
-        return cylinder.set_opacity(opacity)
+            s = np.clip((piece.get_points() - p0) @ axis / (axis @ axis), 0, 1)[:, None]
+            rgba[:, :3] = np.asarray(c0) * (1 - s) + np.asarray(c1) * s
+        rgba[:, 3] = opacity
+        piece.note_changed_data()
+        return piece
 
     def volume_outline(self, volume: HideVolume, color: str = "#00FFFF", width: float = 2.0):
         """A hide volume's edges as lines in this structure's scene coordinates (the editor
@@ -490,4 +628,4 @@ class Structure(Group):
         manimgl draws in list order without depth sorting, so a see-through surface hides what
         is drawn after it behind it (a vacancy encloses the ends of its bonds)."""
         sites = {id(m) for m in self.atoms.values()}
-        self.set_submobjects(sorted(self.submobjects, key=lambda m: _draw_rank(m, id(m) in sites)))
+        _set_parts(self, sorted(self.submobjects, key=lambda m: _draw_rank(m, id(m) in sites)))

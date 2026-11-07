@@ -431,3 +431,178 @@ def test_editor_start_view_matches_the_animation_start(view, poscar):
     assert view.structure.masked == set()  # 9 Å around site 0, inverted: nothing outside
     view.show(config)
     assert view.structure.masked and 0 not in view.structure.masked
+
+
+# --- F6c: speed, the picture filling the panel, selecting bonds and volumes -------------------
+
+
+def test_template_surfaces_are_manimgl_ones():
+    """Spheres and bond cylinders are copies of a unit surface: the same points (to float32),
+    the same triangles, and a copy does not change the template."""
+    from manimlib import Line3D, Sphere
+
+    from physics_manim.gl.structure import _cylinder, _sphere, _unit
+
+    for radius, centre in [(0.37, (1.0, -2.0, 0.5)), (1.3, (0.0, 0.0, 0.0))]:
+        made = Sphere(radius=radius, resolution=(24, 12), color="#FF0000").move_to(centre)
+        copied = _sphere(radius, centre, "#FF0000")
+        for key in ("point", "du_point", "dv_point", "rgba"):
+            assert np.abs(made.data[key] - copied.data[key]).max() < 1e-6
+        assert (made.triangle_indices == copied.triangle_indices).all()
+    for p0, p1 in [((0.3, 1.0, -0.2), (1.5, -0.7, 0.9)), ((0, 0, 0), (0, 0, -2.0))]:
+        p0, p1 = np.array(p0, dtype=float), np.array(p1, dtype=float)
+        made = Line3D(p0, p1, width=0.16, resolution=(12, 2))
+        copied = _cylinder(p0, p1, 0.08)
+        for key in ("point", "du_point", "dv_point"):
+            assert np.abs(made.data[key] - copied.data[key]).max() < 1e-6
+    template = _unit("sphere", (24, 12)).data["point"].copy()
+    _sphere(5.0, (9.0, 9.0, 9.0), "#00FF00").shift((1.0, 0.0, 0.0))
+    assert (_unit("sphere", (24, 12)).data["point"] == template).all()
+
+
+def _changes():
+    """Edits a drag makes, one after another: each view takes over the parts it can."""
+    gradient = ((1.0, 0.0, 0.0), (0.0, 0.0, 1.0))
+    return [
+        lambda c: doc.set_style(c, "species", ["C"], color=(0.2, 0.4, 0.9)),  # repaint
+        lambda c: doc.set_style(c, "species", ["C"], radius=0.42),  # new sites
+        lambda c: doc.set_bond_scale(c, 1.3),  # more bonds
+        lambda c: doc.set_style(c, "bonds", ["C-C"], color=gradient),  # stops: new pieces
+        lambda c: doc.set_style(c, "bonds", ["C-C"], color=((0.0, 1.0, 0.0), (1.0, 1.0, 0.0))),
+        lambda c: doc.make_vacancies(c, [2]),
+        lambda c: doc.add_volume(c, "sphere", [0]),
+        lambda c: doc.set_volume(c, "sphere 1", radius=1.0),
+        lambda c: doc.set_style(c, "species", ["C"], opacity=0.5),  # see-through: draw order
+        lambda c: doc.set_visible(c, [1], False),
+    ]
+
+
+def test_view_taking_over_parts_draws_what_a_new_build_draws(view, poscar):
+    config = Document.open(poscar).config
+    view.show(config)
+    view.home()
+    for change in _changes():
+        config = change(config)
+        before = view.structure
+        view.show(config)
+        assert not before.submobjects  # the old structure let go of its parts
+        assert all(part.parents == [view.structure] for part in view.structure.submobjects)
+        fresh = Viewport(Camera(**film_camera(resolution=(480, 270))))
+        fresh.show(config)
+        fresh.frame.become(view.frame)
+        assert _same(view.image(), fresh.image()), change
+        assert len(view.structure.get_family()) == len(fresh.structure.get_family())
+
+
+def test_a_mask_change_rebuilds_only_the_sites_it_flips(poscar):
+    config = Document.open(poscar).config
+    config = doc.add_volume(config, "sphere", [0])
+    config = doc.set_volume(config, "sphere 1", radius=0.1)  # only site 0 inside
+    first = Structure.from_config(config)
+    kept = dict(first.atoms)
+    smaller = doc.set_volume(config, "sphere 1", radius=0.0)  # site 0 back, nothing else
+    second = Structure.from_config(smaller, reuse=first)
+    assert [i for i in second.atoms if second.atoms[i] is not kept[i]] == [0]
+
+
+def test_volume_placed_centred_and_anchored(poscar):
+    config = Document.open(poscar).config
+    model = config.structure()
+    config = doc.add_volume(config, "box")  # at the structure's centre
+    config = doc.place_volume(config, "box 1", (1.0, 2.0, 3.0))
+    assert config.hide_volumes[0].center == (1.0, 2.0, 3.0)
+    config = doc.centre_volume(config, "box 1", [0, 1])
+    mean = np.mean([model.site(i).position for i in (0, 1)], axis=0)
+    assert np.allclose(config.hide_volumes[0].center, mean)
+    config = doc.set_volume(config, "box 1", start={"center": (0.0, 0.0, 0.0)})
+    config = doc.anchor_volume(config, "box 1", [3, 1])
+    volume = config.hide_volumes[0]
+    assert volume.anchor == (1, 3) and volume.start is None  # the anchor decides the centre
+    with pytest.raises(ValueError, match="anchor"):
+        doc.place_volume(config, "box 1", (0.0, 0.0, 0.0))
+    config = doc.centre_volume(config, "box 1", [0])  # drops the anchor
+    volume = config.hide_volumes[0]
+    assert volume.anchor == () and np.allclose(volume.center, model.site(0).position)
+    # in cell fractions: the same point, written as fractions; no anchor
+    config = doc.set_volume(config, "box 1", frame="fractional", center=(0.5, 0.5, 0.5))
+    config = doc.place_volume(config, "box 1", model.site(1).position)
+    cell = np.array(model.cell)
+    assert np.allclose(np.array(config.hide_volumes[0].center) @ cell, model.site(1).position)
+    with pytest.raises(ValueError, match="Å"):
+        doc.anchor_volume(config, "box 1", [0])
+
+
+def test_click_on_a_bond_selects_it(view, tmp_path):
+    path = tmp_path / "pair.xyz"
+    ase.io.write(path, molecule("N2"))
+    config = Document.open(path).config
+    view.show(config)
+    view.home()
+    view.look_along(0, 1)  # the molecule lies along z: across the picture
+    key = (0, 1, (0, 0, 0))
+    x, y, _, _ = view.project(view.structure.bonds[key].get_center())
+    assert view.hit(x, y) == ("bond", key)
+    assert view.pick(x, y) is None  # sites only
+    x, y, _, _ = view.project(view.structure.site_point(0))
+    assert view.hit(x, y) == ("site", 0)
+
+
+def test_unchanged_view_is_not_drawn_again(view, poscar):
+    view.show(Document.open(poscar).config)
+    view.render()
+    drawn = view.revision
+    view.render()
+    assert view.revision == drawn
+    view.orbit(0.1, 0.0)
+    view.render()
+    assert view.revision == drawn + 1
+
+
+@pytest.mark.parametrize(
+    ("size", "middle"), [((960, 270), np.s_[:, 240:720]), ((480, 540), np.s_[135:405])]
+)
+def test_picture_of_any_shape_keeps_the_film_frame(poscar, size, middle):
+    """A wider or taller editor picture shows the film's frame, pixel for pixel, in its
+    middle (and more around it)."""
+    import moderngl
+
+    from physics_manim.studio.viewport import SharedCamera
+
+    config = Document.open(poscar).config
+    film = Viewport(Camera(**film_camera(resolution=(480, 270))))
+    film.show(config)
+    film.home()
+    expected = film.image()
+    gui = moderngl.create_standalone_context()
+    with gui:
+        camera = SharedCamera(**film_camera(resolution=(480, 270)))
+        assert camera.resize(*size)
+        assert not camera.resize(*size)
+        wide = Viewport(camera)
+        wide.show(config)
+        wide.home()
+        picture = wide.image()
+        assert picture.shape[:2] == size[::-1]
+        assert _same(picture[middle], expected)
+        assert _same(wide.image((480, 270)), expected)  # drawn at the film's size on request
+        assert tuple(camera.default_pixel_shape) == size
+
+
+def test_profile_judges_the_median_and_the_slow_frames():
+    import importlib.util
+    import sys
+    from pathlib import Path
+
+    tool = Path(__file__).parents[1] / "tools" / "studio_profile.py"
+    spec = importlib.util.spec_from_file_location("studio_profile", tool)
+    module = importlib.util.module_from_spec(spec)
+    argv = sys.argv[:]
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.argv = argv
+    steady = [5.0] * 100
+    assert module.judge(steady, (16.7, 33.3))["ok"]
+    stutter = [5.0] * 90 + [200.0] * 10  # the median is fine, one frame in ten is not
+    assert not module.judge(stutter, (16.7, 33.3))["ok"]
+    assert module.judge([300.0, *steady], (16.7, 33.3))["first"] == 300.0

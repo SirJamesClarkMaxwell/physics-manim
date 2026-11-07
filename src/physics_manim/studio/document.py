@@ -294,3 +294,43 @@ def set_volume_start(config: SceneConfig, name: str) -> SceneConfig:
 
 def clear_volume_start(config: SceneConfig, name: str) -> SceneConfig:
     return set_volume(config, name, start=None)
+
+
+def place_volume(config: SceneConfig, name: str, point) -> SceneConfig:
+    """Put the centre of the hide volume ``name`` at ``point`` (Cartesian, Å): written in the
+    volume's own frame (fractions of the cell for ``fractional``). An anchored volume follows
+    its sites and cannot be placed (anchor it elsewhere, or centre it, instead)."""
+    volume = config.hide_volumes[_volume_index(config, name)]
+    if volume.anchor:
+        raise ValueError(f"hide volume {name!r} follows its anchor sites; centre it instead")
+    point = np.asarray(point, dtype=float)
+    if volume.frame == "fractional":
+        point = point @ np.linalg.inv(volume._space(config.structure()))
+    return set_volume(config, name, center=tuple(round(float(x), 6) for x in point))
+
+
+def centre_volume(config: SceneConfig, name: str, ids) -> SceneConfig:
+    """Centre the hide volume ``name`` on the mean position of sites ``ids`` once (the volume
+    stays there when the sites change; an anchor is dropped)."""
+    structure = config.structure()
+    ids = list(ids)
+    if not ids:
+        raise ValueError("select the sites to centre the volume on")
+    point = np.mean([structure.site(i).position for i in ids], axis=0)
+    volume = config.hide_volumes[_volume_index(config, name)]
+    if volume.anchor:
+        config = set_volume(config, name, anchor=())
+    return place_volume(config, name, point)
+
+
+def anchor_volume(config: SceneConfig, name: str, ids) -> SceneConfig:
+    """Anchor the hide volume ``name`` on sites ``ids``: its centre is their mean position from
+    now on (an ``angstrom`` volume only; a start centre is dropped, the anchor decides)."""
+    ids = tuple(sorted(ids))
+    if not ids:
+        raise ValueError("select the sites to anchor the volume on")
+    volume = config.hide_volumes[_volume_index(config, name)]
+    if volume.frame != "angstrom":
+        raise ValueError(f"hide volume {name!r} is in cell fractions; only Å volumes anchor")
+    start = {k: v for k, v in (volume.start or {}).items() if k != "center"} or None
+    return set_volume(config, name, anchor=ids, center=(0.0, 0.0, 0.0), start=start)
