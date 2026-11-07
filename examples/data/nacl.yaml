@@ -1,0 +1,32 @@
+schema_version: 1
+source:
+  path: nacl.vasp
+  sha256: a5ffa4c222a1000ac42bae39551180cf486edf9d214e75b2b985e2bdac4e600c
+supercell:
+- 1
+- 1
+- 1
+edits:
+- op: vacancy
+  site: 57
+bonds:
+  scale: 1.18
+  pair_scale: {}
+  manual: []
+  hidden: []
+style: {}
+selections: {}
+orbitals: []
+hide_volumes:
+- name: sphere 1
+  kind: sphere
+  anchor:
+  - 57
+  radius: 4.2
+  invert: true
+  start:
+    rotation:
+    - 0.0
+    - 0.0
+    - 0.0
+    radius: 16.0
