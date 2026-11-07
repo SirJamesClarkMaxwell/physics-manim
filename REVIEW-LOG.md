@@ -258,3 +258,133 @@ Wszystkie 8 przyjęte.
 - **#7** F0 i SPEC D22: komórka i PBC niezależne, oś periodyczna wymaga komórki; test molekuły
   w pudełku z `pbc = False` (F0.8).
 - **#8** F0/F6: źródło = ścieżka + sha256 + format (opcjonalny) + numer klatki.
+
+---
+
+## Runda 3 — codex, 2026-11-07: D23 (styl warstwowy) i F0b
+
+Recenzent: `codex exec -s read-only` (codex-cli 0.160.0). Zakres: niezacommitowany diff `SPEC.md`
+(D23) i `PLAN.md` (F0b) po prośbie prelegenta o nadpisywanie wyglądu globalnie, per projekt
+i per pierwiastek oraz o wakancje i wiązania do wakancji; kod F0 i trwająca implementacja F0b.
+Odpowiedź poniżej bez zmian.
+
+1. **[WAŻNE] Globalny styl uniemożliwia odtworzenie renderu z samego projektu.**
+
+   **Dowód:** `SPEC.md:90–92` automatycznie dołącza plik użytkownika; `PLAN.md:327` wymaga identycznych hashy klatek. Brakuje zapisanej w projekcie możliwości pominięcia globalnego stylu lub zamrożenia jego wyniku. Obecne `SceneConfig.style_sheet()` (`src/physics_manim/core/config.py:158–160`) ponownie czyta globalną warstwę.
+
+   **Konsekwencja:** zmiana globalnego koloru C zmienia film bez zmiany YAML projektu. Inny użytkownik może otrzymać inny render, mimo identycznego źródła struktury i jego SHA-256.
+
+   **Poprawka planu:** dodać projektowe wyłączenie globalnego stylu oraz zapis rozwiązanych stylów jako samowystarczalnego projektu. Akceptacja: po zamrożeniu projektu zmiana pliku globalnego nie zmienia rozwiązanych stylów; F5 sprawdza klatki tego projektu.
+
+2. **[WAŻNE] Test kolejności warstw nie sprawdza pierwszeństwa.**
+
+   **Dowód:** `PLAN.md:148–149` każe każdej warstwie ustawić *inne pole*. Taki test przejdzie również przy odwrotnej kolejności nakładania. Literalne `SPEC.md:91–92` oznacza, że projektowy `species.default.color` przebija globalny `species.C.color`. Próba w `.venv` z czerwonym globalnym C i niebieskim projektowym `default` zwróciła niebieski.
+
+   **Konsekwencja:** implementacja o błędnej kolejności może zaliczyć F0b. Projektowy kolor wszystkich atomów usuwa też globalne rozróżnienie pierwiastków — to wynika z zapisanej reguły, ale akceptacja nie utrwala tej decyzji.
+
+   **Poprawka planu:** zachować jawnie pierwszeństwo warstwy nad szczegółowością i dodać konflikty **tego samego pola**: globalny konkretny kontra projektowy `default`, `default` kontra konkretny wewnątrz warstwy, kategoria kontra site oraz `None` zachowujące poprzednią wartość.
+
+3. **[WAŻNE] Nie określono, co dzieje się ze stylem site’u podczas tworzenia wakancji.**
+
+   **Dowód:** `SPEC.md:92–96` rozdziela atomy i wakancje, lecz pozostawia site jako najwyższy poziom. `tests/test_core.py:95–96` już zapisuje styl konkretnego site’u wakancji. Nowe `StyleSheet.site()` (`core/style.py:124–131`) nakłada `sites[id]` po stylu wakancji.
+
+   **Konsekwencja:** atom z projektowym `sites[id].mode=solid` i własnym kolorem zachowa te ustawienia po `CreateVacancy`; domyślny fioletowy ghost ich nie zastąpi. Jeszcze poważniej: `visible=False` ustawione przed operacją ukryje również powstałą wakancję. F1 nie określa, czy taki wynik jest zamierzony.
+
+   **Poprawka planu:** zapisać, że wakancja korzysta wyłącznie z kategorii `vacancies`, następnie z trwałych nadpisań site’u, albo określić reset tych nadpisań przy zmianie obsadzenia. Dodać test sekwencji atom → wakancja z wcześniejszym kolorem, trybem i widocznością.
+
+4. **[WAŻNE] Widoczność wiązania nie ma określonej relacji do widoczności jego końców.**
+
+   **Dowód:** D23 daje niezależne `visible` atomom, wakancjom i wiązaniom (`SPEC.md:93–96`). F6 wymaga ukrywania atomów (`PLAN.md:194–198`), ale nie definiuje zachowania ich wiązań. F1 świadomie dopuszcza wiązanie do obrazu bez rysowania atomu-obrazu (`PLAN.md:164–165`).
+
+   **Konsekwencja:** ukrycie atomu może pozostawić wiszące wiązania albo usuwać je zależnie od implementacji renderera. Reguła „koniec bez mobjectu oznacza niewidoczne wiązanie” dodatkowo usunie poprawne wiązania przez granicę komórki.
+
+   **Poprawka planu:** zdefiniować końcową widoczność wiązania i etykiety względem widoczności logicznych site’ów. Oddzielić ukrycie site’u od braku rysowanego obrazu periodycznego. Dodać przypadki ukrytego atomu, ukrytej wakancji i widocznego wiązania przez granicę.
+
+5. **[WAŻNE] „Te same reguły co `bonds()`” przenosi sprzeczność `hidden`–`manual`.**
+
+   **Dowód:** `PLAN.md:144–145` odsyła do istniejących reguł. `BondRules` deklaruje, że ukryte wiązania nigdy nie są zwracane (`core/structure.py:96`), ale ręczne dodawane są po filtracji `hidden`. Próba w `.venv` dla tej samej pary w obu listach zwróciła `Bond(..., manual=True)`.
+
+   **Konsekwencja:** ręczne wiązanie pozostaje widoczne po ukryciu. Rozszerzenie tego zachowania na wakancje przeczy kryterium „`hidden` usuwa wskazane” z `PLAN.md:153`.
+
+   **Poprawka planu:** ustalić jedno pierwszeństwo dla obu metod — zgodnie z obecnym kontraktem `hidden` powinno wygrywać — i wymagać testu pary występującej jednocześnie w `manual` i `hidden`, również z odwróconymi końcami i przesunięciem.
+
+6. **[WAŻNE] Zakres wiązań wakancji nie domyka dozwolonych stanów modelu.**
+
+   **Dowód:** `PLAN.md:144` ogranicza metodę do wakancja–atom; D23 mówi ogólniej o wiązaniach do wakancji (`SPEC.md:96–97`). `Site.source_species` jest opcjonalne (`core/structure.py:37`); konstrukcja `Structure((Site(0, None, (0,0,0)),))` działa. Brakuje kryterium dla dwóch sąsiadujących wakancji.
+
+   **Konsekwencja:** po utworzeniu drugiej wakancji znika połączenie między pustymi site’ami bez określonej polityki. Dla wakancji bez źródła nie wiadomo, skąd wziąć promień odcięcia ani czy ręczne połączenie jest dozwolone.
+
+   **Poprawka planu:** jawnie dopuścić albo wykluczyć wakancja–wakancja, także dla `manual`. Przy braku źródła określić zachowanie automatyczne — np. brak generowania — oraz możliwość ręcznego połączenia bez zgadywania pierwiastka. Jeżeli diwakancje są dopuszczone, rozszerzyć klucz ich stylu: obecne „per pierwiastek atomu” nie ma zastosowania.
+
+7. **[WAŻNE] Akceptacja wiązań wakancji nie chroni kontraktu wszystkich obrazów periodycznych.**
+
+   **Dowód:** F0 wymaga wszystkich obrazów i klucza `(i,j,S)` (`PLAN.md:92–95`), lecz F0b sprawdza wyłącznie diament 3×3×3 (`:152–153`). Próba w `.venv` dla prymitywnego diamentu z wakancją dała czterech sąsiadów o **tym samym ID**, z przesunięciami `(0,0,-1)`, `(0,-1,0)`, `(-1,0,0)`, `(0,0,0)`.
+
+   **Konsekwencja:** implementacja deduplikująca po ID zwróci jedno wiązanie zamiast czterech i nadal zaliczy zapisany test F0b. Ten błąd był już przedmiotem rundy 2.
+
+   **Poprawka planu:** wymagać tego samego klucza kanonicznego i pełnej enumeracji obrazów w obu metodach. Dodać prymitywny diament z wakancją, ukrycie tylko jednego obrazu oraz przypadek PBC wyłącznie w jednej osi.
+
+8. **[WAŻNE] `None` nie wystarcza jednocześnie do dziedziczenia i przywracania dwukolorowych wiązań.**
+
+   **Dowód:** `PLAN.md:140–141` definiuje `None` jako dziedziczenie, a F1 wymaga dwukolorowych połówek (`:162–163`). DS bierze oba kolory z końców w `src/Renderer/StructureRendererDataBuilder.cpp:59–60`. Nowy `Style.color` dodatkowo interpretuje `None` jako kolory końców (`core/style.py:34`), podczas gdy `Style.over()` dziedziczy wtedy niższy kolor (`:41–49`).
+
+   **Konsekwencja:** po ustawieniu globalnego jednolitego koloru wiązań projekt nie może przywrócić kolorów końców przez `color: null`. Nie określono też, czy kolory połówek pochodzą z końcowego stylu site’u, czy z tabeli pierwiastków.
+
+   **Poprawka planu:** dodać jawne oznaczenie „kolory końców”, odrębne od dziedziczenia. Określić pobieranie kolorów z rozwiązanych stylów obu site’ów, również wakancji, i test globalnego koloru zastąpionego projektowymi połówkami.
+
+9. **[WAŻNE] Reguła `default` nie określa wyjątków dla kategorii o kluczach będących ID.**
+
+   **Dowód:** `SPEC.md:92` mówi o `default` w każdej warstwie/kategorii, a `PLAN.md:141–142` dodaje `sites` i `orbitals`. ID orbitalu jest dowolnym tekstem. Nowy parser akceptuje `orbitals.default`, lecz `StyleSheet.orbital()` traktuje go wyłącznie jako ID orbitalu (`core/style.py:141–145`). Próba wykazała też akceptację `bonds.C-default`, ponieważ walidator dopuszcza `default` jako składnik pary (`:93–99`).
+
+   **Konsekwencja:** `orbitals.default` może oznaczać domyślny styl albo konkretny orbital; implementacje dadzą różne wyniki. `C-default` jest akceptowanym, nieosiągalnym wpisem dla zwykłych par pierwiastków.
+
+   **Poprawka planu:** ograniczyć specjalny `default` do czterech kategorii gatunkowych; `sites` i `orbitals` pozostawić mapami dokładnych ID. W kluczach par dopuścić wyłącznie dwa poprawne symbole pierwiastków i stosować istniejące `pair_key()`.
+
+10. **[WAŻNE] Zastąpienie stylów F0 nie ma kryterium zachowania danych i działających wywołań.**
+
+    **Dowód:** F0 ma osobny `OrbitalStyle` z `isovalue` i dwoma kolorami płatów; korzysta z niego `tests/test_core.py:104`. Ogólny `Style` z `PLAN.md:140` nie zawiera tych pól. Plan nie wymienia migracji konstruktorów i testów. Podczas recenzji równoległa zmiana `config.py` spowodowała błąd kolekcji: `ImportError: cannot import name 'OrbitalStyle' from 'physics_manim.core.config'`.
+
+    **Konsekwencja:** F0b może zaliczyć nowy round-trip, a jednocześnie stracić izowartości/kolory orbitali lub zepsuć dotychczasowe użycie API. Zachowanie `schema_version: 1` nie określa, co zrobić ze starszymi plikami i nowymi polami.
+
+    **Poprawka planu:** jawnie zachować typ stylu orbitalnego w nowej warstwie, zaktualizować wszystkie wywołania i wymagać przejścia dotychczasowych testów F0. Dodać odczyt wcześniejszego YAML v1 z zachowaniem danych albo jawną decyzję o migracji wersji schematu.
+
+11. **[WAŻNE] Walidacja F0b obejmuje enumy, ale pomija wartości wpływające na render.**
+
+    **Dowód:** `PLAN.md:154` wymaga tylko walidacji kształtu i trybu. Próba `layer_from_dict()` zaakceptowała `color: [2]`, `visible: "false"` i `radius: NaN`. Nowy walidator (`core/style.py:76–85`) nie sprawdza RGB, typu bool ani skończoności promienia.
+
+    **Konsekwencja:** tekst `"false"` może działać jak prawda, błędny RGB dotrze do renderera, a NaN zatruje geometrię. Poprawny round-trip nie wykrywa tych przypadków.
+
+    **Poprawka planu:** rozszerzyć akceptację o skończone liczby, RGB z trzema kanałami w `[0,1]`, rzeczywiste bool oraz zakresy promienia i opacity. Te same kontrole zastosować do YAML i obiektów tworzonych z Pythona; określić też jednostkę grubości `line` względem promienia `cylinder`.
+
+12. **[DROBNE] Wybór pliku globalnego ma nieokreślone przypadki zależne od środowiska.**
+
+    **Dowód:** `SPEC.md:90–91` podaje jedną ścieżkę `~/.config/...`; nie ustala polityki katalogu platformowego ani rozwijania `~` w `PHYSICS_MANIM_STYLE`. Nowe `global_style_path()` zwraca `Path(override)` bez `expanduser()` (`core/style.py:233–238`), a brak wskazanego pliku jest ignorowany (`:241–245`).
+
+    **Konsekwencja:** wartość zmiennej zawierająca dosłowne `~/...` może zostać potraktowana jako brak pliku. Literówka w jawnie wskazanej ścieżce cicho zmienia wygląd renderu.
+
+    **Poprawka planu:** wybrać i udokumentować jedną politykę ścieżek dla trzech systemów; rozwinąć `~`. Rozróżnić brak opcjonalnego pliku domyślnego od błędu jawnego wskazania przez zmienną.
+
+Nie zmieniałem plików ani nie uruchamiałem renderów. Pełny pytest zablokował zapis tymczasowy w sandboxie; próba bez przechwytywania wyjścia zatrzymała się na błędzie importu podczas równoległych zmian kodu.
+
+### Co weszło do planu
+
+Wszystkie 12 przyjęte; D23 przepisana, F0b ma nowe kryteria 1–9.
+
+- **#1** `SceneConfig.global_style`: zamrożona kopia globalnego stylu (`freeze_global_style()`), pusta =
+  wyłączony; F0b.2.
+- **#2** D23: warstwa ważniejsza niż szczegółowość; F0b.1 z konfliktami tego samego pola.
+- **#3** D23: nadpisanie site'u zostaje po zmianie obsadzenia; F0b.6.
+- **#4** D23: wiązanie widoczne tylko przy widocznych końcach (logicznie, nie obraz); F0b.5.
+- **#5** `hidden` przed `manual` w `bonds()` i `vacancy_bonds()`; F0b.4.
+- **#6** Dwie wakancje nigdy połączone (ręcznie → błąd walidacji); wakancja bez źródła tylko
+  ręcznie; F0b.3.
+- **#7** Prymityw diamentu z wakancją i łańcuch z PBC w jednej osi w F0b.3.
+- **#8** Kolor wiązania `ends` (domyślny pakietu) odrębny od dziedziczenia; połówki z końcowych
+  stylów site'ów; F0b.5.
+- **#9** `default` tylko w czterech kategoriach gatunkowych; para wyłącznie z dwóch symboli; F0b.7.
+- **#10** `OrbitalStyle` zachowany w warstwie, testy F0 przeniesione; sekcja `style` z F0 wczytuje
+  się dalej (F0b.8). Błąd importu widziany przez recenzenta pochodził z trwającej przebudowy.
+- **#11** Walidacja wartości (RGB, skończone liczby, bool, zakresy) w `StyleLayer.__post_init__`,
+  więc także dla obiektów z Pythona; promień w Å dla każdego kształtu; F0b.7.
+- **#12** Ścieżka globalna: `~` rozwijane, jawnie wskazany brakujący plik → błąd, domyślnie
+  `$XDG_CONFIG_HOME` albo `~/.config` na każdym systemie; F0b.2.

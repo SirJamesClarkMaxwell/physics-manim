@@ -7,7 +7,7 @@ przez `SceneView`.
 Zasady faz: zakres zamknięty, kryteria akceptacji niżej — nic poza nimi. Każda faza kończy się
 czymś, co da się uruchomić (test, scena, film). Kod DS przepisujemy, nie projektujemy od nowa (D6).
 
-**Kolejność (2026-11-07):** F0 → F1 → F6 → F2a → F3 → F4 → F5; F2b obok, nie blokuje. Studio
+**Kolejność (2026-11-07):** F0 → F0b → F1 → F6 → F2a → F3 → F4 → F5; F2b obok, nie blokuje. Studio
 zaraz po F1, bo strukturę i to, co ma być renderowane, prelegent ustala w edytorze. Numery faz
 zostają stałe (odwołania w `REVIEW-LOG.md`).
 
@@ -134,6 +134,40 @@ promienie kowalencyjne z ASE (Cordero 2008 — te same wartości co w DS) zamias
 osobnego modułu jednostek (jednostki w docstringach i nazwach argumentów); provenance = sha256
 źródła; supercela w rdzeniu, więc pakiet `solid_state` powstanie z pierwszą własną treścią.
 Do hybrydy dodane `n` (powłoka walencyjna) — bez niego rekord nie wyznacza orbitalu.
+
+## F0b — styl warstwowy i wiązania do wakancji (D23; przed F1)
+
+- `core/style.py`: `Style` (kolor, promień, kształt, tryb, przezroczystość, widoczność; `None` =
+  z warstwy niżej), warstwa stylu z kategoriami `species`, `vacancies`, `bonds`, `vacancy_bonds`,
+  `sites` (tylko projekt), `orbitals` (tylko projekt), arkusz rozwiązujący styl site'u i wiązania.
+- Domyślne pakietu jako plik w tym samym formacie co plik globalny i sekcja `style` configu.
+- `Structure.vacancy_bonds(rules)`: wiązania wakancja–atom z promieniem pierwiastka źródłowego,
+  te same reguły (`hidden`, nadpisania per para) co `bonds()`.
+
+Akceptacja (po rundzie 3):
+1. Kolejność: każda warstwa wnosi swoje pole, a konflikty **tego samego pola** rozstrzygają się:
+   projektowy `default` > globalny pierwiastek, konkretny > `default` w warstwie, site >
+   kategoria, `None` zachowuje wartość z niższego poziomu.
+2. Plik globalny: `PHYSICS_MANIM_STYLE` z `~`; jawnie wskazany brakujący plik → błąd; brak pliku
+   domyślnego → pusta warstwa; `sites`/`orbitals` w pliku globalnym → błąd. Zamrożony
+   `global_style`: zmiana pliku globalnego nie zmienia stylu; pusty = wyłączony; round-trip.
+3. Wiązania do wakancji: diament 3×3×3 — 4 po 1.545 Å (±0.001), po C→N: 3 do C i 1 do N,
+   `hidden` usuwa, atom–atom nadal 428, diwakancja: 6 i żadnego między wakancjami; prymityw
+   diamentu z wakancją — 4 obrazy, ukrycie jednego zostawia 3; łańcuch z PBC tylko w x — obie
+   strony; wakancja bez źródła — tylko ręczne; ręczne między wakancjami → błąd.
+4. `hidden` wygrywa z `manual` w obu metodach, także przy odwróconych końcach i przesunięciu.
+5. Styl wiązania: `ends` daje połówki w kolorach końcowych stylów site'ów (z wakancją), projekt
+   przywraca `ends` nad globalnym kolorem jednolitym; wiązanie z ukrytym końcem niewidoczne,
+   wiązanie przez granicę z widocznymi końcami widoczne.
+6. Nadpisanie site'u zostaje po zamianie atomu w wakancję (kolor, widoczność), tryb z kategorii.
+7. Walidacja per kategoria: kształt, tryb, RGB, liczby skończone, bool, zakresy; `C-default`
+   i nieposortowana para → błąd; to samo dla obiektów z Pythona; `orbitals.default` to zwykłe ID.
+8. Round-trip YAML ze wszystkimi kategoriami; sekcja `style` w formacie z F0 nadal się wczytuje.
+9. Domyślny kolor Si różny od O.
+
+**Budżet:** ~2 h, raport przy 4 h.
+
+**Wynik (2026-11-07): zamknięta.** Kryteria w `tests/test_style.py`; razem 65 testów zielonych.
 
 ## F1 — kryształ w manimgl + animacje semantyczne + B3 minimalne
 

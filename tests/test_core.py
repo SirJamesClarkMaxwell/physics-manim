@@ -15,18 +15,16 @@ from physics_manim.core.config import (
     Combination,
     Hybrid,
     Hydrogenic,
-    OrbitalStyle,
     SceneConfig,
     Source,
-    Style,
     Substitution,
     Towards,
     Vacancy,
     load,
     save,
 )
-from physics_manim.core.elements import atom_style, vacancy_style
 from physics_manim.core.structure import BondRules, Structure
+from physics_manim.core.style import OrbitalStyle, Style, StyleLayer
 
 ROOT = Path(__file__).resolve().parents[1]
 A_DIAMOND = 3.567  # Å
@@ -92,8 +90,11 @@ def edited_config(config: SceneConfig) -> SceneConfig:
         config,
         edits=(Vacancy(vacancy), Substitution(nitrogen, "N")),
         bonds=BondRules(pair_scale={"C-N": 1.1}, hidden=(hidden,)),
-        species_style={"C": Style(radius=0.3)},
-        site_style={vacancy: Style(color=(0.72, 0.2, 0.82), visible=True)},
+        style=StyleLayer(
+            species={"C": Style(radius=0.3)},
+            sites={vacancy: Style(color=(0.72, 0.2, 0.82), visible=True)},
+            orbitals={"dangling": OrbitalStyle(0.05, ((1.0, 0.2, 0.2), (0.2, 0.2, 1.0)))},
+        ),
         selections={"defect": (vacancy, nitrogen)},
         orbitals=(
             Hybrid("dangling", nitrogen, 2, "sp3", Towards(vacancy)),
@@ -101,7 +102,6 @@ def edited_config(config: SceneConfig) -> SceneConfig:
             Hybrid("fixed", nitrogen, 2, "sp2", (0.0, 0.0, 1.0)),
             Combination("mix", (("dangling", 0.6), ("n2s", -0.8))),
         ),
-        orbital_style={"dangling": OrbitalStyle(0.05, ((1.0, 0.2, 0.2), (0.2, 0.2, 1.0)))},
     )
 
 
@@ -149,7 +149,9 @@ def test_methane_uses_the_same_code(tmp_path):  # F0.6
 
     path = tmp_path / "ch4.xyz"
     write(path, molecule("CH4"))
-    config = SceneConfig(Source.from_file(path), site_style={carbon: Style(color=(0, 0, 0))})
+    config = SceneConfig(
+        Source.from_file(path), style=StyleLayer(sites={carbon: Style(color=(0, 0, 0))})
+    )
     save(config, tmp_path / "ch4.yaml")
     assert load(tmp_path / "ch4.yaml") == config
 
@@ -223,8 +225,3 @@ def test_changed_source_file_is_rejected(diamond):
     diamond.source.path.write_text("changed", encoding="utf-8")
     with pytest.raises(ValueError, match="changed since"):
         diamond.base()
-
-
-def test_element_styles_come_from_defect_studio_data():
-    assert atom_style("N").color == (0.19, 0.31, 0.97)
-    assert vacancy_style().opacity == 0.35

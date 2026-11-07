@@ -51,7 +51,7 @@ code { font-family: var(--mono); font-size: .86em; }
 .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
 
 .strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 4px; overflow: hidden; }
-.strip div { background: var(--panel); padding: 12px 14px; display: grid; gap: 2px; min-width: 0; }
+.strip > div { background: var(--panel); padding: 12px 14px; display: grid; gap: 2px; min-width: 0; }
 .strip dt { font: 500 11px/1.3 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
 .strip dd { margin: 0; font: 600 16px/1.35 var(--display); overflow-wrap: anywhere; }
 
@@ -87,11 +87,15 @@ article { display: grid; gap: 10px; min-width: 0; }
 h3 .tag { font: 500 13px var(--mono); color: var(--muted); margin-left: 6px; }
 video, img { display: block; width: 100%; max-width: 100%; height: auto; aspect-ratio: 16 / 9; background: var(--frame); border: 1px solid var(--line); border-radius: 4px; }
 
-.log { list-style: none; margin: 0; padding: 0; display: grid; gap: 22px; }
-.log li { display: grid; grid-template-columns: 7.5em minmax(0, 1fr); gap: 4px 16px; }
-.log time { font: 500 13px/1.6 var(--mono); color: var(--accent); font-variant-numeric: tabular-nums; }
-.log ul { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 3px; font-size: 15px; }
-.log .commits { font: 400 12px var(--mono); color: var(--muted); margin-top: 6px; }
+.log { list-style: none; margin: 0; padding: 0; display: grid; gap: 20px; }
+.log > li { display: grid; grid-template-columns: 7.5em minmax(0, 1fr); gap: 4px 20px; }
+.log > li + li { border-top: 1px solid var(--line); padding-top: 20px; }
+.log > li > div { display: grid; gap: 8px; min-width: 0; }
+.log time { font: 500 13px/1.7 var(--mono); color: var(--accent); font-variant-numeric: tabular-nums; }
+.log ul { margin: 0; padding-left: 1.1em; display: grid; gap: 6px; max-width: 68ch; }
+.log ul li { padding-left: 2px; }
+.log ul li::marker { color: var(--accent); }
+.log .commits { font: 400 12px var(--mono); color: var(--muted); }
 
 details.fold > summary { cursor: pointer; font: 600 15px var(--display); color: var(--accent); }
 details.fold > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -99,7 +103,7 @@ details.fold > summary:focus-visible { outline: 2px solid var(--accent); outline
 .dlist dt { font: 500 13px/1.6 var(--mono); color: var(--muted); }
 .dlist dd { margin: 0; }
 .reviews { display: grid; gap: 10px; }
-.reviews div { display: grid; grid-template-columns: 7.5em minmax(0, 1fr); gap: 16px; font-size: 15px; }
+.reviews > div { display: grid; grid-template-columns: 7.5em minmax(0, 1fr); gap: 16px; font-size: 15px; }
 .reviews time { font: 500 13px/1.6 var(--mono); color: var(--muted); }
 
 footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line); padding-top: 12px; }
@@ -109,7 +113,7 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
   .step { display: none; }
   .bar { grid-column: 1 / -1; }
   .phase .body { padding-left: 14px; }
-  .log li, .reviews div { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .log > li, .reviews > div { grid-template-columns: minmax(0, 1fr); gap: 4px; }
 }
 @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto; } }
 </style>
@@ -120,8 +124,8 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
   "updated": "2026-11-07",
   "branch": "dev",
   "commit": "6adef96",
-  "now": "F0 zamknięta, następna F1",
-  "tests": "33 zielone",
+  "now": "F0b — styl warstwowy i wiązania do wakancji",
+  "tests": "46 zielonych",
   "phases": [
     {
       "id": "F0", "name": "Rdzeń struktury", "status": "done", "budget": "~6 h",
@@ -137,6 +141,18 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
         ["Molekuła w pudełku bez PBC: brak wiązań przez ściany", true],
         ["`base()` i edycje po kolei dają `structure()`", true],
         ["Rekordy orbitali: round-trip, błędne referencje dają błąd", true]
+      ]
+    },
+    {
+      "id": "F0b", "name": "Styl warstwowy i wiązania do wakancji", "status": "active", "budget": "~2 h",
+      "goal": "Wygląd nadpisywany globalnie, per projekt, per pierwiastek i per atom: kolor, promień, kształt, tryb, przezroczystość. Wakancje i wiązania do wakancji mają te same poziomy.",
+      "criteria": [
+        ["Kolejność warstw: pakiet < globalny < projekt < atom; w warstwie `default` < wpis konkretny", true],
+        ["Globalny plik stylu (`PHYSICS_MANIM_STYLE`), błędny plik daje błąd", true],
+        ["Wakancja w diamencie: 4 wiązania po 1.545 Å; po C→N: 3 do C i 1 do N", true],
+        ["Kształt i tryb sprawdzane per kategoria", true],
+        ["Round-trip YAML ze wszystkimi kategoriami", true],
+        ["Krzem ma własny kolor (w Defect-Studio był jak tlen)", true]
       ]
     },
     {
@@ -227,6 +243,16 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
   "toReview": [],
   "updates": [
     {
+      "date": "2026-11-07", "title": "F0b: własny wygląd na każdym poziomie",
+      "items": [
+        "Nowa decyzja D23: kolor, promień, kształt (kula, sześcian, ośmiościan, czworościan), tryb (pełny, duch, siatka), przezroczystość i widoczność nadpisywane globalnie, per projekt, per pierwiastek i per atom.",
+        "Wakancje i wiązania do wakancji mają własne kategorie stylu; wiązania do wakancji domyślnie przerywane.",
+        "Krzem dostał własny kolor zamiast czerwieni tlenu z Defect-Studio.",
+        "Kryteria spełnione w testach; recenzja codex D23 (runda 3) w toku."
+      ],
+      "commits": ["w toku"]
+    },
+    {
       "date": "2026-11-07", "title": "F0 zamknięta: rdzeń struktury",
       "items": [
         "Jeden model dla kryształu i molekuły: site'y ze stałymi ID, komórka i PBC niezależne, wakancja jako site bez atomu.",
@@ -287,7 +313,8 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
     ["D19", "Dwa wejścia: physics_manim.gl i physics_manim.ce"],
     ["D20", "Własne minimum teorii grup do czasu publikacji zewnętrznego pakietu"],
     ["D21", "Izopowierzchnie: mesher z Defect-Studio przepisany na NumPy"],
-    ["D22", "Implementacja ogólna: kryształ i molekuła jednym modelem, dane zamiast przypadków"]
+    ["D22", "Implementacja ogólna: kryształ i molekuła jednym modelem, dane zamiast przypadków"],
+    ["D23", "Styl warstwowy: pakiet, globalny plik, projekt, atom; wakancje i wiązania do wakancji tak samo"]
   ]
 }
 </script>

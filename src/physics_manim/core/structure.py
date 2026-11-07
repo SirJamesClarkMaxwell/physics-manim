@@ -243,28 +243,53 @@ class Structure:
             delta = delta + np.array(shift) @ np.array(self.cell)
         return delta
 
-    def bonds(self, rules: BondRules | None = None) -> tuple[Bond, ...]:
-        """Bonds between atoms, sorted by key; vacancies never bond."""
+    def _bonds(self, rules: BondRules | None, vacancy_ends: int) -> tuple[Bond, ...]:
+        """Geometric and manual bonds whose number of vacancy ends equals ``vacancy_ends``.
+
+        A vacancy takes the covalent radius of its ``source_species``; a vacancy without one
+        never bonds.
+        """
         rules = rules or BondRules()
-        atom_sites = self.atoms
-        if not atom_sites:
-            return ()
-        atoms = self._ase(atom_sites)
-        symbols = atoms.get_chemical_symbols()
-        species = set(symbols)
-        max_cutoff = max(rules.cutoff(x, y) for x in species for y in species)
+        sites = tuple(s for s in self.sites if s.species or s.source_species)
+        symbols = [s.species or s.source_species for s in sites]
         hidden = {canonical_bond_key(*key) for key in rules.hidden}
         found: dict[BondKey, Bond] = {}
-        for i, j, dist, shift in zip(*neighbor_list("ijdS", atoms, max_cutoff), strict=True):
-            if not _MIN_BOND_LENGTH <= dist <= rules.cutoff(symbols[i], symbols[j]):
-                continue
-            key = canonical_bond_key(atom_sites[i].id, atom_sites[j].id, shift)
-            if key not in hidden:
-                found[key] = Bond(*key, float(dist))
+        if sites:
+            species = set(symbols)
+            max_cutoff = max(rules.cutoff(x, y) for x in species for y in species)
+            pairs = neighbor_list("ijdS", self._ase_with_symbols(sites, symbols), max_cutoff)
+            for i, j, dist, shift in zip(*pairs, strict=True):
+                if sites[i].is_vacancy + sites[j].is_vacancy != vacancy_ends:
+                    continue
+                if not _MIN_BOND_LENGTH <= dist <= rules.cutoff(symbols[i], symbols[j]):
+                    continue
+                key = canonical_bond_key(sites[i].id, sites[j].id, shift)
+                if key not in hidden:
+                    found[key] = Bond(*key, float(dist))
         for key in rules.manual:
             key = canonical_bond_key(*key)
-            if self.site(key[0]).is_vacancy or self.site(key[1]).is_vacancy:
+            if key in hidden:  # hidden wins over manual
+                continue
+            if self.site(key[0]).is_vacancy + self.site(key[1]).is_vacancy != vacancy_ends:
                 continue
             length = float(np.linalg.norm(self.bond_vector(*key)))
             found[key] = Bond(*key, length, manual=True)
         return tuple(found[key] for key in sorted(found))
+
+    def _ase_with_symbols(self, sites: tuple[Site, ...], symbols: list[str]) -> Atoms:
+        atoms = self._ase(sites)
+        atoms.set_chemical_symbols(symbols)
+        return atoms
+
+    def bonds(self, rules: BondRules | None = None) -> tuple[Bond, ...]:
+        """Bonds between atoms, sorted by key."""
+        return self._bonds(rules, vacancy_ends=0)
+
+    def vacancy_bonds(self, rules: BondRules | None = None) -> tuple[Bond, ...]:
+        """Bonds between a vacancy and an atom, as if the removed atom were still there.
+
+        Same rules as :meth:`bonds` (cutoffs, ``hidden`` over ``manual``, every periodic image).
+        Pairs of vacancies never bond, not even manually; a vacancy without ``source_species``
+        gets no automatic bonds but may take manual ones.
+        """
+        return self._bonds(rules, vacancy_ends=1)

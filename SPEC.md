@@ -86,6 +86,32 @@ Decyzje D-n zmieniamy tylko z podanym powodem; zmiana → runda recenzji codex (
   charakterów, style); (4) każdy ogólny klocek ma w akceptacji drugi przypadek (molekuła, Td,
   inna liczba elektronów). Ogólność dotyczy modelu i API, nie warstw na zapas: bez pluginów
   i abstrakcji z jedną implementacją.
+- **D23 Styl warstwowy (2026-11-07; runda 3).** Użytkownik nadpisuje wygląd na każdym poziomie.
+  - Warstwy od najsłabszej: domyślne pakietu → globalny plik użytkownika → projekt (sekcja
+    `style` configu; w niej na końcu pojedyncze site'y). **Warstwa ważniejsza niż
+    szczegółowość:** projektowy `default` przebija globalny wpis pierwiastka. W warstwie: wpis
+    `default` kategorii, potem wpis konkretny. `None` = wartość z niższego poziomu.
+  - Kategorie z `default`: atomy per pierwiastek, wakancje per pierwiastek źródłowy, wiązania per
+    posortowana para (`C-N`), wiązania do wakancji per pierwiastek atomu. `sites` i `orbitals` —
+    tylko dokładne ID, tylko w projekcie.
+  - Pola: kolor, promień (Å dla każdego kształtu; dla wiązania połowa grubości), kształt
+    (atom/wakancja: sphere, cube, octahedron, tetrahedron; wiązanie: cylinder, line, dashed),
+    tryb (solid, ghost, wireframe — atomy i wakancje), przezroczystość, widoczność; wartości
+    walidowane (RGB w [0, 1], liczby skończone, prawdziwe bool), także dla obiektów z Pythona.
+    Kolor wiązania `ends` = połówki w kolorach końcowych stylów obu site'ów (także wakancji);
+    to wartość domyślna pakietu, odrębna od dziedziczenia.
+  - Nadpisanie site'u należy do site'u bez względu na obsadzenie (zostaje po wakancji).
+  - Wiązanie widoczne tylko, gdy oba jego site'y są widoczne (logicznie; nierysowany obraz
+    periodyczny nie ukrywa wiązania).
+  - Plik globalny: `$PHYSICS_MANIM_STYLE` (musi istnieć, `~` rozwijane), inaczej
+    `$XDG_CONFIG_HOME/physics-manim/style.yaml` z domyślnym `~/.config` — ta sama reguła na
+    każdym systemie; brak pliku domyślnego = pusta warstwa. Projekt może zamrozić kopię
+    globalnego stylu (`global_style`; pusta = wyłączony) — render z zamrożonym stylem nie
+    zależy od plików użytkownika (F5).
+  - Wiązania do wakancji: jak zwykłe (wszystkie obrazy, ten sam klucz kanoniczny, `hidden`
+    przed `manual` — tak samo w `bonds()`), promień pierwiastka źródłowego; wakancja bez
+    źródła — tylko ręczne; dwie wakancje nigdy nie są połączone (ręcznie → błąd).
+  - Domyślne pakietu: dane DS w naszym formacie; Si poprawiony (w DS ma kolor O).
 
 ## Otwarte
 

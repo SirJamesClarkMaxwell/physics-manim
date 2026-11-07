@@ -9,15 +9,21 @@ stored and validated here; evaluating them is the job of the orbital code.
 from __future__ import annotations
 
 import hashlib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import ase.io
 import yaml
-from ase.data import atomic_numbers
 
-from physics_manim.core.elements import Rgb
 from physics_manim.core.structure import BondKey, BondRules, Shift, Structure, Vec3
+from physics_manim.core.style import (
+    StyleLayer,
+    StyleSheet,
+    global_layer,
+    layer_from_dict,
+    layer_to_dict,
+    package_layer,
+)
 
 SCHEMA_VERSION = 1
 
@@ -78,15 +84,6 @@ Edit = Vacancy | Substitution
 
 
 @dataclass(frozen=True)
-class Style:
-    """Display overrides; ``None`` keeps the value of the layer below (site, species, default)."""
-
-    color: Rgb | None = None  # channels in [0, 1]
-    radius: float | None = None  # display radius, Å
-    visible: bool | None = None
-
-
-@dataclass(frozen=True)
 class Towards:
     """Direction from an orbital's site to another site, moved by ``shift`` lattice vectors."""
 
@@ -135,23 +132,17 @@ Orbital = Hydrogenic | Hybrid | Combination
 
 
 @dataclass(frozen=True)
-class OrbitalStyle:
-    isovalue: float | None = None
-    colors: tuple[Rgb, Rgb] | None = None  # (positive lobe, negative lobe)
-    visible: bool = True
-
-
-@dataclass(frozen=True)
 class SceneConfig:
     source: Source
     supercell: Shift = (1, 1, 1)
     edits: tuple[Edit, ...] = ()
     bonds: BondRules = field(default_factory=BondRules)
-    species_style: dict[str, Style] = field(default_factory=dict)
-    site_style: dict[int, Style] = field(default_factory=dict)
+    style: StyleLayer = field(default_factory=StyleLayer)  # the project layer (SPEC D23)
+    # None reads the user's global style file at render time; a layer (possibly empty) is a
+    # frozen copy that makes the project self-contained and its render reproducible.
+    global_style: StyleLayer | None = None
     selections: dict[str, tuple[int, ...]] = field(default_factory=dict)
     orbitals: tuple[Orbital, ...] = ()
-    orbital_style: dict[str, OrbitalStyle] = field(default_factory=dict)
 
     def base(self) -> Structure:
         """Source structure in the configured supercell, before any edit."""
@@ -167,6 +158,15 @@ class SceneConfig:
             structure = edit.apply(structure)
         return structure
 
+    def style_sheet(self) -> StyleSheet:
+        """Package defaults, the user's global style, then this project's style."""
+        user = global_layer() if self.global_style is None else self.global_style
+        return StyleSheet((package_layer(), user, self.style))
+
+    def freeze_global_style(self) -> SceneConfig:
+        """Copy of this config with the current global style stored in it."""
+        return replace(self, global_style=global_layer())
+
     def validate(self) -> Structure:
         """Check every reference against the materialised structure; return that structure."""
         structure = self.structure()
@@ -179,10 +179,8 @@ class SceneConfig:
             if atom and found.is_vacancy:
                 raise ValueError(f"{where}: site {site_id} is a vacancy")
 
-        for species in self.species_style:
-            if species not in atomic_numbers:
-                raise ValueError(f"style.species: unknown chemical symbol {species!r}")
-        for site_id in self.site_style:
+        self.style.validate()
+        for site_id in self.style.sites:
             site(site_id, "style.sites")
         for name, ids in self.selections.items():
             for site_id in ids:
@@ -190,6 +188,9 @@ class SceneConfig:
         for key in (*self.bonds.manual, *self.bonds.hidden):
             site(key[0], "bonds")
             site(key[1], "bonds")
+        for key in self.bonds.manual:
+            if structure.site(key[0]).is_vacancy and structure.site(key[1]).is_vacancy:
+                raise ValueError(f"bonds.manual: {list(key)} joins two vacancies")
 
         seen: set[str] = set()
         for orbital in self.orbitals:
@@ -214,7 +215,7 @@ class SceneConfig:
                 if isinstance(orbital.direction, Towards):
                     site(orbital.direction.site, where)
             seen.add(orbital.id)
-        for orbital_id in self.orbital_style:
+        for orbital_id in self.style.orbitals:
             if orbital_id not in seen:
                 raise ValueError(f"style.orbitals: no orbital {orbital_id!r}")
         return structure
@@ -239,24 +240,6 @@ def _key_out(key: BondKey) -> list:
 
 def _key_in(item: list) -> BondKey:
     return (int(item[0]), int(item[1]), tuple(int(x) for x in item[2]))
-
-
-def _style_out(style: Style) -> dict:
-    return _drop_none(
-        {
-            "color": list(style.color) if style.color is not None else None,
-            "radius": style.radius,
-            "visible": style.visible,
-        }
-    )
-
-
-def _style_in(data: dict, where: str) -> Style:
-    _check_keys(data, {"color", "radius", "visible"}, where)
-    color = data.get("color")
-    return Style(
-        tuple(color) if color is not None else None, data.get("radius"), data.get("visible")
-    )
 
 
 def _orbital_out(orbital: Orbital) -> dict:
@@ -311,21 +294,6 @@ def _orbital_in(data: dict) -> Orbital:
     raise ValueError(f"{where}: unknown orbital kind {kind!r}")
 
 
-def _orbital_style_out(style: OrbitalStyle) -> dict:
-    colors = [list(c) for c in style.colors] if style.colors is not None else None
-    return _drop_none({"isovalue": style.isovalue, "colors": colors, "visible": style.visible})
-
-
-def _orbital_style_in(data: dict, where: str) -> OrbitalStyle:
-    _check_keys(data, {"isovalue", "colors", "visible"}, where)
-    colors = data.get("colors")
-    return OrbitalStyle(
-        data.get("isovalue"),
-        tuple(tuple(c) for c in colors) if colors is not None else None,
-        data.get("visible", True),
-    )
-
-
 def to_dict(config: SceneConfig, base_dir: Path) -> dict:
     """Plain YAML-ready data; the source path is written relative to ``base_dir``."""
     source = config.source
@@ -362,11 +330,12 @@ def to_dict(config: SceneConfig, base_dir: Path) -> dict:
             "manual": [_key_out(k) for k in rules.manual],
             "hidden": [_key_out(k) for k in rules.hidden],
         },
-        "style": {
-            "species": {k: _style_out(v) for k, v in config.species_style.items()},
-            "sites": {k: _style_out(v) for k, v in config.site_style.items()},
-            "orbitals": {k: _orbital_style_out(v) for k, v in config.orbital_style.items()},
-        },
+        "style": layer_to_dict(config.style),
+        **(
+            {"global_style": layer_to_dict(config.global_style)}
+            if config.global_style is not None
+            else {}
+        ),
         "selections": {k: list(v) for k, v in config.selections.items()},
         "orbitals": [_orbital_out(o) for o in config.orbitals],
     }
@@ -388,6 +357,7 @@ def from_dict(data: dict, base_dir: Path) -> SceneConfig:
             "style",
             "selections",
             "orbitals",
+            "global_style",
         },
         "config",
     )
@@ -418,25 +388,19 @@ def from_dict(data: dict, base_dir: Path) -> SceneConfig:
         tuple(_key_in(k) for k in b.get("hidden", [])),
     )
 
-    style = data.get("style", {})
-    _check_keys(style, {"species", "sites", "orbitals"}, "style")
     return SceneConfig(
         source=source,
         supercell=tuple(data.get("supercell", (1, 1, 1))),
         edits=tuple(edits),
         bonds=bonds,
-        species_style={
-            k: _style_in(v, f"style.species.{k}") for k, v in style.get("species", {}).items()
-        },
-        site_style={
-            int(k): _style_in(v, f"style.sites.{k}") for k, v in style.get("sites", {}).items()
-        },
+        style=layer_from_dict(data.get("style")),
+        global_style=(
+            layer_from_dict(data["global_style"], "global_style", project=False)
+            if "global_style" in data
+            else None
+        ),
         selections={k: tuple(v) for k, v in data.get("selections", {}).items()},
         orbitals=tuple(_orbital_in(o) for o in data.get("orbitals", [])),
-        orbital_style={
-            str(k): _orbital_style_in(v, f"style.orbitals.{k}")
-            for k, v in style.get("orbitals", {}).items()
-        },
     )
 
 
