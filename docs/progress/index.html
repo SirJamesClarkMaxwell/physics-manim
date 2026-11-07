@@ -454,6 +454,13 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
   "demos": [
     {
       "phase": "F1",
+      "title": "NaCl: sąsiedzi, wakancja chloru, brom",
+      "text": "Komórka regularna NaCl narysowana jak w podręczniku: jony w 0, a/2 i a na każdej osi (27 jonów, a = 5.64 Å). `ShowNeighbors` od centralnego Cl: 1. powłoka 6 Na w 2.82 Å, 2. powłoka 12 Cl w 3.99 Å. `CreateVacancy` usuwa centralny Cl (centrum F): biały duch i przerywane wiązania do 6 Na. `Substitute` zamienia Cl z 2. powłoki na Br. Kamera prawie stoi. Jony mniejsze niż domyślne (Na 0.38 Å, Cl 0.50 Å), a duch wakancji biały, bo domyślny fiolet myli się z sodem — oba nadpisania przez styl projektu.",
+      "video": "demos/f1-nacl-defect.mp4",
+      "poster": "posters/f1-nacl-defect.jpg"
+    },
+    {
+      "phase": "F1",
       "title": "Diament: sąsiedzi, wakancja, azot",
       "text": "Superkomórka 2×2×2 (64 atomy). `ShowNeighbors`: fala z centrum do 1. i 2. powłoki, sąsiedzi rozbłyskują. `CreateVacancy`: wiązania cofają się do sąsiadów, atom unosi się i znika, w jego miejscu duch wakancji i przerywane wiązania. `Substitute`: pierścień przechodzi przez atom, który zmienia się w azot. Kamera powoli krąży.",
       "video": "demos/f1-diamond-defect.mp4",
@@ -469,7 +476,7 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
   "toReview": [
     {
       "title": "Trzy animacje kryształu (kryterium F1.4)",
-      "text": "Obejrzyj pierwszy film w sekcji Dema. Czy pokazanie sąsiadów, tworzenie wakancji i podstawienie wyglądają różnie i czytelnie? Co zmienić: tempo, kolory, kamerę, wielkość kryształu?"
+      "text": "Obejrzyj film NaCl w sekcji Dema (kamera prawie stoi). Czy pokazanie sąsiadów, tworzenie wakancji i podstawienie wyglądają różnie i czytelnie? Co zmienić: tempo, kolory, wielkość jonów, kamerę?"
     }
   ],
   "updates": [
@@ -482,7 +489,8 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
         "Wydajność 1000 atomów spełnia wszystkie progi z dużym zapasem (raport B1).",
         "Klip 3D z manimgl w scenie Manim CE trafia co do klatki (raport B3).",
         "Gradienty i wzory wiązań (prośba z 7.11), recenzja codex runda 4: 3 uwagi, przyjęte.",
-        "Domyślny węgiel jest teraz szary: czarny z Defect-Studio ginął na ciemnym tle Manima."
+        "Domyślny węgiel jest teraz szary: czarny z Defect-Studio ginął na ciemnym tle Manima.",
+        "Na prośbę: ten sam render na komórce regularnej NaCl, z prawie nieruchomą kamerą."
       ],
       "commits": [
         "4fe3ee5",
