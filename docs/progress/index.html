@@ -140,11 +140,11 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
 <!-- All page content lives in this block; an update edits the data and republishes. -->
 <script type="application/json" id="data">
 {
-  "updated": "2026-11-07",
+  "updated": "2026-11-08",
   "branch": "dev",
-  "commit": "a2ab3f5",
-  "now": "F6 (Studio) i F6b (obszary ukrywania) czekają na Twoją ocenę",
-  "tests": "221 zielonych",
+  "commit": "2aa12ba",
+  "now": "F6c (studio po Twojej pierwszej próbie) czeka na ocenę",
+  "tests": "237 zielonych",
   "phases": [
     {
       "id": "F0",
@@ -492,6 +492,59 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
       ]
     },
     {
+      "id": "F6c",
+      "name": "Studio po pierwszej próbie",
+      "status": "active",
+      "budget": "~10 h",
+      "goal": "Twoje uwagi z 2026-11-07: najpierw pomiar i płynność (było 3–8 kl/s), obraz na cały panel, zaznaczanie wiązań i obszarów, obszar na wybranych atomach, narzędzia i wygląd jak w Defect-Studio.",
+      "criteria": [
+        [
+          "`tools/studio_profile.py` w prawdziwym oknie: NaCl 64 jony — mediana ≤ 16,7 ms i p95 ≤ 33 ms w każdej fazie (ruch myszy, obrót, przeciąganie promienia obszaru, promienia i koloru gatunku, skali wiązań)",
+          true
+        ],
+        [
+          "Duża scena (512 jonów): cel 30 kl/s spełniony poza skokiem progu skali wiązań (pojedyncze klatki do ~290 ms)",
+          false
+        ],
+        [
+          "Przebudowa częściowa = budowa od zera (piksel w piksel po 10 rodzajach edycji)",
+          true
+        ],
+        [
+          "Obraz na cały panel; środek = kadr filmu piksel w piksel; ramka filmu jako nakładka",
+          true
+        ],
+        [
+          "Zaznaczanie wiązań i obszarów: klik, outliner, właściwości, Delete/H",
+          true
+        ],
+        [
+          "Narzędzia DS: prostokąt (B), pędzel (C), gizmo nawigacji, gizmo przesuwania obszaru, etykiety długości",
+          true
+        ],
+        [
+          "Obszar na zaznaczonych atomach: „Centre on selection”, „Anchor on selection”",
+          true
+        ],
+        [
+          "Wygląd DS (kolory, font) i układ okresowy jak w DS (kolory kategorii)",
+          true
+        ],
+        [
+          "Akceptacja w oknie: 48 kroków na POSCAR i XYZ",
+          true
+        ],
+        [
+          "Kadr edytora zapisany w configu dla filmu (wymaga decyzji D25)",
+          false
+        ],
+        [
+          "Twoja ocena",
+          false
+        ]
+      ]
+    },
+    {
       "id": "F2a",
       "name": "Orbitale potrzebne NV⁻",
       "status": "waiting",
@@ -665,6 +718,12 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
   ],
   "demos": [
     {
+      "phase": "F6c",
+      "title": "Studio: NaCl z obszarem, zaznaczone wiązania",
+      "text": "Wygląd i układ okresowy (kolory kategorii) jak w Defect-Studio; obraz na cały panel z ramką filmu; pasek narzędzi (Select/Box/Circle, długości wiązań, ramka), gizmo nawigacji w rogu. Zaznaczone trzy wiązania z długościami; obszar „sphere 1” z edytorem i przyciskami „Centre/Anchor on selection”.",
+      "image": "posters/f6c-studio-nacl.png"
+    },
+    {
       "phase": "F6b",
       "title": "NaCl: klaster wokół wakancji wycięty kulą",
       "text": "Wakancja Cl w bloku 2×2×2, potem kula zakotwiczona w wakancji kurczy się z 16 Å do 4.2 Å (`invert`: ukrywa to, co na zewnątrz). Każdy jon gaśnie w chwili, gdy mija go granica; wiązania znikają z końcami. Obrys kuli opcjonalny (`show_outline`).",
@@ -783,11 +842,29 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
   ],
   "toReview": [
     {
-      "title": "Studio (F6) i obszary ukrywania (F6b)",
-      "text": "Studio: `uv run physics-studio ścieżka/do/POSCAR` (także CIF, XYZ, `scene.yaml`). Mysz jak w DS (środkowy = obrót, Shift + środkowy = przesunięcie, kółko = zoom, Alt + lewy = obrót z touchpada, lewy klik = wybór); H, Alt+H, Delete, Ctrl+Z/Y, Ctrl+S, Home. Obszary: panel „Volumes” w prawym dolnym rogu; w scenie `Structure.from_config(config, start=True)` i `MoveHideVolume(crystal, \"nazwa\")`. Filmy F6b wyżej. Co poprawić?"
+      "title": "Studio po poprawkach (F6c)",
+      "text": "`uv run physics-studio examples/data/nacl.yaml` (albo dowolny POSCAR/CIF/XYZ). Płynność: przeciąganie suwaków i obrót przy 64 jonach to kilka ms na klatkę (było 220–310 ms). Nowe: obraz na cały panel z ramką filmu; klik w wiązanie albo krawędź obszaru zaznacza je; B = prostokąt (Shift dodaje, Ctrl odejmuje), C = pędzel (Shift odejmuje, kółko zmienia rozmiar), Q = zwykłe zaznaczanie, Esc; gizmo w prawym górnym rogu (klik w oś = widok wzdłuż niej); strzałki na zaznaczonym obszarze przesuwają go; „Lengths” = długości wiązań; w edytorze obszaru „Centre/Anchor on selection”; układ okresowy: „Category”. Wygląd z DS. Co dalej poprawić? Czy kadr z edytora ma trafiać do configu dla filmu (D25)?"
     }
   ],
   "updates": [
+    {
+      "date": "2026-11-08",
+      "title": "F6c: studio po Twojej pierwszej próbie",
+      "items": [
+        "Pomiar najpierw: `tools/studio_profile.py` prowadzi prawdziwe okno (silnik testów ImGui) przez ruch myszy, obrót i przeciąganie suwaków. Przyczyna 3–8 kl/s: każda klatka przeciągania budowała od zera całą strukturę (325 ms dla NaCl), obrys wakancji co klatkę oznaczał całą scenę jako zmienioną, wybór pod kursorem rzutował punkty pojedynczo.",
+        "Teraz: bryły z szablonu (budowa 325 → 77 ms), przy edycji przebudowa tylko zmienionych części, a przy zmianie samego koloru przemalowanie; widok rysuje tylko po zmianie. NaCl 64 jony: ruch myszy ~1,4 ms, przeciąganie suwaków p95 11–24 ms. 512 jonów: w celu 30 kl/s poza skokiem progu skali wiązań.",
+        "Obraz na cały panel (kadr filmu w środku, ramka jako nakładka), nakładki przycięte do obrazu.",
+        "Zaznaczanie wiązań i obszarów (klik, outliner, właściwości), prostokąt i pędzel, gizmo nawigacji, gizmo przesuwania obszaru, długości wiązań, obszar na zaznaczonych atomach.",
+        "Wygląd i układ okresowy z Defect-Studio.",
+        "Recenzje codex: runda 12 (plan i pomiar, 15 uwag) i 13 (kod, 7 uwag) — wszystkie przyjęte poza kadrem w configu (czeka na D25)."
+      ],
+      "commits": [
+        "0589ba4",
+        "1d586b4",
+        "af1b9fe",
+        "2aa12ba"
+      ]
+    },
     {
       "date": "2026-11-07",
       "title": "F6b: obszary ukrywania",
@@ -966,6 +1043,14 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
     }
   ],
   "reviews": [
+    [
+      "2026-11-08",
+      "Runda 13: kod F6c. 7 uwag, wszystkie przyjęte z testami regresji: przemalowanie dopiero po udanej przebudowie, miara wyboru linii, obrys przesunięty animacją, zaznaczenia po otwarciu i undo, SHA źródła przy zapisie, memo stylów przy zmianie warstwy, światło w kluczu renderu."
+    ],
+    [
+      "2026-11-08",
+      "Runda 12: plan F6c i narzędzie pomiaru. 15 uwag, przyjęte poza kadrem w configu (D25): p95, prawdziwe przeciąganie widżetów, duża scena, kontrakt cache'y, projekcja przy zmianie FBO, wybór wiązań przez kawałki, kotwica i centrowanie, pędzel jak w DS."
+    ],
     [
       "2026-11-07",
       "Runda 11: kod obszarów ukrywania (F6b). 5 uwag, wszystkie przyjęte: zasłanianie przez atom w połowie przejścia, test głębi nowych części, `rate_func` z `play()`, listy we wektorach, podgląd startu po błędzie."

@@ -128,17 +128,17 @@ class Viewport:
         self.hulls = {k: v for k, v in self.hulls.items() if k in drawn}  # let old parts go
 
     def home(self) -> None:
-        """Default orientation, zoomed to fit the structure."""
+        """Default orientation, centred on the drawn sites and zoomed to fit them (all sites
+        when none is drawn)."""
         self.frame.to_default_state()
         self.frame.reorient(*ORIENTATION)
-        if self.structure is not None:
-            reach = max(
-                (
-                    np.linalg.norm(self.structure.site_point(s.id))
-                    for s in self.structure.model.sites
-                ),
-                default=1.0,
-            )
+        structure = self.structure
+        if structure is not None and structure.atoms:
+            drawn = [i for i, m in structure.atoms.items() if m.has_points() or m.submobjects]
+            points = np.array([structure.site_point(i) for i in drawn or structure.atoms])
+            centre = (points.min(axis=0) + points.max(axis=0)) / 2
+            reach = float(np.linalg.norm(points - centre, axis=1).max())
+            self.frame.move_to(centre)
             self.frame.set_height(max(2.0, 2.8 * reach))
 
     def render(self) -> int:
