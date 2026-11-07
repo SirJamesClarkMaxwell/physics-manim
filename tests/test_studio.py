@@ -674,16 +674,21 @@ def test_save_checks_the_source_even_when_its_structure_is_known(poscar, tmp_pat
         configs.save(config, tmp_path / "scene.yaml")
 
 
-def test_style_sheet_reads_a_layer_changed_in_place():
+def test_style_sheet_reads_its_layers_as_they_were_made():
+    """A layer changed in place after the sheet was made changes none of the sheet's answers:
+    element and site styles stay consistent with each other."""
     from physics_manim.core.structure import Site
     from physics_manim.core.style import Style, StyleLayer, StyleSheet
 
-    layer = StyleLayer(species={"C": Style(radius=0.5)})
+    layer = StyleLayer(species={"C": Style(radius=0.5)}, sites={1: Style(color=(1.0, 0.0, 0.0))})
     sheet = StyleSheet((layer,))
     carbon = Site(id=0, species="C", position=(0.0, 0.0, 0.0))
-    assert sheet.site(carbon).radius == 0.5
+    other = Site(id=1, species="C", position=(1.0, 0.0, 0.0))
     layer.species["C"] = Style(radius=1.0)
-    assert sheet.site(carbon).radius == 1.0
+    layer.sites[1] = Style(color=(0.0, 1.0, 0.0))
+    assert sheet.site(carbon).radius == 0.5 and sheet.site(other).radius == 0.5
+    assert sheet.site(other).color == (1.0, 0.0, 0.0)
+    assert StyleSheet((layer,)).site(carbon).radius == 1.0  # a new sheet reads the change
 
 
 def test_moving_the_light_draws_again(view, poscar):

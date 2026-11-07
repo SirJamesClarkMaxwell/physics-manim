@@ -186,6 +186,9 @@ class StyleLayer:
             _check_bool(style.visible, f"{path}.visible")
 
 
+_TABLES = ("species", "vacancies", "bonds", "vacancy_bonds", "sites", "orbitals")
+
+
 @dataclass(frozen=True)
 class StyleSheet:
     """Layers, weakest first; resolves the final style of a site or a bond."""
@@ -193,25 +196,30 @@ class StyleSheet:
     layers: tuple[StyleLayer, ...]
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "_merged", {})  # styles found -> their merge (the slow part)
+        # The sheet reads its layers as they are now: copies of their tables (a layer's dicts
+        # could still be changed in place), so every style it gives agrees with every other
+        # and each is resolved once.
+        tables = tuple(
+            {name: dict(getattr(layer, name)) for name in _TABLES} for layer in self.layers
+        )
+        object.__setattr__(self, "_tables", tables)
+        object.__setattr__(self, "_picked", {})
 
     def _pick(self, category: str, key: str | None, *more: tuple[str, str | None]) -> Style:
         """Walk the layers weakest first; in each, every ``(category, key)`` in order, its
         ``default`` entry before the specific one. Layer beats category and specificity."""
-        found = tuple(
-            getattr(layer, name).get(k)
-            for layer in self.layers
-            for name, entry in ((category, key), *more)
-            for k in (DEFAULT, entry)
-        )
-        merged = self._merged.get(found)
-        if merged is None:
-            merged = Style()
-            for style in found:
-                if style is not None:
-                    merged = style.over(merged)
-            self._merged[found] = merged
-        return merged
+        memo = (category, key, more)
+        picked = self._picked.get(memo)
+        if picked is None:
+            picked = Style()
+            for tables in self._tables:
+                for name, entry in ((category, key), *more):
+                    table = tables[name]
+                    for k in (DEFAULT, entry):
+                        if k in table:
+                            picked = table[k].over(picked)
+            self._picked[memo] = picked
+        return picked
 
     def site(self, site: Site) -> Style:
         """Final site style. A vacancy starts from its removed element's style (so it keeps that
@@ -220,9 +228,9 @@ class StyleSheet:
             result = self._pick("species", site.source_species, ("vacancies", site.source_species))
         else:
             result = self._pick("species", site.species)
-        for layer in self.layers:
-            if site.id in layer.sites:
-                result = layer.sites[site.id].over(result)
+        for tables in self._tables:
+            if site.id in tables["sites"]:
+                result = tables["sites"][site.id].over(result)
         return result
 
     def bond(self, structure: Structure, bond: Bond) -> Style:
@@ -281,9 +289,9 @@ class StyleSheet:
         return rf"\mathrm{{{site.species}}}"
 
     def orbital(self, orbital_id: str) -> OrbitalStyle:
-        for layer in reversed(self.layers):
-            if orbital_id in layer.orbitals:
-                return layer.orbitals[orbital_id]
+        for tables in reversed(self._tables):
+            if orbital_id in tables["orbitals"]:
+                return tables["orbitals"][orbital_id]
         return OrbitalStyle()
 
 
