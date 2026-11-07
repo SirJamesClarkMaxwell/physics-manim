@@ -123,9 +123,9 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
 {
   "updated": "2026-11-07",
   "branch": "dev",
-  "commit": "6adef96",
-  "now": "F0b — styl warstwowy i wiązania do wakancji",
-  "tests": "46 zielonych",
+  "commit": "46cd152",
+  "now": "F0b zamknięta, następna F1",
+  "tests": "65 zielonych",
   "phases": [
     {
       "id": "F0", "name": "Rdzeń struktury", "status": "done", "budget": "~6 h",
@@ -144,14 +144,17 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
       ]
     },
     {
-      "id": "F0b", "name": "Styl warstwowy i wiązania do wakancji", "status": "active", "budget": "~2 h",
+      "id": "F0b", "name": "Styl warstwowy i wiązania do wakancji", "status": "done", "budget": "~2 h",
       "goal": "Wygląd nadpisywany globalnie, per projekt, per pierwiastek i per atom: kolor, promień, kształt, tryb, przezroczystość. Wakancje i wiązania do wakancji mają te same poziomy.",
       "criteria": [
-        ["Kolejność warstw: pakiet < globalny < projekt < atom; w warstwie `default` < wpis konkretny", true],
-        ["Globalny plik stylu (`PHYSICS_MANIM_STYLE`), błędny plik daje błąd", true],
-        ["Wakancja w diamencie: 4 wiązania po 1.545 Å; po C→N: 3 do C i 1 do N", true],
-        ["Kształt i tryb sprawdzane per kategoria", true],
-        ["Round-trip YAML ze wszystkimi kategoriami", true],
+        ["Kolejność warstw: pakiet < globalny < projekt < atom, także przy konflikcie tego samego pola", true],
+        ["Globalny plik stylu i jego zamrożona kopia w projekcie (powtarzalny render)", true],
+        ["Wiązania do wakancji: 4 po 1.545 Å, po C→N 3 do C i 1 do N, także przez obrazy periodyczne", true],
+        ["Ukryte wiązanie wygrywa z ręcznym", true],
+        ["Połówki wiązań w kolorach końców; wiązanie znika z ukrytym atomem", true],
+        ["Styl nadany atomowi zostaje, gdy atom staje się wakancją", true],
+        ["Walidacja: kształt, tryb, kolor RGB, liczby, zakresy", true],
+        ["Round-trip YAML ze wszystkimi kategoriami; stary format F0 dalej działa", true],
         ["Krzem ma własny kolor (w Defect-Studio był jak tlen)", true]
       ]
     },
@@ -248,9 +251,11 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
         "Nowa decyzja D23: kolor, promień, kształt (kula, sześcian, ośmiościan, czworościan), tryb (pełny, duch, siatka), przezroczystość i widoczność nadpisywane globalnie, per projekt, per pierwiastek i per atom.",
         "Wakancje i wiązania do wakancji mają własne kategorie stylu; wiązania do wakancji domyślnie przerywane.",
         "Krzem dostał własny kolor zamiast czerwieni tlenu z Defect-Studio.",
-        "Kryteria spełnione w testach; recenzja codex D23 (runda 3) w toku."
+        "Projekt może zamrozić kopię globalnego stylu, żeby film renderował się tak samo na każdym komputerze.",
+        "Połówki wiązań biorą kolory końców; ukrycie atomu ukrywa jego wiązania.",
+        "Recenzja codex, runda 3: 12 uwag, wszystkie przyjęte. Wszystkie kryteria F0b spełnione, 65 testów zielonych."
       ],
-      "commits": ["w toku"]
+      "commits": ["46cd152"]
     },
     {
       "date": "2026-11-07", "title": "F0 zamknięta: rdzeń struktury",
@@ -289,6 +294,7 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
   ],
   "reviews": [
     ["2026-11-06", "Runda 1: SPEC D1–D21, PLAN F0–F6. 15 uwag (3 krytyczne). 14 przyjętych, 1 częściowo: katalog orbitali zostaje, podzielony na F2a i F2b."],
+    ["2026-11-07", "Runda 3: styl warstwowy (D23). 12 uwag, wszystkie przyjęte: powtarzalność renderu przy globalnym stylu, konflikty tego samego pola, kolory połówek wiązań, widoczność wiązań, ukryte przed ręcznymi."],
     ["2026-11-07", "Runda 2: decyzje z 2026-11-07 i D22. 8 uwag, wszystkie przyjęte: obrazy periodyczne w małych komórkach, grupa pustego site'u, stan przed edycjami, rekordy orbitali, komórka i PBC niezależne."]
   ],
   "decisions": [
