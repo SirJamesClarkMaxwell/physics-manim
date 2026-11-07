@@ -123,9 +123,9 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
 {
   "updated": "2026-11-07",
   "branch": "dev",
-  "commit": "db94850",
-  "now": "F1 + F1b czekają na Twoją ocenę",
-  "tests": "93 zielone",
+  "commit": "fc86e01",
+  "now": "F1c (druga próba animacji) czeka na Twoją ocenę",
+  "tests": "113 zielone",
   "phases": [
     {
       "id": "F0",
@@ -257,7 +257,7 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
     {
       "id": "F1b",
       "name": "Uwagi do animacji i animacje budowy",
-      "status": "active",
+      "status": "done",
       "budget": "~4 h",
       "goal": "Twoje uwagi do dema NaCl oraz nowe animacje: rozrost komórki i budowa z sieci Bravais i bazy atomowej.",
       "criteria": [
@@ -278,6 +278,43 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
           true
         ],
         [
+          "Twoja ocena: uwagi z 7.11 → F1c",
+          true
+        ]
+      ]
+    },
+    {
+      "id": "F1c",
+      "name": "Druga próba animacji",
+      "status": "active",
+      "budget": "~2 h",
+      "goal": "Twoje uwagi do filmów F1b: sieć Bravais, tempo podstawienia i sąsiadów, wiązania przy rozroście, warianty wakancji.",
+      "criteria": [
+        [
+          "Sieć Bravais: tylko punkty fragmentu, strzałki 3D wzdłuż wektorów sieci, grot na punkcie",
+          true
+        ],
+        [
+          "Podstawienie `fade` szybsze: naraz albo z lekkim opóźnieniem (`lag_ratio`)",
+          true
+        ],
+        [
+          "Sąsiedzi krócej: 1.5 s na powłokę",
+          true
+        ],
+        [
+          "Superkomórka: kopia przychodzi ze swoimi wiązaniami",
+          true
+        ],
+        [
+          "Wakancja: `lift` / `together` / `morph`, wiązania `regrow` / `together` / `morph`",
+          true
+        ],
+        [
+          "Recenzja codex runda 6: 7 uwag poprawionych z testami",
+          true
+        ],
+        [
           "Twoja ocena",
           false
         ]
@@ -288,7 +325,7 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
       "name": "Studio minimalne",
       "status": "waiting",
       "budget": "~12 h",
-      "goal": "Okno ImGui z widokiem manimgl: wybierasz, co widać i jak, zapis do YAML.",
+      "goal": "Okno ImGui z widokiem manimgl: wybierasz, co widać i jak, zapis do YAML. Widok rysuje ten sam obiekt co render, więc podgląd wygląda jak film.",
       "criteria": [
         [
           "POSCAR → zaznaczanie myszą → ukryj/pokaż, wakancja, podstawienie, wiązania, kolor/promień → YAML",
@@ -482,16 +519,23 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
   ],
   "demos": [
     {
-      "phase": "F1",
-      "title": "NaCl: budowa z bazy, sąsiedzi, wakancja, trzy podstawienia",
-      "text": "Podręcznikowy sześcian NaCl (27 jonów) budowany z sieci fcc i bazy Na + Cl: najpierw punkty sieci i wektory a₁, a₂, a₃, potem jony wyrastają ze swoich punktów, wiązania, sieć znika. `ShowNeighbors` wolniej, tylko widoczni sąsiedzi: 6 Na (żółte), potem 12 Cl (pomarańczowe). `CreateVacancy` usuwa centralny Cl: wakancja w kolorze chloru, przezroczysta, z przerywanym obrysem i etykietą V_Cl. Potem trzy Cl z 2. powłoki stają się Br, każdy innym wariantem `Substitute`: `ring` (pierścień), `morph` (kolor i promień), `fade` (zanik i pojawienie wzdłuż z). Czerwone kule z etykietą Br to brom.",
+      "phase": "F1c",
+      "title": "NaCl: budowa z sieci, sąsiedzi, wakancja, cztery podstawienia",
+      "text": "Sześcian NaCl budowany z sieci fcc i bazy Na + Cl. Białe kropki to punkty sieci fcc w sześcianie (narożniki i środki ścian), strzałki to wektory prymitywne a₁, a₂, a₃ z narożnika do środków trzech ścian. Jony Cl, których punkt sieci leży poza sześcianem, wyrastają w swoim miejscu. Sąsiedzi szybciej (1.5 s na powłokę). Wakancja centralnego Cl. Potem cztery Cl → Br: `ring`, `morph`, `fade` z lekkim opóźnieniem i `fade` naraz (wzdłuż −z).",
       "video": "demos/f1-nacl-defect.mp4",
       "poster": "posters/f1-nacl-defect.jpg"
     },
     {
-      "phase": "F1b",
+      "phase": "F1c",
+      "title": "NaCl: trzy warianty wakancji",
+      "text": "`CreateVacancy(how=...)` po kolei: `lift` na centralnym Cl (wiązania cofają się, atom odlatuje, potem wakancja i jej wiązania), `together` (atom odlatuje, a wakancja i jej wiązania pojawiają się w tym samym czasie), `morph` (atom przechodzi w wakancję w miejscu, wiązania przechodzą w przerywane). Wiązania wybiera osobny parametr `bonds`.",
+      "video": "demos/f1-nacl-vacancies.mp4",
+      "poster": "posters/f1-nacl-vacancies.jpg"
+    },
+    {
+      "phase": "F1c",
       "title": "NaCl: komórka rośnie do superkomórki 2×2×2",
-      "text": "`GrowSupercell(crystal, (2, 2, 2))`: kopie komórki wysuwają się z niej wzdłuż wektorów a, b, c jedna po drugiej, na końcu pojawiają się wiązania między kopiami.",
+      "text": "`GrowSupercell(crystal, (2, 2, 2))`: kopie komórki wysuwają się wzdłuż wektorów a, b, c jedna po drugiej, każda razem ze swoimi wiązaniami; wiązania do kopii już obecnych pojawiają się, gdy kopia wyląduje.",
       "video": "demos/f1-nacl-supercell.mp4",
       "poster": "posters/f1-nacl-supercell.jpg"
     },
@@ -511,11 +555,29 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
   ],
   "toReview": [
     {
-      "title": "Animacje kryształu po Twoich uwagach (F1.4, F1b)",
-      "text": "Dwa pierwsze filmy w sekcji Dema. Sąsiedzi wolniej i tylko widoczni; wakancja w kolorze atomu z przerywanym obrysem i etykietą; trzy warianty podstawienia; budowa z sieci Bravais i bazy; rozrost do superkomórki. Co zmienić?"
+      "title": "Druga próba animacji (F1c)",
+      "text": "Trzy pierwsze filmy w sekcji Dema. Punkty sieci tylko w sześcianie, strzałki 3D wzdłuż wektorów prymitywnych fcc; szybsze `fade` (naraz i z opóźnieniem); krótsi sąsiedzi; superkomórka z wiązaniami od razu; trzy warianty wakancji. Strzałki wzdłuż krawędzi sześcianu zamiast wektorów prymitywnych? Co jeszcze zmienić?"
     }
   ],
   "updates": [
+    {
+      "date": "2026-11-07",
+      "title": "F1c: druga próba animacji",
+      "items": [
+        "Budowa z sieci: białe kropki to punkty sieci fcc. Przedtem były też poza sześcianem i częściowo ucięte (zasłaniały je niewidoczne jeszcze wiązania); teraz tylko 14 punktów w sześcianie.",
+        "Strzałki to wektory prymitywne fcc. Były płaskie i z boku wyglądały jak kreski; teraz są trójwymiarowe, a grot kończy się na punkcie sieci.",
+        "Podstawienie `fade`: zanik i pojawienie zachodzą na siebie (`lag_ratio`: 0.25 domyślnie, 0 naraz), 1.2 s.",
+        "Sąsiedzi: 1.5 s na powłokę zamiast 2.5 s.",
+        "Superkomórka: kopia wsuwa się ze swoimi wiązaniami, połączenia z poprzednimi kopiami pojawiają się po jej wylądowaniu.",
+        "Wakancja: `how` = `lift` / `together` / `morph`, wiązania osobno: `regrow` / `together` / `morph`. Nowy film z trzema wariantami.",
+        "Naprawione przy okazji: ciemna smuga przy wygaszaniu sieci i zasłanianie przez przezroczyste części (manimgl nie sortuje po głębokości); superkomórka ucięta na dole kadru.",
+        "Na później zapisane w F6: widok edytora rysuje manimgl, ten sam obiekt co render.",
+        "Recenzja codex, runda 6: 7 uwag, wszystkie poprawione z testami (kolejność rysowania w czasie animacji, obrys przy `morph` za kamerą, kolejność wiązań przy kopiach i `regrow`, punkty sieci dla bazy bez atomu w punkcie, start strzałek)."
+      ],
+      "commits": [
+        "fc86e01"
+      ]
+    },
     {
       "date": "2026-11-07",
       "title": "F1b: Twoje uwagi do animacji i animacje budowy",
@@ -614,6 +676,10 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
   "reviews": [
     [
       "2026-11-07",
+      "Runda 6: druga próba animacji (F1c). 7 uwag, wszystkie przyjęte i pokryte testami."
+    ],
+    [
+      "2026-11-07",
       "Runda 5: uwagi do animacji (F1b). 9 uwag, wszystkie przyjęte i pokryte testami."
     ],
     [
@@ -696,7 +762,7 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
     ],
     [
       "D16",
-      "Każda operacja fizyczna ma własną animację, z wariantami i tempem jako parametrami"
+      "Każda operacja fizyczna ma własną animację, z wariantami i tempem jako parametrami (podstawienie ring/morph/fade, wakancja lift/together/morph)"
     ],
     [
       "D17",
