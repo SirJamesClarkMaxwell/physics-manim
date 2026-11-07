@@ -307,6 +307,58 @@ Akceptacja:
    3 podstawień obok wakancji, `keep=True` i `keep_points=True` (runda 7).
 3. Próba prelegenta.
 
+## F1e — czwarta próba prelegenta: prostsze sceny (2026-11-07)
+
+Uwagi po obejrzeniu filmów F1d:
+1. Superkomórka: kopie znowu wysuwają się z komórki już widocznej na ekranie (jak w F1c), a ich
+   wiązania idą z nimi. Wiązanie do atomów, które zostają, jest przyczepione do obu i
+   rozciąga się z atomu pozostającego w miejscu, gdy kopia się oddala; dopóki końce się
+   krzyżują, nie ma długości. `bond_animation` domyślnie `FadeIn`.
+2. Wakancja: wiązania nie znikają, żeby potem wrócić. Domyślnie `how="morph"`,
+   `bonds="morph"`: atom przechodzi w wakancję, a wiązania w przerywane, w miejscu. Atom
+   i wiązania zmieniają się równolegle przez całą animację. `lift` zostaje jako wariant:
+   atom wewnątrz kryształu jest zasłonięty, dopóki nie minie sąsiadów, i wyglądał jak błysk.
+   `ring` w podstawieniu: pierścień rozchodzi się od atomu i gaśnie, zamiast wpadać z daleka
+   (`FadeIn(scale=…)` w manimgl zaczyna od obiektu powiększonego). Domyślne podstawienie:
+   `morph`.
+3. Mniej pracy w scenie: sieć i bazę wylicza biblioteka.
+   - `core.lattice.closed_cell(model)`: komórka jak w podręczniku — atomy na ścianach,
+     krawędziach i narożnikach powtórzone na przeciwległych (tylko wzdłuż osi periodycznych);
+     klaster z zachowaną komórką.
+   - `core.lattice.primitive_vectors(model)`: trzy najkrótsze wektory generujące sieć
+     (spglib: czyste translacje komórki), z preferencją składowych nieujemnych.
+   - `core.lattice.basis_origins(model)`: punkt sieci każdego site'u; site'y różniące się
+     o translację sieci to ten sam atom bazy, wakancja liczy się jako usunięty atom.
+   - `core.Structure.centre()`, `nearest(position, species)`.
+   - `gl.Structure.from_ase(atoms, closed=…, style=…)`; `style` = warstwa projektu nad
+     pakietową i globalną (D23), `sheet` zastępuje cały stos.
+   - `BuildFromBasis(crystal)` i `ShowLatticeVectors(crystal)` bez dodatkowych argumentów:
+     punkty sieci i wektory prymitywne z kryształu, strzałki z zajętego punktu sieci
+     o najmniejszych x, y, z.
+   Scena NaCl to teraz `Structure.from_ase(bulk(...), closed=True, style=STYLE)` i wywołania
+   animacji; bez wektorów, bazy, zakresu punktów i filtra sześcianu.
+4. Błąd znaleziony przy okazji: `_Follow` z animacją, która nie zmienia punktów (`FadeIn`:
+   manimgl blokuje dane wspólne dla stanu początkowego i końcowego), kumulował przesunięcie
+   z klatki na klatkę. Teraz każda klatka zaczyna od kształtu narysowanego przez animację.
+5. Testy: fixture izolujący styl globalny ustawia pusty `XDG_CONFIG_HOME` (jawnie wskazany
+   plik musi istnieć — D23).
+6. Runda 8: sieć liczona na pełnej komórce pomocniczej (osie nieperiodyczne → wektor próżni),
+   więc slab i łańcuch dają 2 i 1 wektor; porównania pozycji w Å; redukcja Niggliego;
+   `closed_cell` bez duplikatów; `style` tylko nazwany.
+
+Akceptacja:
+1. `NaClDefect`, `NaClVacancies`, `NaClSupercell` do mp4 1080p; kryształ jednym obiektem;
+   wykrywacz błysków (piksele, które pojawiają się na jedną klatkę) nic nie zgłasza przy
+   wakancji.
+2. Testy: `closed_cell` (NaCl 27 jonów i 54 wiązania; diament 18; slab bez powtórzeń wzdłuż
+   osi nieperiodycznej), `primitive_vectors` (fcc, bcc, hcp — objętość komórki prymitywnej),
+   `basis_origins` (NaCl, diament; wakancja zachowuje punkt), scena z `from_ase` bez
+   ustawień (grupy punktów sieci, wektory fcc z narożnika), `style` albo `sheet`; kopia
+   superkomórki startuje na komórce, wiązania przyczepione, bez długości, gdy końce się
+   krzyżują; slab (z wektorem próżni i bez), komórka skośna, atom przy krawędzi komórki,
+   offset przez wiele komórek, sprzeczne obsadzenie w `closed_cell` (runda 8).
+3. Próba prelegenta.
+
 ## F6 — Studio minimalne (D15, D6; zaraz po F1)
 
 - Okno ImGui (imgui-bundle) z widokiem manimgl (wzór: ImGui z manimgl w manim-cue). Widok

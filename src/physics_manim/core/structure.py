@@ -155,6 +155,20 @@ class Structure:
         """Sites occupied by an atom (no vacancies)."""
         return tuple(site for site in self.sites if not site.is_vacancy)
 
+    def centre(self) -> np.ndarray:
+        """The cell's centre, or without a cell the centroid of the sites (Å)."""
+        if self.cell is not None:
+            return np.array(self.cell).sum(axis=0) / 2
+        return np.mean([site.position for site in self.sites], axis=0)
+
+    def nearest(self, position, species: str | None = None) -> int:
+        """ID of the site nearest to ``position`` (Å), of ``species`` if given."""
+        sites = [s for s in self.sites if species is None or s.species == species]
+        if not sites:
+            raise ValueError(f"no site of species {species!r}")
+        target = np.asarray(position, dtype=float)
+        return min(sites, key=lambda s: np.linalg.norm(np.subtract(s.position, target))).id
+
     def _replace_site(self, site: Site) -> Structure:
         sites = list(self.sites)
         sites[self._index[site.id]] = site

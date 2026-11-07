@@ -680,3 +680,96 @@ Wszystkie 3 przyjęte; nowe testy porównują obraz ostatniej klatki animacji z 
   kształt na odcinek między bieżącymi środkami atomów. Test: `bond_animation` wywołane dla
   każdego nowego widocznego wiązania; końce nadal przyczepione (test z rundy F1d).
 
+## Runda 8 — codex, 2026-11-07: czwarta próba prelegenta, F1e
+
+Recenzent: `codex exec -s read-only` (codex-cli 0.160.0). Zakres: niezacommitowane zmiany po
+czwartej próbie (superkomórka z widocznej komórki, wakancja `morph` domyślnie, `ring` jako
+puls, prostsze sceny: `closed_cell`, `primitive_vectors`, `basis_origins`, `from_ase`,
+`style`) oraz F1e w PLAN i D16 w SPEC. Odpowiedź poniżej bez zmian.
+
+1. **[WAZNE] Wyznaczanie sieci ignoruje osie nieperiodyczne.**
+
+   **Dowód:** `src/physics_manim/core/lattice.py:93–106` zawija wszystkie współrzędne modulo komórka i przekazuje spglib model trójwymiarowo periodyczny. Dla komórki `diag(2,2,4)`, PBC `(True,True,False)` i atomów C na wysokościach `z=0,2`, `lattice_translations` zwraca także `(0,0,0.5)`, a `primitive_vectors` — wektor `(0,0,2)`.
+
+   **Konsekwencja:** skończony slab zostaje przedstawiony jako kryształ powtarzający się przez powierzchnię. `ShowLatticeVectors` pokazuje nieistniejącą translację, a `BuildFromBasis` traktuje warstwy jako powtórzenia sieci.
+
+   **Poprawka:** uwzględnić PBC przy zawijaniu pozycji i wyznaczaniu równoważności; dla slabu wyznaczać wektory tylko w przestrzeni periodycznej. Dodać test wyników sieci slabu — obecny test sprawdza jedynie liczbę kopii w `closed_cell`.
+
+2. **[WAZNE] Poprawny slab bez wektora próżni powoduje wyjątek.**
+
+   **Dowód:** `core/lattice.py:61`, `:90` i `:161` wymagają odwracalnej macierzy 3×3. Model z komórką `diag(2,2,0)` i PBC `(True,True,False)` jest dopuszczony przez `Structure.__post_init__`. Zarówno `closed_cell`, jak i `primitive_vectors` kończą się jednak `LinAlgError: Singular matrix`.
+
+   **Konsekwencja:** `Structure.from_ase(..., closed=True)` nie obsługuje prawidłowej dwuwymiarowej struktury, mimo niezależności komórki i PBC wymaganej przez D22.
+
+   **Poprawka:** wyznaczać współrzędne względem niezależnych wektorów periodycznych; do spglib ewentualnie tworzyć pomocniczą pełną komórkę. Dodać przypadek slabu z zerowym trzecim wektorem.
+
+3. **[WAZNE] `closed_cell` dodaje atomy również tam, gdzie atom już istnieje.**
+
+   **Dowód:** `core/lattice.py:62–79` bezwarunkowo dopisuje wszystkie kopie. Dla jednostkowej komórki periodycznej i dwóch C w `(0,0,0)` oraz `(1,0,0)` wynik zawiera **16 site’ów na 8 różnych pozycjach**.
+
+   **Konsekwencja:** dane zawierające obie ściany komórki tworzą nakładające się atomy i powielone wiązania. Nowe ID ukrywają problem przed walidacją unikalności ID. Przy wakancji można również nałożyć wakancję na istniejący atom.
+
+   **Poprawka:** przed dodaniem kopii sprawdzać istniejące pozycje z tolerancją, zachowując oryginalne ID. Sprzeczne obsadzenia tej samej pozycji powinny dawać jawny błąd. Dodać test wejścia zawierającego przeciwległe narożniki.
+
+4. **[WAZNE] Zaokrąglanie pozycji nie realizuje tolerancji deduplikacji i prowadzi do `AttributeError`.**
+
+   **Dowód:** `core/lattice.py:94` używa koszyków `round(...,4)`, natomiast `:106` przekazuje tolerancję odległości do spglib. Dla jednostkowej komórki i C w `(0,0,0)` oraz `(0.999949,0,0)` pozycje nie zostają scalone, choć ich periodyczna odległość wynosi `0.000051 Å`. spglib zwraca `None`, po czym `:110` zgłasza `AttributeError: 'NoneType' object has no attribute 'rotations'`. Dla `0.999951` wywołanie przechodzi.
+
+   **Konsekwencja:** minimalna zmiana współrzędnych przy granicy komórki przełącza działającą scenę w awarię. Wspólna stała dla współrzędnych ułamkowych i Å dodatkowo uzależnia zachowanie od rozmiaru komórki.
+
+   **Poprawka:** porównywać pozycje przez rzeczywistą odległość periodyczną w Å, uwzględniając geometrię komórki. Sprawdzać wynik spglib przed odczytem pól i zgłaszać opisowy wyjątek. Testować obie strony granicy zaokrąglenia.
+
+5. **[WAZNE] Zakres kandydatów `−1…1` nie zapewnia najkrótszych wektorów ani offsetów bazy.**
+
+   **Dowód:** `core/lattice.py:116–123` ogranicza kandydatów do tego zakresu; korzystają z niego `primitive_vectors` i `basis_origins`.
+   
+   - Dla jednego C i komórki `[(1,0,0),(10,1,0),(0,0,1)]` wynik zawiera `(9,1,0)`, mimo że wektor sieci `(0,1,0)=b−10a` ma długość 1.
+   - Dla jednostkowej komórki, Na w `(0,0,0)` i Cl w `(10.2,0,0)`, offset Cl wynosi `(9.2,0,0)` zamiast `(0.2,0,0)`.
+
+   **Konsekwencja:** warunek objętości przechodzi, ale deklarowane „najkrótsze” wektory są błędne. Równoważne, niezawinięte współrzędne powodują wielokomórkowe przesunięcia bazy i błędne punkty wzrostu animacji.
+
+   **Poprawka:** zredukować bazę sieci przed szukaniem wektorów; offset wyznaczać jako najbliższy obraz względem tej sieci. Dodać test komórki skośnej i przesunięcia atomu o wiele wektorów komórki. Sama kontrola wyznacznika tego nie wykrywa.
+
+6. **[WAZNE] Dodanie `style` przesuwa dotychczasowe argumenty pozycyjne konstruktora.**
+
+   **Dowód:** `src/physics_manim/gl/structure.py:209–218` wstawia `style` przed dotychczasowym `sheet`. Wcześniej poprawne `Structure(model, StyleSheet((package_layer(),)))` teraz kończy się `AttributeError: 'StyleSheet' object has no attribute 'species'`.
+
+   **Konsekwencja:** istniejące sceny przekazujące arkusz lub dalsze argumenty pozycyjnie przestają działać. Nowy test używa wyłącznie argumentów nazwanych, więc regresję pomija.
+
+   **Poprawka:** zachować kolejność dotychczasowych parametrów, a `style` dodać jako parametr wyłącznie nazwany. Dodać test starego wywołania.
+
+7. **[WAZNE] Jawne wektory nie wystarczają już do `ShowLatticeVectors` dla dopuszczalnej wakancji.**
+
+   **Dowód:** `gl/animations.py:760–761` wywołuje `_corner_point`, a ten bezwarunkowo uruchamia `basis_origins` (`:731`). Dla modelu z jednostkową komórką i `Site(0, None, (0,0,0))`, wywołanie `ShowLatticeVectors(crystal, np.eye(3))` kończy się `KeyError: None` w `core/lattice.py:99`. Taki site jest prawidłowym modelem; wcześniej podanie wektorów nie wymagało znajomości pierwiastka.
+
+   **Konsekwencja:** pomocnicza animacja odmawia działania mimo kompletnych danych geometrycznych przekazanych przez autora sceny.
+
+   **Poprawka:** przy jawnych wektorach wyznaczać domyślny początek bez analizy składu chemicznego. Dla automatycznego rozpoznawania sieci osobno obsłużyć wakancję bez `source_species`. Dodać test powyższego wywołania.
+
+Weryfikacja: bezpośrednio przeszło 9 testów rdzenia i 23 GL; cache dyskowy Manima zastąpiłem w procesie pamięciowym ze względu na tryb tylko do odczytu. Plików nie zmieniałem.
+
+Nie ukończyłem pełnego pytest ani czterech prób etykiet — blokował je zapis plików tymczasowych. Nie sprawdziłem filmów ani wszystkich klatek; brak pozostałych glitchy nie jest potwierdzony.
+
+### Co weszło do kodu i planu
+
+Wszystkie 7 przyjęte, każde z testem regresji (`tests/test_lattice.py`, `tests/test_gl.py`).
+
+- **#1, #2** Analiza sieci na pomocniczej pełnej komórce: wektory osi periodycznych, a w
+  miejsce każdej innej osi wektor próżni prostopadły do nich, o 20 Å dłuższy niż głębokość
+  struktury (slab, łańcuch; także zerowy trzeci wektor). Osie sieci: periodyczne, a dla
+  klastra wyciętego z kryształu (bez PBC, z komórką, np. z `closed_cell`) — osie komórki.
+  `primitive_vectors` zwraca tyle wektorów, ile osi sieci.
+- **#3** `closed_cell` nie dokłada kopii tam, gdzie site już jest; kopia na innym obsadzeniu
+  to `ValueError`.
+- **#4** Pozycje porównywane odległością (Å) z obrazem periodycznym, nie koszykami
+  zaokrągleń; jedna stała `DISTANCE = 1e-3 Å` (też symprec spglib); brak wyniku spglib to
+  opisowy błąd.
+- **#5** Wektory prymitywne z komórki prymitywnej spglib po redukcji Niggliego; offset bazy
+  jako najbliższy obraz w tej sieci (komórka skośna, współrzędne niezawinięte).
+- **#6** `style` jest argumentem tylko nazwanym; dotychczasowe argumenty pozycyjne bez zmian.
+- **#7** Przy jawnych wektorach `ShowLatticeVectors` nie analizuje składu (start na site'cie
+  o najmniejszych x, y, z); wakancja bez `source_species` liczy się jako osobny rodzaj.
+
+Poza recenzją: ostrzeżenie spglib 2.x o zmianie obsługi błędów wyciszone lokalnie przy
+naszych wywołaniach (flaga globalna wpływałaby na pymatgen).
+

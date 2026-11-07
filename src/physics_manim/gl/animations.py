@@ -38,6 +38,7 @@ from manimlib import (
 )
 from manimlib.utils.space_ops import rotation_between_vectors
 
+from physics_manim.core.lattice import basis_origins, primitive_vectors
 from physics_manim.gl.structure import Structure, _draw_rank, _face_camera, _hex
 
 
@@ -163,20 +164,42 @@ class _Follow(Animation):
         self.anchors = [np.asarray(p, dtype=float) for p in anchors]
         super().__init__(animation.mobject, **kwargs)
 
+    # The inner animation may leave points alone (manimgl locks data its start and target
+    # share), so each frame starts from the shape it drew, saved before it was moved.
+
     def begin(self) -> None:
         self.inner.begin()
+        self._save()
         self._place()
 
     def interpolate_mobject(self, alpha: float) -> None:
+        self._restore()
         self.inner.interpolate(alpha)
+        self._save()
         self._place()
 
     def update_mobjects(self, dt: float) -> None:
         self.inner.update_mobjects(dt)
 
     def finish(self) -> None:
+        self._restore()
         self.inner.finish()
+        self._save()
         self._place()
+
+    def _save(self) -> None:
+        self.drawn = [
+            {key: part.data[key].copy() for key in part.pointlike_data_keys}
+            for part in self.mobject.get_family()
+            if part.has_points()
+        ]
+
+    def _restore(self) -> None:
+        parts = [part for part in self.mobject.get_family() if part.has_points()]
+        for part, saved in zip(parts, self.drawn, strict=True):
+            for key, points in saved.items():
+                part.data[key][:] = points
+            part.note_changed_data()
 
     def clean_up_from_scene(self, scene) -> None:
         self.inner.clean_up_from_scene(scene)
@@ -184,7 +207,10 @@ class _Follow(Animation):
     def _place(self) -> None:
         a0, b0 = self.anchors
         a1, b1 = (getattr(m, "body", m).get_center() for m in self.ends)
-        matrix = _segment_map(b0 - a0, b1 - a1)
+        before, after = b0 - a0, b1 - a1
+        if after @ before <= 0:  # the ends still cross: keep the bond collapsed on its first end
+            after = 1e-6 * before
+        matrix = _segment_map(before, after)
         self.mobject.apply_points_function(lambda p: (p - a0) @ matrix.T + a1, about_point=ORIGIN)
 
 
@@ -322,30 +348,29 @@ class CreateVacancy(_Change):
 
     ``how`` picks the atom's choreography:
 
-    - ``"lift"``: the atom lifts out along ``lift`` and fades, then the empty site appears;
-    - ``"together"``: the atom lifts out while the empty site appears;
-    - ``"morph"``: the atom turns into the empty site in place.
+    - ``"morph"`` (default): the atom turns into the empty site in place;
+    - ``"lift"``: the atom lifts out along ``lift`` and fades, then the empty site appears (an
+      atom inside a crystal is hidden until it rises past its neighbours);
+    - ``"together"``: the atom lifts out while the empty site appears.
 
-    ``bonds`` picks what the site's bonds do (default: the match of ``how``, i.e. ``"regrow"``,
-    ``"together"``, ``"morph"``): ``"regrow"`` retracts them to the neighbours and grows the
-    vacancy bonds back from there, ``"together"`` fades one set out while the other fades in,
-    ``"morph"`` turns each bond into its vacancy bond. With ``how="lift"`` the old bonds go
-    before the atom leaves and the new ones come with the empty site; otherwise all is at once.
+    ``bonds`` picks what the site's bonds do, over the whole animation: ``"morph"`` (default)
+    turns each bond into its vacancy bond in place, ``"together"`` fades one set out while the
+    other fades in, ``"regrow"`` retracts them to the neighbours and grows the vacancy bonds
+    back from there.
     """
 
     def __init__(
         self,
         structure: Structure,
         site_id: int,
-        how: str = "lift",
-        bonds: str | None = None,
+        how: str = "morph",
+        bonds: str = "morph",
         lift=OUT,
         run_time: float | None = None,
         **kwargs,
     ):
         if how not in VACANCY_MODES:
             raise ValueError(f"how must be one of {VACANCY_MODES}, not {how!r}")
-        bonds = bonds or dict(zip(VACANCY_MODES, VACANCY_BOND_MODES, strict=True))[how]
         if bonds not in VACANCY_BOND_MODES:
             raise ValueError(f"bonds must be one of {VACANCY_BOND_MODES}, not {bonds!r}")
         change = structure.replace_model(structure.model.with_vacancy(site_id))
@@ -384,17 +409,19 @@ class CreateVacancy(_Change):
             atom_in = [FadeIn(ghost, scale=0.6)]
             preadd.append(ghost)
             leaving.append(old_atom)
-        if how == "lift":
-            phases = [_lagged(*bonds_out, lag_ratio=0.1)] if bonds_out else []
-            phases += [*atom_out, AnimationGroup(*atom_in, *bonds_in, lag_ratio=0.15)]
-            timeline = AnimationGroup(*phases, lag_ratio=1.0)
-        else:
-            # Regrowing bonds retract first, then grow back.
-            lag = 1.0 if bonds == "regrow" else 0.0
-            bond_change = AnimationGroup(_together(*bonds_out), _together(*bonds_in), lag_ratio=lag)
-            timeline = AnimationGroup(*atom_out, *atom_in, bond_change)
+        # The atom and the bonds each take the whole animation, side by side.
+        atom_lag = 0.6 if how == "lift" else 0.0  # lift: out first, then the empty site
+        bond_lag = 1.0 if bonds == "regrow" else 0.0  # regrow: retract first, then grow back
+        timeline = AnimationGroup(
+            AnimationGroup(
+                _together(*atom_out), _together(*atom_in), lag_ratio=atom_lag, run_time=1.0
+            ),
+            AnimationGroup(
+                _together(*bonds_out), _together(*bonds_in), lag_ratio=bond_lag, run_time=1.0
+            ),
+        )
         if run_time is None:
-            run_time = 4.0 if how == "lift" else 2.0
+            run_time = 3.0 if how == "lift" else 2.0
         super().__init__(
             structure,
             change,
@@ -413,7 +440,8 @@ SUBSTITUTIONS = ("ring", "morph", "fade")
 class Substitute(_Change):
     """Replace the element on a site. Three choreographies:
 
-    - ``"ring"``: a ring in the new element's colour sweeps over the atom while it morphs;
+    - ``"ring"``: while the atom morphs, a ring in the new element's colour spreads from it and
+      fades, like a ripple;
     - ``"morph"``: colour and size change smoothly, nothing else;
     - ``"fade"``: the old atom leaves along ``direction`` (default +z) and the new one arrives
       along it from the opposite side; ``lag_ratio`` delays the arrival (0: both at once,
@@ -429,7 +457,7 @@ class Substitute(_Change):
         structure: Structure,
         site_id: int,
         species: str,
-        how: str = "ring",
+        how: str = "morph",
         direction=OUT,
         lag_ratio: float = 0.25,
         run_time: float | None = None,
@@ -461,10 +489,18 @@ class Substitute(_Change):
         parts = [*atom, *bonds, *gone, *[FadeIn(m) for m in added]]
         if how == "ring":
             radius = max(new_atom.get_width(), old_atom.get_width(), 0.1) / 2
-            ring = Torus(r1=radius * 1.6, r2=radius * 0.08, resolution=(48, 8))
+            ring = Torus(r1=radius * 1.15, r2=radius * 0.06, resolution=(48, 8))
             color = structure.sheet.site(change["model"].site(site_id)).color
-            ring.set_color(_hex(color)).move_to(structure.site_point(site_id))
-            parts.insert(0, Succession(FadeIn(ring, scale=0.3), _vanish(ring, scale=1.8)))
+            centre = structure.site_point(site_id)
+            ring.set_color(_hex(color)).move_to(centre)
+            start = ring.copy()
+
+            def ripple(mob, alpha):
+                mob.become(start)
+                mob.scale(1 + 1.3 * _smooth(alpha), about_point=centre)
+                mob.set_opacity(0.9 * (1 - alpha) ** 2)
+
+            parts.insert(0, UpdateFromAlphaFunc(ring, ripple))
             temporary = [ring, *extras]
         else:
             temporary = list(extras)
@@ -490,25 +526,24 @@ _CHANGE_KEYS = ("old_sites", "new_sites", "old_bonds", "new_bonds")
 
 
 class GrowSupercell(_Change):
-    """Grow a periodic structure to a ``reps`` supercell: copies of the cell fly in from
-    outside, image after image, and dock in place. Their bonds come with them and stay attached
-    to both atoms, stretching as a copy closes in on the atoms already there.
+    """Grow a periodic structure to a ``reps`` supercell: copies of the cell slide out of the
+    cell on screen along the lattice vectors, image after image. Their bonds go with them; a
+    bond to the atoms already there stays attached to both and stretches out of the atom left
+    behind as the copy moves away (it is not drawn while its ends would still cross).
 
-    ``distance`` is how far out a copy starts, as a fraction of its offset from the original
-    cell; ``lag_ratio`` spaces the images. Bonds through the supercell boundary
-    (``periodic_bonds``) appear last, with ``bond_animation`` (a callable taking the bond, e.g.
-    an animation class). Site IDs of the original cell stay (image ``k`` gets ``k * m + id``,
-    ``m`` = largest ID + 1, as :meth:`Structure.repeat`), so later animations can still address
-    them.
+    Every new bond plays ``bond_animation`` (a callable taking the bond, e.g. an animation
+    class; default ``FadeIn``); ``lag_ratio`` spaces the images. Bonds through the supercell
+    boundary (``periodic_bonds``) come last. Site IDs of the original cell stay (image ``k``
+    gets ``k * m + id``, ``m`` = largest ID + 1, as :meth:`Structure.repeat`), so later
+    animations can still address them.
     """
 
     def __init__(
         self,
         structure: Structure,
         reps=(2, 2, 2),
-        distance: float = 0.5,
         lag_ratio: float = 0.25,
-        bond_animation=GrowFromCenter,
+        bond_animation=FadeIn,
         run_time: float = 4.0,
         **kwargs,
     ):
@@ -536,7 +571,7 @@ class GrowSupercell(_Change):
                 continue
             offset = np.asarray(image, dtype=float) @ cell * structure.scale_factor
             atoms = [change["new_sites"][k * stride + site.id] for site in model.sites]
-            dock = [FadeIn(a, shift=-distance * offset) for a in atoms if _drawn(a)]
+            slide = [FadeIn(a, shift=offset) for a in atoms if _drawn(a)]
             follow = [
                 _Follow(
                     bond_animation(mob),
@@ -545,8 +580,8 @@ class GrowSupercell(_Change):
                 )
                 for key, mob in arrival.get(k, [])
             ]
-            if dock or follow:
-                images.append(AnimationGroup(*dock, *follow))  # atoms first: bonds follow them
+            if slide or follow:
+                images.append(AnimationGroup(*slide, *follow))  # atoms first: bonds follow them
         kept = set(change["new_sites"]) & set(change["old_sites"])  # redrawn originals, if any
         swap, extras = [], []
         for i in kept:
@@ -576,9 +611,10 @@ class BuildFromBasis(_Change):
     """Build a crystal on screen from its Bravais lattice and atomic basis: the basis atoms
     appear lattice point after lattice point, then the bonds.
 
-    ``structure`` is the finished crystal (for example from
-    :func:`physics_manim.core.lattice.from_lattice`), not yet in the scene; ``origins`` maps each
-    site ID to its lattice point in Å. ``atom_animation`` and ``bond_animation`` take a mobject
+    ``structure`` is the finished crystal, not yet in the scene. The lattice and the basis are
+    found from it (:func:`physics_manim.core.lattice.basis_origins`); ``origins`` (site ID →
+    lattice point in Å, e.g. from :func:`~physics_manim.core.lattice.from_lattice`) overrides
+    that. ``atom_animation`` and ``bond_animation`` take a mobject
     and return its animation, so an animation class (``FadeIn``, ``GrowFromCenter``, ...) works.
     By default the atoms grow out of their own centre, or out of their lattice point when the
     points are drawn.
@@ -593,7 +629,7 @@ class BuildFromBasis(_Change):
     def __init__(
         self,
         structure: Structure,
-        origins: dict,
+        origins: dict | None = None,
         points: bool = False,
         point_color=WHITE,
         keep_points: bool = False,
@@ -603,6 +639,8 @@ class BuildFromBasis(_Change):
         run_time: float | None = None,
         **kwargs,
     ):
+        if origins is None:
+            origins = basis_origins(structure.model)
         drawn = [s.id for s in structure.model.sites if _drawn(structure.atom(s.id))]
         by_point: dict = {}
         for site_id, origin in origins.items():
@@ -685,22 +723,42 @@ def _points_inside(structure: Structure, drawn, by_point) -> list:
     return [p for p in sorted(by_point) if np.all(low <= p) and np.all(np.array(p) <= high)]
 
 
+def _corner(points) -> np.ndarray:
+    """The point with the smallest x, then y, then z."""
+    return min((np.asarray(p, dtype=float) for p in points), key=lambda p: tuple(np.round(p, 6)))
+
+
 class ShowLatticeVectors(_Change):
     """Lattice vectors as flat arrows from the lattice point ``origin`` (Å), each turning about
     its own axis to face the camera. They grow out of their start, stay, and shrink back into
     it; ``keep=True`` leaves them in the scene (``animation.arrows``) once grown.
+
+    By default the vectors are the crystal's primitive ones
+    (:func:`physics_manim.core.lattice.primitive_vectors`) and they start on the occupied
+    lattice point with the smallest x, then y, then z — a corner of a textbook cell. With
+    ``lattice`` given they start on the site with the smallest x, y, z unless ``origin`` says.
     """
 
     def __init__(
         self,
         structure: Structure,
-        lattice,
-        origin=(0.0, 0.0, 0.0),
+        lattice=None,
+        origin=None,
         colors=(RED, GREEN, BLUE),
         keep: bool = False,
         run_time: float = 3.0,
         **kwargs,
     ):
+        model = structure.model
+        if lattice is None:
+            lattice = primitive_vectors(model)
+            if origin is None:  # an occupied lattice point: an atom on its own point
+                origins = basis_origins(model)
+                origin = _corner(
+                    s.position for s in model.sites if np.allclose(s.position, origins[s.id])
+                )
+        if origin is None:
+            origin = _corner(s.position for s in model.sites)
         start = structure.point(np.asarray(origin, dtype=float))
         scale = structure.scale_factor
         arrows = Group(

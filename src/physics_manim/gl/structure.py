@@ -29,8 +29,11 @@ from manimlib.utils.tex_file_writing import get_full_tex, get_tex_config
 
 from physics_manim.core import structure as core
 from physics_manim.core.config import SceneConfig
+from physics_manim.core.lattice import closed_cell
 from physics_manim.core.style import (
+    StyleLayer,
     StyleSheet,
+    global_layer,
     package_layer,
     paint_at,
     pattern_segments,
@@ -195,6 +198,8 @@ class Structure(Group):
 
     ``scale`` is scene units per Å; the cell centre (or, without a cell, the centroid) sits at
     the scene origin. Pass the scene's ``frame`` so outlines and labels keep facing the camera.
+    ``style`` is the project's style layer, over the package's and the user's global style
+    (D23); ``sheet`` replaces the whole stack.
     Bonds that cross the cell boundary reach the image position without
     drawing the image atom; ``periodic_bonds=False`` leaves them out of the picture (the model
     keeps them). ``atom(id)`` and ``bond(key)`` return the submobjects; animations in
@@ -210,21 +215,22 @@ class Structure(Group):
         origin=None,
         periodic_bonds: bool = True,
         frame=None,
+        *,
+        style: StyleLayer | None = None,
         **kwargs,
     ):
         super().__init__(**kwargs)
         self.model = model
         self.periodic_bonds = periodic_bonds
         self.frame = frame  # the scene's camera frame; outlines and labels turn to face it
-        self.sheet = sheet or StyleSheet((package_layer(),))
+        if sheet is not None and style is not None:
+            raise ValueError("pass either style (one layer) or sheet (the whole stack)")
+        if sheet is None:
+            sheet = StyleSheet((package_layer(), global_layer(), style or StyleLayer()))
+        self.sheet = sheet
         self.rules = rules or core.BondRules()
         self.scale_factor = scale
-        if origin is None:
-            if model.cell is not None:
-                origin = np.array(model.cell).sum(axis=0) / 2
-            else:
-                origin = np.mean([site.position for site in model.sites], axis=0)
-        self.origin = np.asarray(origin, dtype=float)
+        self.origin = np.asarray(model.centre() if origin is None else origin, dtype=float)
         self.atoms: dict[int, Mobject] = {}
         self.bonds: dict[core.BondKey, Mobject] = {}
         for site in model.sites:
@@ -233,6 +239,15 @@ class Structure(Group):
             self.bonds[bond.key] = self.make_bond(model, bond)
         self.add(*self.atoms.values(), *self.bonds.values())
         self.see_through_last()
+
+    @classmethod
+    def from_ase(cls, atoms, closed: bool = False, **kwargs) -> Structure:
+        """Mobject for an ASE ``Atoms`` (e.g. from ``ase.build.bulk`` or ``ase.io.read``).
+        ``closed=True`` draws the cell as textbooks do, with the atoms on its faces, edges and
+        corners repeated on the opposite ones (:func:`physics_manim.core.lattice.closed_cell`).
+        """
+        model = core.Structure.from_ase(atoms)
+        return cls(closed_cell(model) if closed else model, **kwargs)
 
     @classmethod
     def from_config(cls, config: SceneConfig, base: bool = False, **kwargs) -> Structure:

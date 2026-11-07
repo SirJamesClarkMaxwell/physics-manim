@@ -131,7 +131,7 @@ import numpy as np
 import pytest
 from manimlib import OUT, FadeIn, GrowFromCenter, Scene
 
-from physics_manim.core.lattice import from_lattice
+from physics_manim.core.lattice import basis_origins, from_lattice
 from physics_manim.gl.animations import (
     SUBSTITUTIONS,
     VACANCY_BOND_MODES,
@@ -240,7 +240,7 @@ def test_fade_substitution_overlaps():
     assert _opacity(old) > 0.05 and _opacity(new) > 0.05  # both on screen at once
 
 
-def test_supercell_bonds_stay_attached_while_a_copy_docks():
+def test_supercell_copy_slides_out_with_its_bonds_stretching():
     cell = Model.from_ase(bulk("NaCl", "rocksalt", a=A_NACL, cubic=True))
     mob = Structure(cell, periodic_bonds=False)
     animation = GrowSupercell(mob, (2, 1, 1))
@@ -249,21 +249,25 @@ def test_supercell_bonds_stay_attached_while_a_copy_docks():
     assert joins
     copy = change["new_sites"][12]
     landing = mob.point(change["model"].site(12).position)
+    offset = np.array(cell.cell[0]) * mob.scale_factor
 
     def centre(i):
         atom = change["new_sites"][i] if i in change["new_sites"] else mob.atom(i)
         return atom.get_center()
 
     animation.begin()
-    animation.interpolate(0.4)  # the copy is still docking, from outside (+x)
-    assert copy.get_center()[0] > landing[0] + 0.01
-    for key, bond in joins:  # bonds are there already, between the atoms where they are now
-        assert _opacity(bond) > 0.05
+    animation.interpolate(0.0)  # the copy starts on the cell already on screen
+    assert np.allclose(copy.get_center(), landing - offset, atol=1e-6)
+    animation.interpolate(0.75)  # sliding out, past the atoms it bonds to
+    assert landing[0] - offset[0] < copy.get_center()[0] < landing[0] - 0.01
+    for key, bond in joins:  # attached to both atoms where they are now
         midpoint = (centre(key[0]) + centre(key[1])) / 2
         assert np.allclose(bond.get_center(), midpoint, atol=0.05)
+    animation.interpolate(0.3)  # ends still crossing: the joining bonds have no length yet
+    assert all(np.ptp(_points(m) @ [1.0, 0.0, 0.0]) < 1e-3 for _, m in joins)  # all along x
     animation.interpolate(1.0)
     assert np.allclose(copy.get_center(), landing, atol=1e-6)
-    assert all(_opacity(m) > 0.99 for _, m in joins)
+    assert all(_opacity(m) > 0.99 and _size(m) > 0.1 for _, m in joins)
 
 
 def test_lattice_points_are_optional_and_stay_inside_the_crystal(scene):
@@ -368,7 +372,7 @@ def test_a_vacancy_is_drawn_after_an_atom_arriving_behind_it(scene):
 
 def test_crossfading_bonds_draw_the_new_ones_first(scene):
     mob = Structure(diamond((1, 1, 1)), frame=scene.frame)
-    animation = CreateVacancy(mob, 0, how="together")
+    animation = CreateVacancy(mob, 0, how="together", bonds="together")
     animation.begin()
     new = _order(mob, *animation.change["new_bonds"].values())
     old = _order(mob, *animation.change["old_bonds"].values())
@@ -441,3 +445,44 @@ def test_supercell_bonds_take_the_given_animation_and_stay_attached():
     animation = GrowSupercell(mob, (2, 1, 1), bond_animation=bond_animation)
     drawn = [m for m in animation.change["new_bonds"].values() if _drawn(m)]
     assert {id(m) for m in seen} == {id(m) for m in drawn}
+
+
+# --- simpler scenes (F1e) -----------------------------------------------------------------------
+
+
+def test_textbook_cube_from_ase_builds_and_shows_vectors_without_setup(scene):
+    crystal = Structure.from_ase(
+        bulk("NaCl", "rocksalt", a=A_NACL, cubic=True), closed=True, frame=scene.frame
+    )
+    assert len(crystal.atoms) == 27
+    build = BuildFromBasis(crystal)  # lattice and basis found from the crystal
+    points = {tuple(np.round(o, 6)) for o in basis_origins(crystal.model).values()}
+    assert len(build.animations[-1].animations[0].animations) == len(points)  # one group each
+    vectors = ShowLatticeVectors(crystal)
+    corner = crystal.point((0.0, 0.0, 0.0))
+    assert all(np.allclose(arrow.start, corner) for arrow in vectors.arrows.submobjects)
+    drawn = sorted(tuple(np.round(a.vector / crystal.scale_factor, 6)) for a in vectors.arrows)
+    assert drawn == sorted(tuple(np.round(v, 6)) for v in FCC)  # the fcc primitive vectors
+
+
+def test_style_layer_or_whole_sheet():
+    layer = StyleLayer(species={"C": Style(radius=0.3)})
+    model = diamond((1, 1, 1))
+    assert Structure(model, style=layer).sheet.site(model.site(0)).radius == 0.3
+    with pytest.raises(ValueError, match="either"):
+        Structure(model, style=layer, sheet=StyleSheet((package_layer(),)))
+
+
+def test_positional_arguments_keep_their_place():
+    model = diamond((1, 1, 1))
+    sheet = StyleSheet((package_layer(),))
+    assert Structure(model, sheet).sheet is sheet  # style is keyword-only
+
+
+def test_given_vectors_need_no_chemistry():
+    cell = ((1, 0, 0), (0, 1, 0), (0, 0, 1))
+    model = Model(
+        (Site(0, None, (0.0, 0.0, 0.0)), Site(1, "C", (0.5, 0.5, 0.5))), cell, (True,) * 3
+    )
+    vectors = ShowLatticeVectors(Structure(model), np.identity(3))
+    assert all(np.allclose(a.start, Structure(model).point((0, 0, 0))) for a in vectors.arrows)
