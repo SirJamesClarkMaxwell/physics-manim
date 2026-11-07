@@ -142,9 +142,9 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
 {
   "updated": "2026-11-07",
   "branch": "dev",
-  "commit": "13be296",
-  "now": "F1e (prostsze sceny, czwarta próba) czeka na Twoją ocenę",
-  "tests": "145 zielonych",
+  "commit": "2a26c92",
+  "now": "F6 (Studio) czeka na Twoją ocenę; trwa F6b — obszary ukrywania (kula, prostopadłościan, walec)",
+  "tests": "209 zielonych",
   "phases": [
     {
       "id": "F0",
@@ -247,7 +247,7 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
     {
       "id": "F1",
       "name": "Kryształ w manimgl i pierwsze animacje",
-      "status": "active",
+      "status": "done",
       "budget": "~8 h",
       "goal": "Mobject `Structure`, animacje `ShowNeighbors`, `CreateVacancy`, `Substitute`, pomiar 1000 atomów, klip GL w scenie CE.",
       "criteria": [
@@ -265,7 +265,7 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
         ],
         [
           "Twoja ocena: trzy animacje wyglądają różnie i czytelnie",
-          false
+          true
         ],
         [
           "Style wiązań w renderze: gradienty z przezroczystością, wzory, oba kształty, obrazy periodyczne",
@@ -383,7 +383,7 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
     {
       "id": "F1e",
       "name": "Prostsze sceny, czwarta próba",
-      "status": "active",
+      "status": "done",
       "budget": "~3 h",
       "goal": "Scena bez ręcznego definiowania sieci, wektorów i bazy; superkomórka z widocznej komórki; wakancja bez znikających wiązań i bez błysku.",
       "criteria": [
@@ -417,31 +417,76 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
         ],
         [
           "Twoja ocena",
-          false
+          true
         ]
       ]
     },
     {
       "id": "F6",
       "name": "Studio minimalne",
-      "status": "waiting",
+      "status": "active",
       "budget": "~12 h",
       "goal": "Okno ImGui z widokiem manimgl: wybierasz, co widać i jak, zapis do YAML. Widok rysuje ten sam obiekt co render, więc podgląd wygląda jak film.",
       "criteria": [
         [
-          "POSCAR → zaznaczanie myszą → ukryj/pokaż, wakancja, podstawienie, wiązania, kolor/promień → YAML",
+          "POSCAR → zaznaczanie myszą → ukryj/pokaż, wakancja, podstawienie, reguła wiązań, kolor/promień → YAML",
+          true
+        ],
+        [
+          "`Structure.from_config` na zapisanym YAML = scena edytora (gatunki, wakancje, ID, widoczność, styl; obraz 0 px)",
+          true
+        ],
+        [
+          "Undo/redo każdej operacji; przeciągnięcie suwaka = jeden krok",
+          true
+        ],
+        [
+          "To samo dla molekuły z XYZ (bez siatki)",
+          true
+        ],
+        [
+          "Obraz w oknie = scena filmowa `ThreeDScene` (0 px)",
+          true
+        ],
+        [
+          "Twoja ocena",
+          false
+        ]
+      ]
+    },
+    {
+      "id": "F6b",
+      "name": "Obszary ukrywania",
+      "status": "active",
+      "budget": "~10 h",
+      "goal": "Kula, prostopadłościan albo walec ukrywa atomy w środku (albo na zewnątrz), jak w Defect-Studio; animacja przesuwania granicy z wartościami granicznymi w configu; panel w Studio.",
+      "criteria": [
+        [
+          "Rdzeń: każdy kształt, odwrócenie, wyłączenie, obrót, układ ułamkowy, kotwica w atomach, granica, wymiar zero",
+          true
+        ],
+        [
+          "YAML: sekcja `hide_volumes`, walidacja",
+          true
+        ],
+        [
+          "Maska, nie styl: „pokaż wszystko” nie odsłania atomów pod maską; wiązania znikają z końcami",
+          true
+        ],
+        [
+          "Animacja `MoveHideVolume`: każdy atom znika, gdy mija go granica; pierwsza i ostatnia klatka testowane",
           false
         ],
         [
-          "`Structure.from_config` daje tę samą scenę co edytor",
+          "Studio: dodawanie i edycja obszaru, start animacji, undo, zapis",
           false
         ],
         [
-          "Undo/redo każdej operacji",
+          "Przykład: klaster NaCl wokół wakancji; drugi przypadek",
           false
         ],
         [
-          "To samo dla molekuły z pliku XYZ",
+          "Twoja ocena",
           false
         ]
       ]
@@ -620,6 +665,18 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
   ],
   "demos": [
     {
+      "phase": "F6",
+      "title": "Studio: kryształ z POSCAR",
+      "text": "Zrzut prawdziwego okna po przeklikaniu akceptacji przez ImGui Test Engine: zaznaczanie myszą, ukryj/pokaż, wakancja (Delete), podstawienie C → N z układu okresowego, skala wiązań 1.3, promień i kolor atomu, undo/redo wszystkiego, zapis YAML. Widok to ten sam `gl.Structure` co w filmie, rysowany przez kamerę manimgl we wspólnym kontekście GL okna.",
+      "image": "posters/f6-studio-crystal.png"
+    },
+    {
+      "phase": "F6",
+      "title": "Studio: molekuła z XYZ",
+      "text": "Ta sama akceptacja dla wody z pliku XYZ (bez komórki): wakancja H, podstawienie O → S, styl pojedynczego atomu nad stylem pierwiastka.",
+      "image": "posters/f6-studio-molecule.png"
+    },
+    {
       "phase": "F1e",
       "title": "NaCl: budowa, wektory sieci, sąsiedzi, wakancja, cztery podstawienia",
       "text": "Scena bez definiowania sieci: `Structure.from_ase(bulk(\"NaCl\", ...), closed=True)` daje sześcian z jonami na ścianach, krawędziach i narożnikach; `BuildFromBasis(crystal)` i `ShowLatticeVectors(crystal)` same znajdują sieć fcc, bazę Na + Cl i wektory prymitywne. Wakancja centralnego Cl domyślnie `morph`: atom przechodzi w wakancję, wiązania w przerywane, w miejscu. Potem cztery Cl → Br: `ring` (puls od atomu), `morph`, `fade` z opóźnieniem, `fade` naraz.",
@@ -694,11 +751,28 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
   ],
   "toReview": [
     {
-      "title": "Czwarta próba: prostsze sceny (F1e)",
-      "text": "Trzy pierwsze filmy w sekcji Dema; kod pod pierwszym pokazuje, ile teraz trzeba napisać. Wakancja bez znikających wiązań i bez błysku, superkomórka z widocznej komórki z rozciągającymi się wiązaniami. Co jeszcze? Jeśli nic — zamykam F1 i przechodzę do edytora (F6)."
+      "title": "Studio (F6)",
+      "text": "Uruchom: `uv run physics-studio ścieżka/do/POSCAR` (także CIF, XYZ albo zapisany `scene.yaml`). Mysz jak w DS: środkowy = obrót, Shift + środkowy = przesunięcie, kółko = zoom, Alt + lewy = obrót z touchpada, lewy klik = wybór (Ctrl przełącza, Shift dodaje). Klawisze: H ukryj, Alt+H pokaż wszystko, Delete wakancja, Ctrl+Z/Y, Ctrl+S, Home widok. Co poprawić? W międzyczasie robię F6b — obszary ukrywania."
     }
   ],
   "updates": [
+    {
+      "date": "2026-11-07",
+      "title": "F6: Studio; F1 zamknięte; start F6b",
+      "items": [
+        "F1 zamknięte po Twojej ocenie F1e.",
+        "Studio (`physics-studio`): outliner, właściwości, wiązania, źródło (format, klatka), układ okresowy, wybór myszą, undo jako lista stanów configu, zapis YAML z pytaniem o niezapisane zmiany.",
+        "Jeden proces: kamera manimgl rysuje do własnego FBO we wspólnym kontekście GL okna ImGui, ImGui pokazuje tę teksturę bez kopiowania przez CPU. Obraz w oknie = `ThreeDScene` z tym samym configiem (0 px) — przy okazji wyszło, że widok miał czarne tło zamiast `#333333` filmu.",
+        "Wybór myszą: promień z kamery przecinany z narysowaną bryłą (kula, wielościan), więc klik obok narożnika sześcianu nie trafia.",
+        "Akceptacja w prawdziwym oknie (`tools/studio_acceptance.py`, ImGui Test Engine): 28 sprawdzeń dla POSCAR i dla XYZ. Skrypt złapał dwa błędy, których testy bez okna nie widziały: gubione kolor i promień oraz okno rysowane do tekstury kamery (czarny ekran).",
+        "Obszary ukrywania (D24, Twoja prośba; port `SceneHideVolume` z DS): rdzeń, YAML i maska w `gl.Structure` gotowe; animacja i panel w toku.",
+        "Recenzja codex: runda 9 (rdzeń studia, 10 uwag) i 10 (GUI oraz plan F6b, 12 uwag) — wszystkie przyjęte."
+      ],
+      "commits": [
+        "f9f9fad",
+        "2a26c92"
+      ]
+    },
     {
       "date": "2026-11-07",
       "title": "F1e: prostsze sceny i czwarta próba",
@@ -847,6 +921,14 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
   "reviews": [
     [
       "2026-11-07",
+      "Runda 10: GUI studia i plan obszarów ukrywania (F6, F6b). 12 uwag, wszystkie przyjęte: niezapisane zmiany, kroki undo per kontrolka, kontekst GL w teście, ścieżki względne, kontrakt czasu animacji, kotwice."
+    ],
+    [
+      "2026-11-07",
+      "Runda 9: rdzeń studia (F6). 10 uwag, wszystkie przyjęte: przywracanie FBO, wybór myszą dla wielościanów, ID przy zmianie klatki i superkomórki, walidacja skali wiązań, test zgodności z filmem."
+    ],
+    [
+      "2026-11-07",
       "Runda 8: prostsze sceny (F1e). 7 uwag, wszystkie przyjęte: slaby, duplikaty, tolerancje, redukcja sieci, argumenty."
     ],
     [
@@ -970,6 +1052,10 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
     [
       "D23",
       "Styl warstwowy: pakiet, globalny plik, projekt, atom; wakancje, wiązania do wakancji, gradienty i wzory linii"
+    ],
+    [
+      "D24",
+      "Obszary ukrywania: kula, prostopadłościan, walec (Å z kotwicą w atomach albo ułamki komórki); maska nad stylem; animacja przesuwania granicy od wartości `start` w configu"
     ]
   ]
 }
