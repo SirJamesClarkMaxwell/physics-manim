@@ -131,6 +131,12 @@ def _see_through(mob: Mobject) -> bool:
     )
 
 
+def _draw_rank(mob: Mobject, is_site: bool) -> tuple[bool, bool]:
+    """Sort key of the draw order: opaque bonds, opaque sites, see-through bonds, see-through
+    sites (a vacancy encloses the ends of its bonds)."""
+    return _see_through(mob), is_site
+
+
 def _hex(rgb) -> str:
     return rgb_to_hex(np.clip(np.asarray(rgb, dtype=float), 0, 1))
 
@@ -398,6 +404,8 @@ class Structure(Group):
         self.see_through_last()
 
     def see_through_last(self) -> None:
-        """Draw see-through parts after opaque ones. manimgl draws in list order without depth
-        sorting, so a see-through surface drawn first hides the opaque ones behind it."""
-        self.set_submobjects(sorted(self.submobjects, key=_see_through))
+        """Draw see-through parts after opaque ones, see-through sites after see-through bonds.
+        manimgl draws in list order without depth sorting, so a see-through surface hides what
+        is drawn after it behind it (a vacancy encloses the ends of its bonds)."""
+        sites = {id(m) for m in self.atoms.values()}
+        self.set_submobjects(sorted(self.submobjects, key=lambda m: _draw_rank(m, id(m) in sites)))

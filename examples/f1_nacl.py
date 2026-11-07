@@ -1,10 +1,10 @@
 """F1 demos on rock salt.
 
-``NaClDefect``: the textbook NaCl cube is built from the fcc lattice (primitive vectors as
-arrows) and its two-ion basis, then the neighbour shells of the central Cl, a chlorine vacancy
-(F centre) and bromine substitutions, one per choreography (``fade`` twice: with a short delay
-and at once). ``NaClVacancies``: the three vacancy choreographies side by side in time.
-``NaClSupercell``: the conventional cell grows into a 2×2×2 supercell.
+``NaClDefect``: the textbook NaCl cube is built from the fcc lattice and its two-ion basis,
+the fcc primitive vectors are shown, then the neighbour shells of the central Cl, a chlorine
+vacancy (F centre) and bromine substitutions, one per choreography (``fade`` twice: with a short
+delay and at once). ``NaClVacancies``: the three vacancy choreographies one after another.
+``NaClSupercell``: copies of the conventional cell dock into a 2×2×2 supercell.
 
 Render: ``manimgl examples/f1_nacl.py NaClDefect -w --hd`` (and the other scenes).
 """
@@ -22,6 +22,7 @@ from physics_manim.gl.animations import (
     BuildFromBasis,
     CreateVacancy,
     GrowSupercell,
+    ShowLatticeVectors,
     ShowNeighbors,
     Substitute,
 )
@@ -65,8 +66,9 @@ class NaClDefect(ThreeDScene):
         model, origins, crystal, centre = nacl_cube(self)
         second_shell = [n.id for n in model.neighbor_shells(centre, 2)[1].neighbors]
 
-        self.play(BuildFromBasis(crystal, origins, lattice=FCC))
-        self.wait(1)
+        self.play(BuildFromBasis(crystal, origins))
+        self.play(ShowLatticeVectors(crystal, FCC))
+        self.wait(0.5)
         self.play(ShowNeighbors(crystal, centre, shells=2, keep=False))
         self.wait(0.5)
         self.play(CreateVacancy(crystal, centre))

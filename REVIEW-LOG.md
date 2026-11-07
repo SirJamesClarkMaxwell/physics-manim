@@ -629,3 +629,54 @@ Wszystkie 7 przyjęte, każde z testem regresji (`tests/test_gl.py`).
 
 Poza recenzją: `NaClSupercell` w mniejszej skali (perspektywa ucinała dolny róg).
 
+## Runda 7 — codex, 2026-11-07: trzecia próba prelegenta, F1d
+
+Recenzent: `codex exec -s read-only` (codex-cli 0.160.0). Zakres: niezacommitowane zmiany po
+trzeciej próbie (punkty sieci opcjonalne, `ShowLatticeVectors`, animacje części jako parametr,
+migotanie wiązań, dokowanie kopii superkomórki z wiązaniami) oraz F1d w PLAN i D16 w SPEC.
+Odpowiedź poniżej bez zmian.
+
+1. **[WAZNE] Migotanie wiązań `together` nadal występuje przy końcowym sprzątaniu.**
+
+   **Dowód:** `src/physics_manim/gl/animations.py:293–299` umieszcza stare wiązania między nowymi wiązaniami a wakancją. Dla diamentu, `CreateVacancy(..., how="together", bonds="together")`, kamera `reorient(-28,72)`: render do bufora po `interpolate(1)` i po cleanup różni się o **218 pikseli** powyżej progu 5/255, maksymalnie **38/255**. Usunięcie samych starych wiązań przed pierwszym renderem redukuje różnicę do **zera**. Powierzchnie starych wiązań przy opacity 0 nadal zapisują głębokość.
+
+   **Konsekwencja:** fragment wakancji pojawia się dopiero po usunięciu niewidocznych wiązań. Regresja występuje dla wszystkich trzech `how` z `bonds="together"`. Testy indeksów kolejności jej nie wykrywają.
+
+   **Poprawka:** zapewnić, by wygaszane stare wiązania nie blokowały głębokością wakancji; sama kolejność „nowe przed starymi” tego nie rozwiązuje. Dodać porównanie obrazu ostatniej interpolacji i obrazu po cleanup.
+
+2. **[WAZNE] `keep=True` i `keep_points=True` zmieniają zasłanianie przy cleanup.**
+
+   **Dowód:** `animations.py:657–660` oraz `:720–723` wyjmują pomocnicze obiekty ze struktury i dodają je za całą strukturą. Strzałki podczas animacji są przed statycznymi przezroczystymi site’ami (`:298–299`), po niej — za nimi. Dla pojedynczej wakancji C i strzałki przecinającej jej środek porównanie buforów przed/po cleanup daje **1508 zmienionych pikseli**, maksymalnie **111/255**. Dla zachowanego punktu sieci w środku tej wakancji: **332 piksele** powyżej 5/255, maksimum **120/255**.
+
+   **Konsekwencja:** zachowana strzałka albo punkt zmienia widoczność dokładnie przy zakończeniu animacji. Test `keep` sprawdza jedynie obecność grupy w scenie.
+
+   **Poprawka:** zachować pomocnicze obiekty w tej samej relacji rysowania względem przezroczystych site’ów również po zakończeniu. Dodać test zachowania obrazu przy cleanup dla obu opcji.
+
+3. **[WAZNE] `GrowSupercell.bond_animation` pomija główną grupę nowych wiązań.**
+
+   **Dowód:** `animations.py:528–534` bezwarunkowo tworzy `_Follow`; przekazany callable jest używany dopiero w `:545` i `:549`. Próba dla NaCl `(2,1,1)`, `periodic_bonds=False`: **16 nowych wiązań, 0 wywołań `bond_animation`**.
+
+   **Konsekwencja:** `GrowSupercell(..., bond_animation=GrowFromCenter)` nadal wygasza/rozjaśnia wiązania mechanizmem `_Follow`. Autor sceny nie może zmienić ich pojawiania się jak w `BuildFromBasis`, mimo deklaracji F1d i D16.
+
+   **Poprawka:** zastosować przekazaną animację także do wiązań dokujących, a śledzenie końców wykonywać po jej interpolacji. Test powinien sprawdzać wywołanie callable dla każdego nowego widocznego wiązania i równocześnie przyczepienie końców.
+
+Weryfikacja: 31 przypadków testowych uruchomionych bezpośrednio; dodatkowo geometria wiązań `(2,2,2)` i rendery do bufora bez okna.  
+Nie zmieniałem plików. Pełny pytest blokował zapis plików tymczasowych; pominąłem kompilację etykiet i filmy — pozostałe artefakty czasowe nie są wykluczone.
+
+### Co weszło do kodu i planu
+
+Wszystkie 3 przyjęte; nowe testy porównują obraz ostatniej klatki animacji z obrazem po niej
+(render do bufora bez okna, `Scene(skip_animations=True)`), wymagana różnica: 0 pikseli.
+
+- **#1** Części, które znikają całkiem (`leaving`: wygaszane wiązania i atomy), rysowane są na
+  końcu: niewidoczne nikogo nie zasłaniają, więc ich usunięcie nie zmienia obrazu. Części
+  zostające są w czasie animacji w tej samej kolejności co po niej — każda zmieniająca się
+  według tego, w co się zmienia (`_draw_rank`, wspólny z `Structure.see_through_last`). Test:
+  9 par wakancji i 3 podstawienia obok wakancji, po 0 pikseli różnicy (wcześniej 218 i 11).
+- **#2** Strzałki (`keep=True`) w czasie animacji są za całą strukturą, tak jak po niej;
+  zachowane punkty sieci (`keep_points=True`) idą przed strukturę (`scene.bring_to_back`).
+  Test: 0 pikseli różnicy dla obu.
+- **#3** `_Follow` opakowuje animację wiązania z `bond_animation` i po jej klatce przenosi
+  kształt na odcinek między bieżącymi środkami atomów. Test: `bond_animation` wywołane dla
+  każdego nowego widocznego wiązania; końce nadal przyczepione (test z rundy F1d).
+

@@ -129,16 +129,20 @@ import itertools
 
 import numpy as np
 import pytest
-from manimlib import Scene
+from manimlib import OUT, FadeIn, GrowFromCenter, Scene
 
 from physics_manim.core.lattice import from_lattice
 from physics_manim.gl.animations import (
+    SUBSTITUTIONS,
     VACANCY_BOND_MODES,
     VACANCY_MODES,
     CreateVacancy,
+    ShowLatticeVectors,
     Substitute,
-    _arrow,
+    _face_arrow,
+    _flat_arrow,
 )
+from physics_manim.gl.structure import _see_through
 
 A_NACL = 5.64
 FCC = [(0, A_NACL / 2, A_NACL / 2), (A_NACL / 2, 0, A_NACL / 2), (A_NACL / 2, A_NACL / 2, 0)]
@@ -236,76 +240,204 @@ def test_fade_substitution_overlaps():
     assert _opacity(old) > 0.05 and _opacity(new) > 0.05  # both on screen at once
 
 
-def test_supercell_copy_lands_before_its_joining_bonds():
+def test_supercell_bonds_stay_attached_while_a_copy_docks():
     cell = Model.from_ase(bulk("NaCl", "rocksalt", a=A_NACL, cubic=True))
     mob = Structure(cell, periodic_bonds=False)
     animation = GrowSupercell(mob, (2, 1, 1))
-    new_bonds = animation.change["new_bonds"].items()
-    inner = [m for k, m in new_bonds if k[0] >= 8 and k[1] >= 8]
-    joins = [m for k, m in new_bonds if min(k[:2]) < 8 <= max(k[:2])]
-    assert inner and joins
-    copy = animation.change["new_sites"][12]
-    landing = mob.point(animation.change["model"].site(12).position)
+    change = animation.change
+    joins = [(k, m) for k, m in change["new_bonds"].items() if min(k[:2]) < 8 <= max(k[:2])]
+    assert joins
+    copy = change["new_sites"][12]
+    landing = mob.point(change["model"].site(12).position)
+
+    def centre(i):
+        atom = change["new_sites"][i] if i in change["new_sites"] else mob.atom(i)
+        return atom.get_center()
+
     animation.begin()
-    animation.interpolate(0.4)  # the copy is still sliding
-    assert np.linalg.norm(copy.get_center() - landing) > 0.01
-    assert all(_opacity(m) > 0.3 for m in inner)  # its own bonds come with it
-    assert all(_opacity(m) < 1e-6 for m in joins)
+    animation.interpolate(0.4)  # the copy is still docking, from outside (+x)
+    assert copy.get_center()[0] > landing[0] + 0.01
+    for key, bond in joins:  # bonds are there already, between the atoms where they are now
+        assert _opacity(bond) > 0.05
+        midpoint = (centre(key[0]) + centre(key[1])) / 2
+        assert np.allclose(bond.get_center(), midpoint, atol=0.05)
     animation.interpolate(1.0)
     assert np.allclose(copy.get_center(), landing, atol=1e-6)
-    assert all(_opacity(m) > 0.99 for m in joins)
+    assert all(_opacity(m) > 0.99 for _, m in joins)
 
 
-def test_lattice_points_stay_inside_the_crystal(scene):
+def test_lattice_points_are_optional_and_stay_inside_the_crystal(scene):
     model, origins = nacl_cube()
+    assert not BuildFromBasis(Structure(model), origins).dots.submobjects  # off by default
     mob = Structure(model)
-    animation = BuildFromBasis(mob, origins, lattice=FCC)
-    dots, arrows = animation.lattice_mobjects.submobjects
-    assert len(dots.submobjects) == 14  # corners and face centres of the fcc cube
+    animation = BuildFromBasis(mob, origins, points=True)
+    assert len(animation.dots.submobjects) == 14  # corners and face centres of the fcc cube
     animation.begin()
-    assert mob.submobjects[:2] == [dots, arrows]  # drawn before the atoms and hidden bonds
+    assert mob.submobjects[0] is animation.dots  # drawn before the atoms and hidden bonds
     animation.finish()
     animation.clean_up_from_scene(scene)
-    assert dots not in mob.submobjects
+    assert animation.dots not in mob.submobjects
 
 
 def test_lattice_points_of_a_basis_off_its_points():
     model, origins = from_lattice(4 * np.identity(3), [("C", (1, 1, 1))], (2, 1, 1))
-    animation = BuildFromBasis(Structure(model), origins)
-    assert len(animation.lattice_mobjects.submobjects[0].submobjects) == 2
+    animation = BuildFromBasis(Structure(model), origins, points=True)
+    assert len(animation.dots.submobjects) == 2
 
 
-def test_arrows_start_on_a_drawn_lattice_point():
-    lattice = 4 * np.identity(3)
-    model, origins = from_lattice(lattice, [("C", (0, 0, 0))], ((2, 4), 2, 2))
+def test_build_takes_animation_classes_for_its_parts():
+    model, origins = nacl_cube()
     mob = Structure(model)
-    arrows = BuildFromBasis(mob, origins, lattice=lattice).lattice_mobjects.submobjects[1]
-    start = mob.point((8, 0, 0))  # the lattice's own zero is not in this fragment
-    for arrow in arrows.submobjects:
-        shaft = arrow.submobjects[0].get_points()
-        assert np.linalg.norm(shaft - start, axis=1).min() < 0.05
+    seen = []
+
+    def bond_animation(bond):
+        seen.append(bond)
+        return FadeIn(bond)
+
+    BuildFromBasis(mob, origins, atom_animation=FadeIn, bond_animation=bond_animation)
+    assert len(seen) == len(mob.bonds) == 54
 
 
-def test_arrow_tip_ends_on_the_lattice_point():
+def test_lattice_vectors_grow_from_their_start_and_face_the_camera(scene):
+    model, _ = nacl_cube()
+    mob = Structure(model, frame=scene.frame)
+    scene.add(mob)
+    animation = ShowLatticeVectors(mob, FCC)
+    arrows = animation.arrows.submobjects
+    animation.begin()
+    animation.interpolate(0.1)  # growing
+    start = mob.point((0, 0, 0))
+    for arrow, vector in zip(arrows, FCC, strict=True):
+        reach = np.max((arrow.get_points() - start) @ np.asarray(vector))
+        assert 0 < reach < 0.9 * (np.asarray(vector) @ vector) * mob.scale_factor
+    animation.interpolate(0.5)  # grown: the tip on the lattice point
+    for arrow, vector in zip(arrows, FCC, strict=True):
+        end = start + np.asarray(vector) * mob.scale_factor
+        tip = arrow.get_points()[np.argmax(arrow.get_points() @ np.asarray(vector))]
+        assert np.allclose(tip, end, atol=1e-6)
+    scene.frame.increment_phi(0.7)
+    view = scene.frame.get_orientation().as_matrix() @ OUT
+    for arrow in arrows:
+        _face_arrow(arrow)
+        points = arrow.get_points() - arrow.start
+        normal = np.linalg.svd(points - points.mean(axis=0))[2][-1]  # of the arrow's plane
+        assert abs(normal @ arrow.vector) < 1e-6
+        side = np.cross(normal, arrow.vector / np.linalg.norm(arrow.vector))
+        assert abs(side @ view) < 1e-6  # its width lies across the line of sight
+    animation.interpolate(1.0)
+    animation.finish()
+    animation.clean_up_from_scene(scene)
+    assert all(a not in mob.get_family() and a not in scene.mobjects for a in arrows)
+    kept = ShowLatticeVectors(mob, FCC, keep=True)
+    scene.play(kept)
+    assert kept.arrows in scene.mobjects
+
+
+def test_flat_arrow_tip_ends_on_the_lattice_point():
     end = np.array([1.0, 2.0, 0.5])
-    arrow = _arrow(np.zeros(3), end, "#ff0000")
+    arrow = _flat_arrow(np.zeros(3), end, "#ff0000")
     points = _points(arrow)
     assert np.allclose(points[np.argmax(points @ end)], end, atol=1e-6)
 
 
 def test_see_through_parts_are_drawn_last():
     mob = Structure(diamond((1, 1, 1)).with_vacancy(0))  # ghost and vacancy bonds see-through
-    flags = [_opacity(m) < 1 for m in mob.submobjects if _drawn(m)]
-    assert any(flags) and flags == sorted(flags)
+    sites = {id(m) for m in mob.atoms.values()}
+    keys = [(_see_through(m), id(m) in sites) for m in mob.submobjects if _drawn(m)]
+    assert (True, True) in keys and (True, False) in keys  # see-through bonds, then the vacancy
+    assert [k for k in keys if k[0]] == sorted(k for k in keys if k[0])
+    assert keys.index((True, False)) > max(i for i, k in enumerate(keys) if not k[0])
 
 
-def test_a_vacancy_is_drawn_after_a_substitution_behind_it(scene):
+def _order(mob, *parts):
+    ids = [id(m) for m in mob.submobjects]
+    return [ids.index(id(m)) for m in parts]
+
+
+def test_a_vacancy_is_drawn_after_an_atom_arriving_behind_it(scene):
     mob = Structure(diamond((1, 1, 1)), frame=scene.frame)
     scene.add(mob)
     scene.play(CreateVacancy(mob, 0))
     animation = Substitute(mob, 1, "N", how="fade")
     animation.begin()
-    order = [id(m) for m in mob.submobjects]
-    ghost = order.index(id(mob.atom(0)))
-    assert ghost > order.index(id(animation.change["old_sites"][1]))
-    assert ghost > order.index(id(animation.change["new_sites"][1]))
+    ghost, new, old = _order(
+        mob, mob.atom(0), animation.change["new_sites"][1], animation.change["old_sites"][1]
+    )
+    assert new < ghost < old  # the leaving atom last: once invisible it hides nothing
+
+
+def test_crossfading_bonds_draw_the_new_ones_first(scene):
+    mob = Structure(diamond((1, 1, 1)), frame=scene.frame)
+    animation = CreateVacancy(mob, 0, how="together")
+    animation.begin()
+    new = _order(mob, *animation.change["new_bonds"].values())
+    old = _order(mob, *animation.change["old_bonds"].values())
+    assert max(new) < min(old)  # the fading, wider old bond blends over the new one
+
+
+# --- review round 7: the last frame of an animation is the picture after it -------------------
+
+
+def _picture(scene):
+    for mob in scene.mobjects:
+        mob.update(0)
+    scene.camera.capture(*scene.render_groups)
+    return np.asarray(scene.camera.get_image(), dtype=int)
+
+
+def _jump(scene, animation) -> int:
+    """Pixels that change between the animation's last frame and the scene after it."""
+    animation.begin()
+    animation.interpolate(1.0)
+    before = _picture(scene)
+    animation.finish()
+    animation.clean_up_from_scene(scene)
+    return int((np.abs(_picture(scene) - before).max(axis=-1) > 5).sum())
+
+
+def _vacancy_scene(scene):
+    scene.frame.reorient(-28, 72)
+    mob = Structure(diamond((1, 1, 1)), periodic_bonds=False, frame=scene.frame)
+    scene.add(mob)
+    return mob
+
+
+@pytest.mark.parametrize(
+    ("how", "bonds"), list(itertools.product(VACANCY_MODES, VACANCY_BOND_MODES))
+)
+def test_vacancy_ends_without_a_jump(scene, how, bonds):
+    mob = _vacancy_scene(scene)
+    assert _jump(scene, CreateVacancy(mob, 0, how=how, bonds=bonds)) == 0
+
+
+@pytest.mark.parametrize("how", SUBSTITUTIONS)
+def test_substitution_next_to_a_vacancy_ends_without_a_jump(scene, how):
+    mob = _vacancy_scene(scene)
+    scene.play(CreateVacancy(mob, 0))
+    assert _jump(scene, Substitute(mob, 1, "N", how=how)) == 0
+
+
+def test_kept_helpers_end_without_a_jump(scene):
+    mob = _vacancy_scene(scene)
+    scene.play(CreateVacancy(mob, 0))
+    lattice = 3.567 * np.identity(3)
+    assert _jump(scene, ShowLatticeVectors(mob, lattice, keep=True)) == 0
+    model, origins = from_lattice(lattice, [("C", (0, 0, 0))], (2, 2, 2))
+    crystal = Structure(model.with_vacancy(0), frame=scene.frame)
+    scene.clear()
+    scene.add(scene.frame, crystal)
+    assert _jump(scene, BuildFromBasis(crystal, origins, points=True, keep_points=True)) == 0
+
+
+def test_supercell_bonds_take_the_given_animation_and_stay_attached():
+    cell = Model.from_ase(bulk("NaCl", "rocksalt", a=A_NACL, cubic=True))
+    mob = Structure(cell, periodic_bonds=False)
+    seen = []
+
+    def bond_animation(bond):
+        seen.append(bond)
+        return GrowFromCenter(bond)
+
+    animation = GrowSupercell(mob, (2, 1, 1), bond_animation=bond_animation)
+    drawn = [m for m in animation.change["new_bonds"].values() if _drawn(m)]
+    assert {id(m) for m in seen} == {id(m) for m in drawn}

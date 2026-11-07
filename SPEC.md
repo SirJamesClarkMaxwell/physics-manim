@@ -56,7 +56,9 @@ Decyzje D-n zmieniamy tylko z podanym powodem; zmiana → runda recenzji codex (
   ogólne „przejście”. Wspólny pod spodem może być najwyżej diff stanów po ID. Animacja może mieć
   kilka wariantów wybieranych parametrem (2026-11-07: podstawienie `ring` / `morph` / `fade`
   wzdłuż ±z; wakancja `lift` / `together` / `morph`, jej wiązania `regrow` / `together` /
-  `morph`); tempo i kolejność są parametrami. Animacje budowy: `GrowSupercell` (komórka →
+  `morph`); tempo i kolejność są parametrami. Części animacji (np. pojawianie się wiązań) są
+  parametrem `mobject → Animation`, więc przyjmują klasę animacji Manima; elementy pomocnicze
+  (punkty sieci, wektory sieci) są opcjonalne — wektory jako osobna animacja. Animacje budowy: `GrowSupercell` (komórka →
   superkomórka) i `BuildFromBasis` (sieć Bravais + baza atomowa).
 - **D17 Orbitale — Defect-Studio jest wyznacznikiem.** Co tam działa dobrze, robimy tak samo.
   Część radialna: wodoropodobna z Z_eff Clementiego–Raimondiego per powłoka (jak DS:

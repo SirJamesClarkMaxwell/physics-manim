@@ -271,6 +271,42 @@ Akceptacja:
    w czasie animacji (runda 6).
 3. Próba prelegenta.
 
+## F1d — trzecia próba prelegenta (2026-11-07)
+
+Uwagi po obejrzeniu filmów F1c:
+1. Punkty sieci w `BuildFromBasis` opcjonalne, domyślnie wyłączone (`points=False`); bez nich
+   atomy rosną ze swojego środka, nadal punkt sieci po punkcie.
+2. Wektory sieci to osobna animacja `ShowLatticeVectors(structure, lattice, origin)`: płaskie
+   strzałki 2D obracane wokół własnej osi do kamery, rosną od początku i chowają się do niego
+   (albo zostają: `keep=True`). Autor sceny decyduje, kiedy i czy je pokazać.
+3. Części animacji jako parametr: `BuildFromBasis(atom_animation=…, bond_animation=…)`,
+   `GrowSupercell(bond_animation=…)` — wywoływalne `mobject → Animation`, więc klasa animacji
+   (`FadeIn`, `GrowFromCenter`) też działa. Domyślnie wiązania: `GrowFromCenter`, także dla
+   wiązań dokujących kopii (runda 7).
+4. Migotanie wiązań (wakancja `lift`/`together`, podstawienie `fade`): przyczyną była kolejność
+   rysowania części przezroczystych (manimgl zapisuje głębokość także przy zerowej
+   nieprzezroczystości). Reguła: części zostające rysowane w kolejności, jaką będą miały po
+   zmianie (nieprzezroczyste wiązania, nieprzezroczyste site'y, przezroczyste wiązania,
+   przezroczyste site'y; zmieniająca się część według tego, w co się zmienia), potem
+   pomocnicze, na końcu części znikające całkiem — niewidoczne nikogo nie zasłaniają, więc ich
+   usunięcie nie zmienia obrazu (runda 7).
+5. `GrowSupercell`: kopie przylatują z zewnątrz (`distance`, ułamek przesunięcia kopii)
+   i dokują; ich wiązania są od początku przyczepione do obu atomów i rozciągają się
+   (`_Follow`: kształt wiązania rozciągnięty wzdłuż osi i obrócony na odcinek między bieżącymi
+   środkami atomów, grubość bez zmian).
+6. Strona postępów: kod sceny przy każdym demie i zwijane aktualizacje.
+
+Akceptacja:
+1. `NaClDefect` (budowa bez punktów, potem wektory), `NaClVacancies`, `NaClSupercell` do mp4
+   1080p; kryształ jednym obiektem po każdej animacji.
+2. Testy: punkty domyślnie wyłączone; `atom_animation`/`bond_animation` wywołane dla każdej
+   części (też w `GrowSupercell`); strzałki rosną od początku, grot na punkcie sieci,
+   płaszczyzna strzałki zawiera wektor, a jej szerokość leży w poprzek linii wzroku; nowe
+   wiązania przed wygaszanymi; wiązania kopii widoczne w trakcie dokowania i łączą bieżące
+   środki atomów; obraz ostatniej klatki = obraz po animacji (0 pikseli) dla 9 par wakancji,
+   3 podstawień obok wakancji, `keep=True` i `keep_points=True` (runda 7).
+3. Próba prelegenta.
+
 ## F6 — Studio minimalne (D15, D6; zaraz po F1)
 
 - Okno ImGui (imgui-bundle) z widokiem manimgl (wzór: ImGui z manimgl w manim-cue). Widok

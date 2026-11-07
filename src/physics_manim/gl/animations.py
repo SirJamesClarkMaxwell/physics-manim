@@ -13,18 +13,22 @@ import numpy as np
 from manimlib import (
     BLUE,
     GREEN,
+    ORIGIN,
     OUT,
     RED,
+    RIGHT,
+    UP,
     WHITE,
     YELLOW,
+    Animation,
     AnimationGroup,
-    Cone,
+    Arrow,
     FadeIn,
     FadeOut,
     Group,
+    GrowFromCenter,
     GrowFromPoint,
     LaggedStart,
-    Line3D,
     Mobject,
     Sphere,
     Succession,
@@ -32,8 +36,9 @@ from manimlib import (
     Transform,
     UpdateFromAlphaFunc,
 )
+from manimlib.utils.space_ops import rotation_between_vectors
 
-from physics_manim.gl.structure import Structure, _face_camera, _hex, _see_through
+from physics_manim.gl.structure import Structure, _draw_rank, _face_camera, _hex
 
 
 def _far_end(structure: Structure, key, site_id: int) -> np.ndarray:
@@ -112,17 +117,75 @@ def _drawn(mob: Mobject) -> bool:
     return any(part.has_points() for part in mob.get_family())
 
 
-def _arrow(start, end, color, width: float = 0.05, tip: float = 0.28) -> Group:
-    """A solid 3D arrow (cylinder and cone) in scene units; reads from any camera angle."""
-    start, end = np.asarray(start, dtype=float), np.asarray(end, dtype=float)
-    length = np.linalg.norm(end - start)
-    unit = (end - start) / length
-    tip = min(tip, 0.4 * length)
-    head = Cone(height=tip, radius=1.8 * width, axis=unit, resolution=(24, 2), color=color)
-    apex = head.get_points()[np.argmax(head.get_points() @ unit)]
-    head.shift(end - apex)
-    shaft = Line3D(start, end - 0.9 * tip * unit, width=width, resolution=(12, 2), color=color)
-    return Group(shaft, head)
+def _flat_arrow(start, vector, color, frame=None) -> Arrow:
+    """A flat arrow from ``start`` along ``vector`` (scene units) that keeps turning about its
+    own axis to face the camera. ``arrow.fraction`` (0–1) is the drawn part of its length."""
+    length = float(np.linalg.norm(vector))
+    arrow = Arrow(ORIGIN, length * RIGHT, buff=0, fill_color=color, thickness=4.5)
+    arrow.flat_points = arrow.get_points().copy()
+    arrow.start, arrow.vector = np.asarray(start, dtype=float), np.asarray(vector, dtype=float)
+    arrow.fraction, arrow.frame = 1.0, frame
+    _face_arrow(arrow)
+    arrow.add_updater(_face_arrow)
+    return arrow
+
+
+def _face_arrow(arrow: Arrow) -> None:
+    unit = arrow.vector / np.linalg.norm(arrow.vector)
+    view = OUT if arrow.frame is None else arrow.frame.get_orientation().as_matrix() @ OUT
+    side = np.cross(view, unit)
+    if np.linalg.norm(side) < 1e-6:  # looking straight along the arrow
+        side = np.cross(unit, RIGHT if abs(unit[0]) < 0.9 else UP)
+    side /= np.linalg.norm(side)
+    axes = np.array([unit, side, np.cross(unit, side)])
+    arrow.set_points(arrow.start + max(arrow.fraction, 1e-3) * (arrow.flat_points @ axes))
+
+
+def _segment_map(before, after) -> np.ndarray:
+    """Matrix taking the segment ``before`` onto ``after``: stretched along its own direction
+    only (a bond keeps its thickness), then turned."""
+    l0, l1 = np.linalg.norm(before), max(np.linalg.norm(after), 1e-6)
+    u0 = before / l0
+    stretch = np.identity(3) + (l1 / l0 - 1) * np.outer(u0, u0)
+    return rotation_between_vectors(u0, after / l1) @ stretch
+
+
+class _Follow(Animation):
+    """A bond's own animation (``animation``, e.g. ``GrowFromCenter(bond)``) played between two
+    atoms that move: each frame the animated shape, drawn where the bond ends up (``anchors``,
+    the final centres of its atoms), is stretched and turned onto the segment between their
+    current centres. Play it after the atoms' animations (in the same group) so it sees where
+    they are."""
+
+    def __init__(self, animation: Animation, ends, anchors, **kwargs):
+        self.inner = animation
+        self.ends = ends
+        self.anchors = [np.asarray(p, dtype=float) for p in anchors]
+        super().__init__(animation.mobject, **kwargs)
+
+    def begin(self) -> None:
+        self.inner.begin()
+        self._place()
+
+    def interpolate_mobject(self, alpha: float) -> None:
+        self.inner.interpolate(alpha)
+        self._place()
+
+    def update_mobjects(self, dt: float) -> None:
+        self.inner.update_mobjects(dt)
+
+    def finish(self) -> None:
+        self.inner.finish()
+        self._place()
+
+    def clean_up_from_scene(self, scene) -> None:
+        self.inner.clean_up_from_scene(scene)
+
+    def _place(self) -> None:
+        a0, b0 = self.anchors
+        a1, b1 = (getattr(m, "body", m).get_center() for m in self.ends)
+        matrix = _segment_map(b0 - a0, b1 - a1)
+        self.mobject.apply_points_function(lambda p: (p - a0) @ matrix.T + a1, about_point=ORIGIN)
 
 
 def _smooth(t: float) -> float:
@@ -196,9 +259,15 @@ class _Change(AnimationGroup):
     """Animation that swaps a structure's mobjects for a new model when it ends.
 
     ``preadd`` mobjects join the structure at the start (their own animation hides them until
-    it runs); the rest of ``change["new_..."]`` joins at the end. ``temporary`` helpers (rings)
-    are drawn after the structure, ``behind`` helpers (lattice) before it: manimgl does not sort
-    by depth, and a see-through part (even at zero opacity) hides what is drawn after it.
+    it runs); the rest of ``change["new_..."]`` joins at the end. ``temporary`` helpers (rings,
+    arrows) are drawn after the structure, ``behind`` helpers (lattice points) before it;
+    ``leaving`` are the old parts that fade out completely.
+
+    manimgl does not sort by depth, and a see-through part (even at zero opacity) hides what is
+    drawn after it behind it. So the parts that stay are drawn in the order
+    :meth:`Structure.see_through_last` gives them after the change (each changing part ranked
+    by what it turns into), helpers after them and the parts on their way out last: once
+    invisible those hide nothing, and dropping them at the end changes no pixel.
     """
 
     def __init__(
@@ -209,6 +278,7 @@ class _Change(AnimationGroup):
         preadd=(),
         temporary=(),
         behind=(),
+        leaving=(),
         **kwargs,
     ):
         self.structure = structure
@@ -216,25 +286,24 @@ class _Change(AnimationGroup):
         self.preadd = list(preadd)
         self.temporary = list(temporary)  # helpers dropped at the end
         self.behind = list(behind)
+        self.leaving = {id(m) for m in leaving}
         super().__init__(*animations, **kwargs)
         _own(self, structure)
 
     def begin(self) -> None:
-        # Draw order: lattice, static opaque parts, parts that change, helpers, and static
-        # see-through parts last, so none of them hides a moving part behind it.
-        changing = [*self.change["old_sites"].values(), *self.change["old_bonds"].values()]
-        moving = {id(m) for m in changing}
-        static = [m for m in self.structure.submobjects if id(m) not in moving]
-        self.structure.set_submobjects(
-            [
-                *self.behind,
-                *[m for m in static if not _see_through(m)],
-                *changing,
-                *self.preadd,
-                *self.temporary,
-                *[m for m in static if _see_through(m)],
-            ]
-        )
+        change = self.change
+        becomes = {}  # changing part -> the mobject it turns into
+        for kind in ("sites", "bonds"):
+            for key, mob in change[f"old_{kind}"].items():
+                becomes[id(mob)] = change[f"new_{kind}"].get(key, mob)
+        old = [*change["old_bonds"].values(), *change["old_sites"].values()]
+        sites = {id(m) for m in [*self.structure.atoms.values(), *change["new_sites"].values()]}
+        sites |= {id(m) for m in change["old_sites"].values()}
+        static = [m for m in self.structure.submobjects if id(m) not in becomes]
+        staying = [*static, *self.preadd, *[m for m in old if id(m) not in self.leaving]]
+        staying.sort(key=lambda m: _draw_rank(becomes.get(id(m), m), id(m) in sites))
+        leaving = [m for m in old if id(m) in self.leaving]
+        self.structure.set_submobjects([*self.behind, *staying, *self.temporary, *leaving])
         super().begin()
 
     def clean_up_from_scene(self, scene) -> None:
@@ -286,7 +355,7 @@ class CreateVacancy(_Change):
         def far(key):
             return _far_end(structure, key, site_id)
 
-        preadd, temporary = [], []
+        preadd, temporary, leaving = [], [], []
         if bonds == "regrow":
             bonds_out = [m.animate.scale(1e-3, about_point=far(k)) for k, m in old_bonds.items()]
             bonds_in = [GrowFromPoint(m, far(k)) for k, m in new_bonds.items()]
@@ -295,6 +364,7 @@ class CreateVacancy(_Change):
             bonds_out = [_vanish(m) for m in old_bonds.values()]
             bonds_in = [FadeIn(m) for m in new_bonds.values()]
             preadd += new_bonds.values()
+            leaving += old_bonds.values()
         else:
             bonds_out = [
                 Transform(m, new_bonds[k].copy()) if k in new_bonds else _vanish(m)
@@ -303,6 +373,7 @@ class CreateVacancy(_Change):
             fresh = [m for k, m in new_bonds.items() if k not in old_bonds]
             bonds_in = [FadeIn(m) for m in fresh]
             preadd += fresh
+            leaving += [m for k, m in old_bonds.items() if k not in new_bonds]
         if how == "morph":
             atom_out, extras = _morph_site(old_atom, ghost)
             atom_in = []
@@ -312,6 +383,7 @@ class CreateVacancy(_Change):
             atom_out = [_vanish(old_atom, shift=rise, scale=0.4)]
             atom_in = [FadeIn(ghost, scale=0.6)]
             preadd.append(ghost)
+            leaving.append(old_atom)
         if how == "lift":
             phases = [_lagged(*bonds_out, lag_ratio=0.1)] if bonds_out else []
             phases += [*atom_out, AnimationGroup(*atom_in, *bonds_in, lag_ratio=0.15)]
@@ -329,6 +401,7 @@ class CreateVacancy(_Change):
             timeline,
             preadd=preadd,
             temporary=temporary,
+            leaving=leaving,
             run_time=run_time,
             **kwargs,
         )
@@ -371,7 +444,8 @@ class Substitute(_Change):
             for key in change["old_bonds"]
             if key in change["new_bonds"]
         ]
-        gone = [_vanish(m) for k, m in change["old_bonds"].items() if k not in change["new_bonds"]]
+        leaving = [m for k, m in change["old_bonds"].items() if k not in change["new_bonds"]]
+        gone = [_vanish(m) for m in leaving]
         added = [m for k, m in change["new_bonds"].items() if k not in change["old_bonds"]]
         preadd = list(added)
         if how == "fade":
@@ -380,6 +454,7 @@ class Substitute(_Change):
                 _vanish(old_atom, shift=step), FadeIn(new_atom, shift=step), lag_ratio=lag_ratio
             )
             preadd.append(new_atom)
+            leaving.append(old_atom)
             atom, extras = [atom], []
         else:
             atom, extras = _morph_site(old_atom, new_atom)
@@ -401,27 +476,39 @@ class Substitute(_Change):
             AnimationGroup(*parts),
             preadd=preadd,
             temporary=temporary,
+            leaving=leaving,
             run_time=run_time,
             **kwargs,
         )
 
 
-class GrowSupercell(_Change):
-    """Grow a periodic structure to a ``reps`` supercell: copies of the cell slide out of it
-    along the lattice vectors, image after image, each with its own bonds; the bonds that join
-    a copy to the ones already there appear as it lands. Bonds through the supercell boundary
-    (``periodic_bonds``) come last.
+def _unchanged(structure: Structure) -> dict:
+    return {"model": structure.model, **{k: {} for k in _CHANGE_KEYS}}
 
-    ``lag_ratio`` spaces the images. Site IDs of the original cell stay (image ``k`` gets
-    ``k * m + id``, ``m`` = largest ID + 1, as :meth:`Structure.repeat`), so later animations
-    can still address them.
+
+_CHANGE_KEYS = ("old_sites", "new_sites", "old_bonds", "new_bonds")
+
+
+class GrowSupercell(_Change):
+    """Grow a periodic structure to a ``reps`` supercell: copies of the cell fly in from
+    outside, image after image, and dock in place. Their bonds come with them and stay attached
+    to both atoms, stretching as a copy closes in on the atoms already there.
+
+    ``distance`` is how far out a copy starts, as a fraction of its offset from the original
+    cell; ``lag_ratio`` spaces the images. Bonds through the supercell boundary
+    (``periodic_bonds``) appear last, with ``bond_animation`` (a callable taking the bond, e.g.
+    an animation class). Site IDs of the original cell stay (image ``k`` gets ``k * m + id``,
+    ``m`` = largest ID + 1, as :meth:`Structure.repeat`), so later animations can still address
+    them.
     """
 
     def __init__(
         self,
         structure: Structure,
         reps=(2, 2, 2),
+        distance: float = 0.5,
         lag_ratio: float = 0.25,
+        bond_animation=GrowFromCenter,
         run_time: float = 4.0,
         **kwargs,
     ):
@@ -431,7 +518,13 @@ class GrowSupercell(_Change):
         stride = max(site.id for site in model.sites) + 1  # Structure.repeat's ID rule
         cell = np.array(model.cell)
         change = structure.replace_model(model.repeat(tuple(reps)))
-        # Each new bond arrives with the later of its two images; through the boundary: last.
+        new_model = change["model"]
+
+        def atom(site_id):
+            new = change["new_sites"]
+            return new[site_id] if site_id in new else structure.atoms[site_id]
+
+        # Each new bond comes with the later of its two images; through the boundary: last.
         arrival: dict = {}
         for key, mob in change["new_bonds"].items():
             if _drawn(mob):
@@ -441,30 +534,31 @@ class GrowSupercell(_Change):
         for k, image in enumerate(itertools.product(*(range(r) for r in reps))):
             if k == 0:
                 continue
-            shift = np.asarray(image, dtype=float) @ cell * structure.scale_factor
+            offset = np.asarray(image, dtype=float) @ cell * structure.scale_factor
             atoms = [change["new_sites"][k * stride + site.id] for site in model.sites]
-            slide = [FadeIn(a, shift=shift) for a in atoms if _drawn(a)]
-            join = []
-            for key, mob in arrival.get(k, []):
-                inside = key[0] // stride == key[1] // stride
-                if inside:
-                    slide.append(FadeIn(mob, shift=shift))
-                else:
-                    join.append(FadeIn(mob))
-            if slide or join:
-                images.append(AnimationGroup(_together(*slide), _together(*join), lag_ratio=1.0))
+            dock = [FadeIn(a, shift=-distance * offset) for a in atoms if _drawn(a)]
+            follow = [
+                _Follow(
+                    bond_animation(mob),
+                    (atom(key[0]), atom(key[1])),
+                    [structure.point(new_model.site(i).position) for i in key[:2]],
+                )
+                for key, mob in arrival.get(k, [])
+            ]
+            if dock or follow:
+                images.append(AnimationGroup(*dock, *follow))  # atoms first: bonds follow them
         kept = set(change["new_sites"]) & set(change["old_sites"])  # redrawn originals, if any
         swap, extras = [], []
         for i in kept:
             animations, more = _morph_site(change["old_sites"][i], change["new_sites"][i])
             swap += animations
             extras += more
-        gone = [_vanish(m) for m in change["old_bonds"].values()]
-        swap += [FadeIn(m) for _, m in arrival.get(0, [])]
+        gone = [_vanish(m) for m in change["old_bonds"].values()]  # through the old boundary
+        swap += [bond_animation(m) for _, m in arrival.get(0, [])]
         phases = [AnimationGroup(*gone, *swap)] if gone or swap else []
         phases.append(_lagged(*images, lag_ratio=lag_ratio))
         if None in arrival:
-            phases.append(AnimationGroup(*[FadeIn(m) for _, m in arrival[None]]))
+            phases.append(AnimationGroup(*[bond_animation(m) for _, m in arrival[None]]))
         added = [m for i, m in change["new_sites"].items() if i not in kept]
         super().__init__(
             structure,
@@ -472,52 +566,48 @@ class GrowSupercell(_Change):
             AnimationGroup(*phases, lag_ratio=1.0),
             preadd=[*added, *change["new_bonds"].values()],
             temporary=extras,
+            leaving=change["old_bonds"].values(),
             run_time=run_time,
             **kwargs,
         )
 
 
 class BuildFromBasis(_Change):
-    """Build a crystal on screen from a Bravais lattice and its atomic basis.
+    """Build a crystal on screen from its Bravais lattice and atomic basis: the basis atoms
+    appear lattice point after lattice point, then the bonds.
 
-    The lattice points appear with the lattice vectors (``lattice``, drawn as 3D arrows), the
-    basis atoms grow out of their lattice points one point after another, the bonds appear and
-    (unless ``keep_lattice``) the lattice fades. ``structure`` is the finished crystal (for
-    example from :func:`physics_manim.core.lattice.from_lattice`), not yet in the scene;
-    ``origins`` maps each site ID to its lattice point in Å.
+    ``structure`` is the finished crystal (for example from
+    :func:`physics_manim.core.lattice.from_lattice`), not yet in the scene; ``origins`` maps each
+    site ID to its lattice point in Å. ``atom_animation`` and ``bond_animation`` take a mobject
+    and return its animation, so an animation class (``FadeIn``, ``GrowFromCenter``, ...) works.
+    By default the atoms grow out of their own centre, or out of their lattice point when the
+    points are drawn.
 
-    Drawn lattice points are those inside the box spanned by the drawn atoms and by the points
-    that kept their whole basis. In a cut cluster some atoms hang on points outside that box;
-    they grow in place instead. The arrows start at the drawn point from which most of them end
-    on drawn points (the first such point in sorted order); an arrow may end past the fragment.
+    ``points=True`` draws the lattice points first (``point_color`` dots) and fades them at the
+    end unless ``keep_points``. Drawn points are those inside the box spanned by the drawn atoms
+    and by the points that kept their whole basis; in a cut cluster, atoms whose point lies
+    outside it grow in place. Lattice vectors are a separate animation,
+    :class:`ShowLatticeVectors`.
     """
 
     def __init__(
         self,
         structure: Structure,
         origins: dict,
-        lattice=None,
+        points: bool = False,
         point_color=WHITE,
-        keep_lattice: bool = False,
+        keep_points: bool = False,
+        atom_animation=None,
+        bond_animation=GrowFromCenter,
         lag_ratio: float = 0.15,
-        run_time: float = 6.0,
+        run_time: float | None = None,
         **kwargs,
     ):
         drawn = [s.id for s in structure.model.sites if _drawn(structure.atom(s.id))]
         by_point: dict = {}
         for site_id, origin in origins.items():
             by_point.setdefault(tuple(np.round(origin, 6)), []).append(site_id)
-        basis = max((len(ids) for ids in by_point.values()), default=0)
-        corners = [structure.model.site(i).position for i in drawn]
-        corners += [point for point, ids in by_point.items() if len(ids) == basis]
-        corners = np.array(corners, dtype=float).reshape(-1, 3)
-        # ponytail: an axis-aligned box; take a point filter if a lattice needs a finer cut.
-        low, high = corners.min(axis=0, initial=np.inf), corners.max(axis=0, initial=-np.inf)
-
-        def inside(point) -> bool:
-            return bool(np.all(point >= low - 1e-6) and np.all(point <= high + 1e-6))
-
-        shown = [point for point in sorted(by_point) if inside(np.array(point))]
+        shown = _points_inside(structure, drawn, by_point) if points else []
         dots = Group(
             *[
                 Sphere(radius=0.08, resolution=(16, 8), color=point_color)
@@ -526,80 +616,124 @@ class BuildFromBasis(_Change):
                 for point in shown
             ]
         )
-        arrows = Group()
-        if lattice is not None:
-            vectors = [np.asarray(v, dtype=float) for v in lattice]
-            targets = set(shown)
-
-            def reach(point) -> int:
-                return sum(tuple(np.round(np.add(point, v), 6)) in targets for v in vectors)
-
-            origin = np.array(max(shown, key=reach, default=(0.0, 0.0, 0.0)))
-            for vector, color in zip(vectors, (RED, GREEN, BLUE), strict=True):
-                ends = structure.point(origin), structure.point(origin + vector)
-                arrows.add(_arrow(*ends, color))
         grow = []
         for point, ids in sorted(by_point.items()):
             atoms = [i for i in ids if i in drawn]
             if not atoms:
                 continue
-            anchor = structure.point(np.array(point)) if point in shown else None
-            grow.append(
-                AnimationGroup(
-                    *[
-                        GrowFromPoint(
-                            structure.atom(i), structure.site_point(i) if anchor is None else anchor
-                        )
-                        for i in atoms
-                    ]
-                )
-            )
-        bonds = [FadeIn(m) for m in structure.bonds.values() if _drawn(m)]
-        lattice_mobjects = Group(dots, arrows)
-        # One animation drives the lattice for the whole run (in, hold, out): two animations on
-        # the same mobjects inside one group would overwrite each other every frame.
-        fade_in, fade_out = 0.15, (None if keep_lattice else 0.88)
+            if atom_animation is not None:
+                parts = [atom_animation(structure.atom(i)) for i in atoms]
+            else:
+                anchor = structure.point(np.array(point)) if point in shown else None
+                parts = [
+                    GrowFromPoint(
+                        structure.atom(i), structure.site_point(i) if anchor is None else anchor
+                    )
+                    for i in atoms
+                ]
+            grow.append(AnimationGroup(*parts))
+        bonds = [bond_animation(m) for m in structure.bonds.values() if _drawn(m)]
+        build = [_lagged(*grow, lag_ratio=lag_ratio), _together(*bonds)]
+        animations = []
+        if points:
+            # One animation drives the dots for the whole run (in, hold, out): two animations on
+            # the same mobjects inside one group would overwrite each other every frame.
+            fade_in, fade_out = 0.15, (None if keep_points else 0.88)
+            build.insert(0, _nothing(run_time=fade_in * 6))
+            if not keep_points:
+                build.append(_nothing())
 
-        def lattice_opacity(mob, alpha):
-            opacity = min(alpha / fade_in, 1.0)
-            if fade_out is not None and alpha > fade_out:
-                opacity = max(0.0, (1 - alpha) / (1 - fade_out))
-                if structure.submobjects[-1] is not arrows:
-                    # Fading over the finished crystal: draw it last (see _Change).
-                    structure.remove(dots, arrows).add(dots, arrows)
-            mob.set_opacity(opacity)
+            def opacity(mob, alpha):
+                level = min(alpha / fade_in, 1.0)
+                if fade_out is not None and alpha > fade_out:
+                    level = max(0.0, (1 - alpha) / (1 - fade_out))
+                    if structure.submobjects[-1] is not dots:
+                        # Fading over the finished crystal: draw the dots last (see _Change).
+                        structure.remove(dots).add(dots)
+                mob.set_opacity(level)
 
-        pause = _nothing(run_time=fade_in * 6)
-        phases = [pause, _lagged(*grow, lag_ratio=lag_ratio), _together(*bonds)]
-        if not keep_lattice:
-            phases.append(_nothing())
-        build = AnimationGroup(*phases, lag_ratio=1.0)
-        show_lattice = UpdateFromAlphaFunc(
-            lattice_mobjects, lattice_opacity, run_time=build.run_time
-        )
-        nothing = {
-            "model": structure.model,
-            "old_sites": {},
-            "new_sites": {},
-            "old_bonds": {},
-            "new_bonds": {},
-        }
-        self.lattice_mobjects = lattice_mobjects
-        self.keep_lattice = keep_lattice
+            timeline = AnimationGroup(*build, lag_ratio=1.0)
+            animations.append(UpdateFromAlphaFunc(dots, opacity, run_time=timeline.run_time))
+        else:
+            timeline = AnimationGroup(*build, lag_ratio=1.0)
+        self.dots, self.keep_points = dots, keep_points
         super().__init__(
             structure,
-            nothing,
-            show_lattice,
-            build,
-            behind=[dots, arrows],
+            _unchanged(structure),
+            *animations,
+            timeline,
+            behind=[dots],
+            run_time=run_time or (6.0 if points else 4.0),
+            **kwargs,
+        )
+
+    def clean_up_from_scene(self, scene) -> None:
+        super().clean_up_from_scene(scene)
+        if self.keep_points:
+            scene.bring_to_back(self.dots)  # drawn before the crystal, as during the animation
+
+
+def _points_inside(structure: Structure, drawn, by_point) -> list:
+    """Lattice points inside the box of the drawn atoms and of the points with a whole basis."""
+    basis = max((len(ids) for ids in by_point.values()), default=0)
+    corners = [structure.model.site(i).position for i in drawn]
+    corners += [point for point, ids in by_point.items() if len(ids) == basis]
+    corners = np.array(corners, dtype=float).reshape(-1, 3)
+    # ponytail: an axis-aligned box; take a point filter if a lattice needs a finer cut.
+    low = corners.min(axis=0, initial=np.inf) - 1e-6
+    high = corners.max(axis=0, initial=-np.inf) + 1e-6
+    return [p for p in sorted(by_point) if np.all(low <= p) and np.all(np.array(p) <= high)]
+
+
+class ShowLatticeVectors(_Change):
+    """Lattice vectors as flat arrows from the lattice point ``origin`` (Å), each turning about
+    its own axis to face the camera. They grow out of their start, stay, and shrink back into
+    it; ``keep=True`` leaves them in the scene (``animation.arrows``) once grown.
+    """
+
+    def __init__(
+        self,
+        structure: Structure,
+        lattice,
+        origin=(0.0, 0.0, 0.0),
+        colors=(RED, GREEN, BLUE),
+        keep: bool = False,
+        run_time: float = 3.0,
+        **kwargs,
+    ):
+        start = structure.point(np.asarray(origin, dtype=float))
+        scale = structure.scale_factor
+        arrows = Group(
+            *[
+                _flat_arrow(start, np.asarray(v, dtype=float) * scale, c, structure.frame)
+                for v, c in zip(lattice, colors, strict=False)
+            ]
+        )
+        arrows.apply_depth_test()
+
+        def grow(mob, alpha):
+            if keep:
+                fraction = min(alpha / 0.5, 1.0)
+            else:
+                fraction = min(alpha / 0.3, 1.0, (1 - alpha) / 0.3)
+            for arrow in mob.submobjects:
+                arrow.fraction = _smooth(max(fraction, 0.0))
+                _face_arrow(arrow)
+
+        self.arrows, self.keep = arrows, keep
+        super().__init__(
+            structure,
+            _unchanged(structure),
+            UpdateFromAlphaFunc(arrows, grow),
+            temporary=[arrows],
             run_time=run_time,
             **kwargs,
         )
 
     def clean_up_from_scene(self, scene) -> None:
         super().clean_up_from_scene(scene)
-        if self.keep_lattice:
-            scene.add(self.lattice_mobjects)
+        if self.keep:
+            scene.add(self.arrows)
 
 
 __all__ = [
@@ -609,6 +743,7 @@ __all__ = [
     "BuildFromBasis",
     "CreateVacancy",
     "GrowSupercell",
+    "ShowLatticeVectors",
     "ShowNeighbors",
     "Substitute",
 ]
