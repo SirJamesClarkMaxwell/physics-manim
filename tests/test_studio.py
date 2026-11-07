@@ -606,3 +606,90 @@ def test_profile_judges_the_median_and_the_slow_frames():
     stutter = [5.0] * 90 + [200.0] * 10  # the median is fine, one frame in ten is not
     assert not module.judge(stutter, (16.7, 33.3))["ok"]
     assert module.judge([300.0, *steady], (16.7, 33.3))["first"] == 300.0
+
+
+# --- round 13 ------------------------------------------------------------------------------
+
+
+def test_a_failed_rebuild_leaves_the_shown_structure_as_it_was(poscar, monkeypatch):
+    config = Document.open(poscar).config
+    shown = Structure.from_config(config)
+    rgba = shown.atoms[0].data["rgba"].copy()
+    inputs = shown.atoms[0].inputs
+    recoloured = doc.set_style(config, "sites", [0], color=(0.0, 1.0, 0.0))
+    recoloured = doc.set_style(recoloured, "sites", [1], radius=0.9)  # site 1 is built anew
+
+    def broken(self, site, *rest):
+        raise RuntimeError("no label")
+
+    monkeypatch.setattr(Structure, "_make_site", broken)
+    with pytest.raises(RuntimeError):
+        Structure.from_config(recoloured, reuse=shown)
+    assert (shown.atoms[0].data["rgba"] == rgba).all() and shown.atoms[0].inputs == inputs
+    assert shown.submobjects  # it still has its parts
+
+
+def test_a_line_in_front_wins_over_a_line_behind(view):
+    from manimlib import Line
+
+    view.look_along(2, 1)  # camera above, looking down z
+    front = Line((-3.0, 0.0, 1.0), (1.0, 0.0, 1.0))
+    back = Line((-1.0, 0.0, 0.0), (1.0, 0.0, 0.0))
+    front.ends, back.ends = ((-3.0, 0.0, 1.0), (1.0, 0.0, 1.0)), ((-1.0, 0.0, 0.0), (1.0, 0.0, 0.0))
+    origin = view.frame.get_implied_camera_location()
+    ray = view.frame.from_fixed_frame_point((0.0, 0.0, 0.0)) - origin
+    near, far = (view._near_line(0.0, 0.0, line, origin, ray) for line in (front, back))
+    assert near is not None and far is not None and near < far
+
+
+def test_an_outline_moved_by_an_animation_faces_the_camera_again(poscar):
+    config = doc.make_vacancies(Document.open(poscar).config, [2])
+    structure = Structure.from_config(config)
+    group = structure.atoms[2]
+    outline = next(part for part in group.submobjects if part is not group.body)
+    where = outline.get_center().copy()
+    outline.shift((0.0, 2.0, 0.0))  # as a Transform to a moved target would leave it
+    group.update(0)
+    assert np.allclose(outline.get_center(), where)
+
+
+def test_opening_another_document_selects_nothing(poscar, xyz):
+    from physics_manim.studio.app import Studio
+
+    studio = Studio()
+    studio.open(str(poscar))
+    studio.selection, studio.bond_selection, studio.volume = {1}, {(0, 1, (0, 0, 0))}, "box 1"
+    studio.open(str(xyz))
+    assert not studio.selection and not studio.bond_selection and studio.volume is None
+    studio.selection, studio.volume = {0, 99}, "gone"
+    studio.prune_selection()
+    assert studio.selection == {0} and studio.volume is None
+
+
+def test_save_checks_the_source_even_when_its_structure_is_known(poscar, tmp_path):
+    config = Document.open(poscar).config
+    config.structure()  # kept by the config from now on
+    ase.io.write(poscar, bulk("Si", "diamond", a=5.43, cubic=True), format="vasp")
+    with pytest.raises(ValueError, match="changed"):
+        configs.save(config, tmp_path / "scene.yaml")
+
+
+def test_style_sheet_reads_a_layer_changed_in_place():
+    from physics_manim.core.structure import Site
+    from physics_manim.core.style import Style, StyleLayer, StyleSheet
+
+    layer = StyleLayer(species={"C": Style(radius=0.5)})
+    sheet = StyleSheet((layer,))
+    carbon = Site(id=0, species="C", position=(0.0, 0.0, 0.0))
+    assert sheet.site(carbon).radius == 0.5
+    layer.species["C"] = Style(radius=1.0)
+    assert sheet.site(carbon).radius == 1.0
+
+
+def test_moving_the_light_draws_again(view, poscar):
+    view.show(Document.open(poscar).config)
+    view.render()
+    drawn = view.revision
+    view.camera.light_source.move_to((5.0, -3.0, 2.0))
+    view.render()
+    assert view.revision == drawn + 1

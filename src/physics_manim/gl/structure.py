@@ -125,9 +125,8 @@ def _face_camera(group: Mobject) -> None:
     # Writing the same points again would still mark the whole structure as changed, and
     # manimgl would then re-read every part's data before the next frame.
     state = (rotation.tobytes(), scale, centre.tobytes(), tuple(map(id, group.submobjects)))
-    if getattr(group, "faced", None) == state:
-        return
-    group.faced = state
+    if getattr(group, "faced", None) == (state, _billboard_boxes(group)):
+        return  # nothing moved, and nothing else (an animation) moved the billboards
     for billboard in group.submobjects:
         if billboard is body:
             continue
@@ -135,6 +134,13 @@ def _face_camera(group: Mobject) -> None:
             flat = getattr(part, "flat_points", None)
             if flat is not None and len(flat) == part.get_num_points():
                 part.set_points(flat * scale @ rotation.T + centre)
+    group.faced = (state, _billboard_boxes(group))
+
+
+def _billboard_boxes(group: Mobject) -> tuple[bytes, ...]:
+    """Where a site's outline and label are (bounding boxes): changed by anything but
+    :func:`_face_camera`, they are faced again."""
+    return tuple(b.get_bounding_box().tobytes() for b in group.submobjects if b is not group.body)
 
 
 @cache
@@ -320,6 +326,7 @@ class Structure(Group):
         self.atoms: dict[int, Mobject] = {}
         self.bonds: dict[core.BondKey, Mobject] = {}
         self._spare = self._spare_parts(reuse)
+        self._settle = []  # changes to parts taken over, made once every part is built
         for site in model.sites:
             self.atoms[site.id] = self.make_site(site)
         inputs = (model, self.rules, periodic_bonds)  # all the bond search depends on
@@ -329,7 +336,13 @@ class Structure(Group):
         self.found_bonds = found
         for bond in found[1]:
             self.bonds[bond.key] = self.make_bond(model, bond)
-        self._spare = {}
+        # Built: only now change parts the old structure still shows (a build that fails
+        # above leaves it as it was).
+        for mob, inputs, paint in self._settle:
+            if paint is not None:
+                paint(mob)
+            mob.inputs = inputs
+        self._spare, self._settle = {}, []
         if reuse is not None:  # manimgl keeps parents: the old structure lets go of its parts
             _set_parts(reuse, [])
         _set_parts(self, [*self.atoms.values(), *self.bonds.values()])
@@ -351,14 +364,18 @@ class Structure(Group):
         spare.update({("bond", k): mob for k, mob in reuse.bonds.items()})
         return spare
 
-    def _part(self, key, inputs: tuple, build, repaint) -> Mobject:
+    def _part(self, key, inputs: tuple, build, paint, paintable=None) -> Mobject:
         """The part ``key`` from ``inputs = (shape, paint)``: a spare one built from the same
-        inputs; one of the same shape given the new paint (``repaint(mob)`` true when it could:
-        a repainted part keeps its GPU buffers); or ``build()``."""
+        inputs; one of the same shape (``paintable(mob)``, by default any) to be given the new
+        paint by ``paint(mob)`` once the whole structure is built (it keeps its GPU buffers);
+        or ``build()``."""
         mob = self._spare.pop(key, None)
         old = getattr(mob, "inputs", None)
-        if old == inputs or (old is not None and old[0] == inputs[0] and repaint(mob)):
-            mob.inputs = inputs
+        if old == inputs:
+            self._settle.append((mob, inputs, None))
+            return mob
+        if old is not None and old[0] == inputs[0] and (paintable is None or paintable(mob)):
+            self._settle.append((mob, inputs, paint))
             return mob
         mob = self.match_scene(build())
         mob.inputs = inputs
@@ -427,17 +444,13 @@ class Structure(Group):
         masked = site.id in self.masked
         shape = (site, replace(style, color=None), tex, masked)
 
-        def repaint(mob) -> bool:  # a bare body only; outline and label take the colour too
-            if hasattr(mob, "body") or style.mode == "wireframe":
-                return False
-            mob.set_color(_hex(style.color))  # opacity stays
-            return True
-
         return self._part(
             ("site", site.id),
             (shape, style.color),
             lambda: self._make_site(site, style, tex, masked),
-            repaint,
+            lambda mob: mob.set_color(_hex(style.color)),  # opacity stays
+            # a bare body only: an outline and a label take the colour too
+            lambda mob: not hasattr(mob, "body") and style.mode != "wireframe",
         )
 
     def make_bond(self, model: core.Structure, bond: core.Bond) -> Mobject:
@@ -447,10 +460,9 @@ class Structure(Group):
         shape = (bond, style, tuple(t for t, _ in paint), masked, ends)
         opacity = style.opacity if style.opacity is not None else 1.0
 
-        def repaint(mob) -> bool:  # same pieces: each takes its colours from the new stops
+        def repaint(mob) -> None:  # same pieces: each takes its colours from the new stops
             for piece in mob.submobjects:
                 self._paint_piece(piece, paint, opacity)
-            return True
 
         return self._part(
             ("bond", bond.key),

@@ -193,25 +193,25 @@ class StyleSheet:
     layers: tuple[StyleLayer, ...]
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "_picked", {})  # the layers never change: resolve each once
+        object.__setattr__(self, "_merged", {})  # styles found -> their merge (the slow part)
 
     def _pick(self, category: str, key: str | None, *more: tuple[str, str | None]) -> Style:
         """Walk the layers weakest first; in each, every ``(category, key)`` in order, its
         ``default`` entry before the specific one. Layer beats category and specificity."""
-        memo = (category, key, more)
-        if memo not in self._picked:
-            self._picked[memo] = self._walk(category, key, *more)
-        return self._picked[memo]
-
-    def _walk(self, category: str, key: str | None, *more: tuple[str, str | None]) -> Style:
-        result = Style()
-        for layer in self.layers:
-            for name, entry in ((category, key), *more):
-                table = getattr(layer, name)
-                for k in (DEFAULT, entry):
-                    if k in table:
-                        result = table[k].over(result)
-        return result
+        found = tuple(
+            getattr(layer, name).get(k)
+            for layer in self.layers
+            for name, entry in ((category, key), *more)
+            for k in (DEFAULT, entry)
+        )
+        merged = self._merged.get(found)
+        if merged is None:
+            merged = Style()
+            for style in found:
+                if style is not None:
+                    merged = style.over(merged)
+            self._merged[found] = merged
+        return merged
 
     def site(self, site: Site) -> Style:
         """Final site style. A vacancy starts from its removed element's style (so it keeps that

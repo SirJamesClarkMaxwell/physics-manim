@@ -48,13 +48,17 @@ class Source:
         path = Path(path).resolve()
         return cls(path, _sha256(path), format, frame)
 
-    def read(self) -> Structure:
+    def check(self) -> None:
+        """Raise if the file is no longer the one the config was written for."""
         actual = _sha256(self.path)
         if actual != self.sha256:
             raise ValueError(
                 f"{self.path} changed since the config was written "
                 f"(sha256 {actual}, expected {self.sha256}); site IDs may no longer match"
             )
+
+    def read(self) -> Structure:
+        self.check()
         kwargs = {}
         if self.format is not None:
             kwargs["format"] = self.format
@@ -433,6 +437,7 @@ def from_dict(data: dict, base_dir: Path) -> SceneConfig:
 
 
 def save(config: SceneConfig, path: str | Path) -> None:
+    config.source.check()  # the structure may be cached from an earlier read
     config.validate()
     path = Path(path)
     text = yaml.safe_dump(to_dict(config, path.parent), sort_keys=False, allow_unicode=True)

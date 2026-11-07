@@ -163,6 +163,9 @@ class Studio:
             return
         self.document, self.selection, self.shown, self.message = document, set(), None, ""
         self.form = None
+        self.bond_selection, self.volume, self.hover, self.hover_key = set(), None, None, None
+        self.dragging = self.gizmo_drag = self.box_start = None
+        self.nav_drag = False
 
     def save(self, ask: bool = False) -> None:
         if self.document is None:
@@ -192,6 +195,7 @@ class Studio:
         document = self.document
         if document is None:
             return
+        self.prune_selection()
         if document.preview is not None and not (
             imgui.is_any_mouse_down() or imgui.is_any_item_active()
         ):
@@ -237,6 +241,21 @@ class Studio:
                 self.selection, self.bond_selection, self.volume = set(), set(), None
         elif key(imgui.Key.home) and self.view is not None:
             self.view.home()
+
+    def prune_selection(self) -> None:
+        """After undo, redo or an edit, drop selected sites, bonds and a volume the config no
+        longer has (a later Delete must not hit something of the same name)."""
+        config = self.document.config
+        if getattr(self, "pruned", None) is config:
+            return
+        self.pruned = config
+        self.selection &= {s.id for s in config.structure().sites}
+        if self.bond_selection:
+            found = config.structure().bonds(config.bonds)
+            found += config.structure().vacancy_bonds(config.bonds)
+            self.bond_selection &= {b.key for b in found}
+        if self.volume not in {v.name for v in config.hide_volumes}:
+            self.volume = None
 
     def menus(self) -> None:
         if imgui.begin_menu("File"):

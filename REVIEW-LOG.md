@@ -1112,3 +1112,242 @@ Wszystkie 5 przyjęte, każde z testem regresji (`tests/test_volumes.py`).
 Poza recenzją: dwa testy obrazów w `test_studio.py` dopuszczają różnicę 2 poziomów na 255
 (krawędzie MSAA potrafią się zaokrąglić inaczej między renderami; raz na kilka przebiegów).
 
+## Runda 12 — codex, 2026-11-08: plan F6c i narzędzie pomiaru
+
+Recenzent: `codex exec -s read-only`. Zakres: nowa sekcja F6c w `PLAN.md` (uwagi prelegenta
+po pierwszym uruchomieniu studia: FPS, styl DS, zaznaczanie wiązań i obszarów, narzędzia DS,
+obraz na cały panel), pierwsza wersja `tools/studio_profile.py`, kod studia jako punkt
+wyjścia. Odpowiedź poniżej bez zmian.
+
+1. **[WAZNE] Narzędzie zalicza przekroczenie wymaganego p95.**
+
+   **Dowód:** `PLAN.md:519–520` wymaga mediany ≤16,7 ms i p95 ≤33 ms. `tools/studio_profile.py:176–177` oblicza oba, ale `slow` zależy wyłącznie od mediany.
+
+   **Konsekwencja:** faza z medianą 12 ms i p95 200 ms przejdzie akceptację mimo widocznych zacięć.
+
+   **Poprawka:** sprawdzać oba progi. Dodać mały test oceny wyników na sztucznych próbkach, w tym przypadek przekroczenia wyłącznie p95.
+
+2. **[WAZNE] „Przeciąganie” mierzy inny przebieg edycji i historii niż rzeczywisty suwak.**
+
+   **Dowód:** `tools/studio_profile.py:115–124` wywołuje `studio.act()` co klatkę, bez naciśnięcia myszy i aktywowania kontrolki. Następnie `Studio.frame()` (`app.py:181–185`) zatwierdza podgląd, gdy żaden przycisk ani widżet nie jest aktywny.
+
+   **Konsekwencja:** zamiast jednego kroku undo powstają kolejne zatwierdzenia. Pomiar obejmuje inną pracę dokumentu i omija obsługę widżetu, aktywację, zwolnienie oraz rzeczywiste opóźnienie między ruchem myszy a obrazem.
+
+   **Poprawka:** przeciągać rzeczywiste kontrolki silnikiem ImGui; sprawdzić zmianę wartości i dokładnie jeden krok undo. Obecny wariant pozostawić co najwyżej jako osobny pomiar ciągłych zmian przez API.
+
+3. **[WAZNE] Nazwy faz nie dowodzą wykonania mierzonej interakcji; błędy mogą dać sukces.**
+
+   **Dowód:** `studio_profile.py:103–110` ustawia `studio.volume`, ale nie aktywuje zakładki „Volumes”. Panele „Bonds”, „Source” i „Volumes” dzielą dock (`app.py:656–658`). Skrypt nie sprawdza aktywnej zakładki, zmiany orientacji, skuteczności edycji ani ukończenia testu. `Studio.act()` przechwytuje błędy (`app.py:84–85`), a profil jedynie drukuje `studio.message` przed zwróceniem wyniku.
+
+   **Konsekwencja:** „edytor obszaru” może być niewidoczny, a szybka, odrzucona edycja może poprawić wynik. Wyjątek pod koniec ostatniej fazy nie musi spowodować kodu 1, jeśli próbki już istnieją.
+
+   **Poprawka:** jawnie aktywować mierzone panele, potwierdzać efekty interakcji, wymagać znacznika ukończenia i braku błędów. Dla konfiguracji bez obszaru oznaczać fazę jako nieobsługiwaną albo przygotować wymagany obszar — obecnie brak fazy zawsze oznacza porażkę.
+
+4. **[WAZNE] Pomiar usuwa koszty rozpoczęcia interakcji i nie mierzy czasu wyświetlenia klatki.**
+
+   **Dowód:** `studio_profile.py:67–70` mierzy odstęp między wejściami do `show_gui`, a `:171` usuwa pierwsze dwie próbki każdej fazy. Pierwsza zmiana może uruchamiać budowę części, inicjalizację shaderów i cache. Wyłączenie vsync/idling (`:39–40`) usuwa ograniczenia harmonogramu, ale nie dodaje pomiaru zakończenia pracy GPU ani prezentacji. `--cprofile` działa podczas tego samego pomiaru i oceny progów.
+
+   **Konsekwencja:** wynik opisuje przepustowość pętli aplikacji w warunkach testowych. Nie potwierdza czasu reakcji widocznego dla użytkownika; pojedynczy długi zastój może zniknąć zarówno przez odrzucenie próbek, jak i przez percentyl.
+
+   **Poprawka:** osobno raportować rozgrzaną medianę/p95 oraz pierwszą reakcję i maksimum. Przypisywać odstęp do fazy poprzedniej klatki. Oddzielić przebieg diagnostyczny z profilerem od przebiegu akceptacyjnego; dodać próbę z normalnymi ustawieniami prezentacji. Nie opisywać pomiaru panelu jako czasu GPU.
+
+5. **[WAZNE] Cel wydajności obejmuje za małą scenę i nie określa warunków po zmianie FBO.**
+
+   **Dowód:** `PLAN.md:551–552` wymaga wyłącznie `nacl.yaml`; profil wymusza jedno okno 1600×960 (`studio_profile.py:43`). Tymczasem `SPEC.md:20–22` wskazuje około 1000 atomów, a `reports/B1.md` dokumentuje 1000 atomów i 2000 wiązań. F6c pkt 3 uzależni liczbę renderowanych pikseli od panelu i DPI.
+
+   **Konsekwencja:** optymalizacja może przejść dla 64 jonów, a nadal blokować typową większą strukturę. Ten sam rozmiar logiczny okna przy większym DPI zwiększy koszt GPU.
+
+   **Poprawka:** dołączyć scenę B1 lub odpowiednik 500–1000 atomów z wiązaniami periodycznymi. Określić dla niej próg, sprzęt odniesienia, MSAA i rzeczywisty rozmiar FBO. Sprawdzić co najmniej dwa rozmiary panelu i skalowanie DPI; raportować również liczbę widocznych atomów i części wiązań.
+
+6. **[WAZNE] Warunek „kamera stoi” jest niewystarczający dla optymalizacji billboardów.**
+
+   **Dowód:** diagnoza `PLAN.md:516–518` ma oparcie w kodzie: `_face_camera()` zapisuje punkty bezwarunkowo (`gl/structure.py:117–131`); `note_changed_data()` propaguje zmianę do rodziców (`manimlib/mobject/mobject.py:205–209`), a `render()` ponownie zbiera dane całej rodziny (`:2028–2036`, `:2053–2056`). Jednak `_face_camera()` zależy także od środka i szerokości bryły oraz `flat_points`, nie tylko orientacji kamery.
+
+   **Konsekwencja:** dosłowne wykonanie pkt 2c pozostawi obrys lub etykietę w starym miejscu podczas przesunięcia, skalowania albo morphu atomu przy nieruchomej kamerze.
+
+   **Poprawka:** pomijać zapis dopiero przy niezmienionych wszystkich wejściach billboardu. Dodać przypadki ruchu i skalowania bryły oraz wymiany etykiety przy stałej kamerze. Liczb „492 bryły” i „1,7 ms” nie traktować jako stałych właściwości sceny — raportować je z konkretnego przebiegu.
+
+7. **[WAZNE] „Szablony — testy F1/F6b bez zmian” nie sprawdza równoważności geometrii ani topologii.**
+
+   **Dowód:** `Surface` przechowuje `point`, `du_point`, `dv_point` jako float32 i osobne `triangle_indices` (`manimlib/mobject/types/surface.py:29–35`, `:73–120`). Próba bez okna: sfera o promieniu 0,37 i przeskalowana sfera jednostkowa różniły się w każdym z trzech pól maksymalnie o **2,384×10⁻⁷**. Druga próba: po `Sphere(resolution=(12,6)).become(Sphere(resolution=(24,12)))` obiekt miał 288 rekordów danych, ale nadal rozdzielczość `(12,6)` i maksymalny indeks 71 zamiast 287. `Mobject.become()` nie kopiuje tych metadanych (`mobject.py:718–740`).
+
+   **Konsekwencja:** zgodność matematyczna przekształcenia nie gwarantuje identycznego obrazu, zwłaszcza normalnych. Istniejący problem topologii przy `become`/`Transform` nie zostanie wykryty samymi testami statycznych końców.
+
+   **Poprawka:** porównać nowy builder z dotychczasowym: trzy pola punktowe, normalne, indeksy, gradienty i obrazy dla kilku promieni oraz kierunków walca. Określić tolerancję pikselową. Dodać animacje między częściami o różnych rozdzielczościach oraz sprawdzenie niezależności kopii szablonu.
+
+8. **[WAZNE] Lista zależności przebudowy częściowej jest niepełna, a przenoszenie części wymaga jawnego zarządzania rodzicami.**
+
+   **Dowód:** `PLAN.md:523–524` wylicza lokalne wejścia części. Builder zależy również od `origin=model.centre()`, skali, `periodic_bonds`, komórki i `frame` (`gl/structure.py:215–247`, `point()`, `all_bonds()`). Etykieta pochodzi z `sheet.label_tex()`, a gradient z `sheet.bond_paint()`. Dochodzą `match_scene()` i `see_through_last()`. Manimgl `add()` dopisuje rodzica bez odłączania poprzedniego (`mobject.py:456–464`).
+
+   **Konsekwencja:** zmiana komórki lub centroidu molekuły może wymagać przesunięcia wszystkich części mimo niezmienionego site’u. Zmiana przezroczystości wymaga aktualizacji kolejności. Dodawanie zachowanych części do kolejnych struktur bez `remove()` utrzyma stare struktury przez `parents`, wraz z propagacją zmian i zużyciem pamięci.
+
+   **Poprawka:** dopisać zależności globalne i regułę pełnego unieważnienia. Najprościej aktualizować istniejącą strukturę. Przy przenoszeniu odłączać części przez API. Rozszerzyć porównanie ze świeżą budową o zmianę źródła/komórki, etykiet, stylu globalnego, przezroczystości, start/koniec oraz undo/redo; sprawdzić liczbę rodziców i zwalnianie starych struktur.
+
+9. **[WAZNE] Cache renderu i pickingu nie ma pełnego kontraktu unieważniania.**
+
+   **Dowód:** `PLAN.md:525–528` wymienia kamerę, strukturę i ruch myszy. Kamera używa także światła i ustawień obrazu (`camera.py:238–256`). Geometria może zmieniać się w miejscu bez zmiany tożsamości struktury. Obecny cache otoczek w `Viewport._enter()` rozpoznaje zmianę wyłącznie po tożsamości bryły (`viewport.py:167–175`).
+
+   **Konsekwencja:** zmiana promienia lub maski pod nieruchomym kursorem może pozostawić stary hover. Przesunięcie panelu pod kursorem zmienia współrzędne wyboru bez ruchu myszy. Modyfikacja bryły w miejscu może pozostawić starą otoczkę.
+
+   **Poprawka:** określić rewizję narysowanych danych i zależności cache’y. Render unieważniać także po zmianie FBO, tła, światła, ustawień renderowania i danych updaterów; picking po zmianie geometrii, widoczności, projekcji i prostokąta obrazu. Cache obrysu uwzględnia model, komórkę i kotwice, nie tylko rekord obszaru.
+
+10. **[WAZNE] Zmiana rozmiaru FBO nie wystarczy do poprawnego obrazu na całym panelu.**
+
+    **Dowód:** `Camera.init_fbo()` tworzy nowe bufory MSAA i bufor wynikowy, nie zwalniając poprzednich (`camera.py:81–95`, `:108–121`). Projekcja używa stałych `FRAME_WIDTH/FRAME_HEIGHT` (`:246–250`); te same stałe występują w projekcji, pickingu i panowaniu studia (`viewport.py:128–160`, `:198–201`). Akceptacja F6c sprawdza tylko wypełnienie panelu i zrzut (`PLAN.md:559–560`).
+
+    **Konsekwencja:** samo nowe FBO może rozciągnąć obraz i rozjechać wybór. Wielokrotne tworzenie buforów bez zwalniania zasobów zwiększy pamięć GPU. Porównanie pikselowe z filmem o innej rozdzielczości i proporcjach przestaje mieć dotychczasowe znaczenie.
+
+    **Poprawka:** zaplanować razem zmianę projekcji, odwrotnego promienia, panowania i nakładek. Zwalniać stare FBO oraz załączniki, zachować MSAA i odtworzyć powiązania GL/viewport. Zdefiniować, czy ramka 16:9 zachowuje wysokość kadru, i testować jej zgodność z filmem przy odpowiadającej projekcji oraz wspólnej rozdzielczości porównania. Uwzględnić panel pionowy, minimalizację i zmianę DPI.
+
+11. **[WAZNE] Walec jako jedyny test wyboru wiązania nie odpowiada obsługiwanym obrazom wiązań.**
+
+    **Dowód:** `PLAN.md:532–534` przewiduje przecięcie walca. `_make_bond()` i `_piece()` obsługują również `Line`, kropki-sfery oraz przerwy wzoru (`gl/structure.py`, `pattern_segments()`, gałąź `shape == "line"`). Koniec periodyczny powstaje przez `model.bond_vector()`, a nie zwykłe odejmowanie pozycji site’ów.
+
+    **Konsekwencja:** można wybrać pustą przerwę lub niewidoczne wiązanie. Promień walca nie odwzorowuje ekranowej szerokości `Line`; wiązanie periodyczne może być testowane w złym miejscu.
+
+    **Poprawka:** określić wybór widocznych fragmentów albo świadomie przyjąć wybór całego logicznego wiązania. Dla linii używać tolerancji ekranowej, dla kropek sfer, dla walców ich fragmentów; uwzględnić przesunięcie obrazu periodycznego. Ustalić priorytet przy nakładaniu atomu, wiązania i obrysu obszaru. Dodać testy przerw wzoru, zasłaniania i kanonicznego klucza wiązania.
+
+12. **[WAZNE] Centrowanie i gizmo nie mają kontraktu dla `fractional` ani obszaru zakotwiczonego.**
+
+    **Dowód:** `PLAN.md:536–542` podaje średnią pozycji i edycję środka/kątów. `HideVolume` zabrania kotwicy w `fractional` oraz niezerowego środka przy kotwicy (`core/volumes.py:82–95`); obrót jest wykonywany w przestrzeni obszaru.
+
+    **Konsekwencja:** wpisanie średniej w Å do `center` obszaru ułamkowego daje błędne położenie. Przesunięcie zakotwiczonego obszaru jest sprzeczne z aktualnym modelem. Dla skośnej komórki obrót euklidesowy gizma nie jest prostą zmianą kątów w przestrzeni ułamkowej.
+
+    **Poprawka:** dla centrowania przeliczać Å na ułamki komórki i usuwać kotwicę. „Anchor” jawnie przełącza na Å i zeruje `center`. Określić zachowanie `start.center`. Najmniejszy zakres gizma: przesuwanie wyłączone przy kotwicy; dla `fractional` jawnie określone osie i przekształcenia albo ograniczony zakres. Testować skośną komórkę, obrót, anulowanie gestu i jedno undo.
+
+13. **[WAZNE] Plan błędnie przypisuje kołu semantykę DS.**
+
+    **Dowód:** `PLAN.md:538–539` przypisuje obu narzędziom zastępowanie/Shift dodaj/Ctrl odejmij. DS `ViewportRegionSelect.cpp:94–111` definiuje koło jako ciągły pędzel: domyślnie dodaje, **Shift odejmuje**. Prostokąt korzysta z osobnego `ResolveRegionSelectMode()` (`:361–367`).
+
+    **Konsekwencja:** implementacja zgodna z planem będzie niezgodna z podanym wzorcem. Zastępowanie zaznaczenia w każdej klatce koła uniemożliwi malowanie zaznaczenia.
+
+    **Poprawka:** rozdzielić kontrakty prostokąta i pędzla. Ustalić też zakres atomy/wiązania, wybór przez zasłaniające obiekty i przechwytywanie zdarzeń przez narzędzia oraz gizma. Akceptacja powinna obejmować ciągły pędzel, odejmowanie i brak jednoczesnego zoomu podczas zmiany promienia.
+
+14. **[WAZNE] Akceptacja i kolejność nie zamykają całego zadeklarowanego zakresu.**
+
+    **Dowód:** `PLAN.md:550–561` pomija m.in. koło, gizmo obszaru, etykiety długości, centrowanie bez kotwicy, Delete różnych rodzajów, style UI i oba tryby kolorów pierwiastków. Pomiar jest przed zmianą FBO, a kolejne funkcje zwiększą koszt nakładek. Całość ma jeden budżet około 10 h.
+
+    **Konsekwencja:** można formalnie zakończyć F6c bez sprawdzenia części funkcji i z regresją wydajności po ostatnich zmianach UI.
+
+    **Poprawka:** zamknąć kolejno: poprawny pomiar → optymalizacje → projekcja/FBO i ponowny pomiar → interakcje/UI → pomiar końcowy. Dopisać brakujące gesty i undo/redo do akceptacji. W pytest sprawdzać deterministycznie brak zbędnych przebudów/renderów i poprawność unieważniania; progi czasowe pozostawić osobnemu benchmarkowi na określonym sprzęcie.
+
+15. **[DROBNE] D25 jest bramką dla pkt 9, ale sam zapis kadru nie narusza D5.**
+
+    **Dowód:** `PLAN.md:547–548` proponuje zapis orientacji, środka i wysokości; `SPEC.md:23–24` rezerwuje źródło prawdy czasu dla `construct()`.
+
+    **Konsekwencja:** bez D25 nie wiadomo, czy zapis dotyczy widoku całego panelu, czy ramki filmu, w jakich jednostkach zapisuje środek i co ma pierwszeństwo wobec ustawień sceny.
+
+    **Poprawka:** przed pkt 9 przyjąć D25: opcjonalny, walidowany stan kadru filmowego, wartości domyślne dla starszego YAML, jawne zastosowanie przez scenę i test round-trip. Bez czasów ani klatek kluczowych — wtedy pozostaje zgodny z D5.
+
+Nie otwierałem okien ani nie zmieniałem plików. Pytest zablokował brak zapisywalnego katalogu tymczasowego; próby geometrii wykonałem z cache’em dyskowym Manima zastąpionym w pamięci. Rzeczywiste czasy GPU i interakcje okienkowe pozostają niepotwierdzone.
+
+### Co weszło do kodu i planu
+
+Wszystkie przyjęte poza pkt 9 planu (kadr w configu, #15): odłożony, wymaga D25. Szczegóły
+w `PLAN.md`, F6c, „Runda 12”. W skrócie:
+
+- **#1–#5** `tools/studio_profile.py` przepisany: mediana i p95, prawdziwe przeciąganie
+  widżetów z kontrolą wartości i jednego kroku undo, aktywne panele, wymagane dojście do
+  końca, pierwsza i najdłuższa klatka, `--cprofile` bez oceny, `--big` (512 jonów) z własnym
+  celem, `--size`. Test `judge()` (p95 przekroczone przy dobrej medianie → porażka).
+- **#6** Billboard pomija zapis tylko przy niezmienionej rotacji, skali, środku i podobiektach.
+- **#7** Szablony brył porównane z `Sphere`/`Line3D` (punkty, du/dv, trójkąty, niezależność
+  kopii). Topologia `become` między rozdzielczościami — problem sprzed F6c, nie ruszany.
+- **#8** Zależności globalne przejmowania; stara struktura oddaje części; test 10 edycji =
+  budowa od zera (sprawdzony mutacją: bez maski w kluczu i bez przemalowania test pada).
+- **#9** Klucze cache'y renderu, hovera i obrysów jak w PLAN.
+- **#10** `SharedCamera.resize` zwalnia bufory; projekcja/wybór/przesuwanie z zasięgu kamery;
+  test pikselowy: środek szerokiego i wysokiego obrazu = kadr filmu.
+- **#11** Wybór wiązań przez kawałki (walec, kropka, linia); przerwy nie trafiają.
+- **#12** Centrowanie (Å → ułamki, bez kotwicy), kotwica tylko w Å (zeruje środek
+  i `start.center`), gizmo bez strzałek przy kotwicy. Gizmo obrotu nie powstało.
+- **#13** Prostokąt i pędzel jak w DS.
+- **#14** Kolejność i akceptacja rozszerzone; akceptacja w oknie: 48 kroków (POSCAR, XYZ).
+
+Poza recenzją: akceptacja znalazła wyjątek we właściwościach zaznaczonego wiązania do wakancji
+(koniec bez gatunku) — poprawione, wiązania do wakancji mają styl w tabeli `vacancy_bonds`.
+
+## Runda 13 — codex, 2026-11-08: kod F6c
+
+Recenzent: `codex exec -s read-only`. Zakres: commity 0589ba4 (wydajność, obraz na cały panel,
+zaznaczanie wiązań i obszarów, narzędzia DS) i 1d586b4 (styl UI, układ okresowy). Odpowiedź
+poniżej bez zmian.
+
+1. **[WAZNE] Nieudana przebudowa zmienia poprzedni, nadal wyświetlany stan.**
+
+   **Dowód:** `gl/structure.py:360` wywołuje `repaint(mob)` na części należącej jeszcze do starej struktury. Jeżeli budowa późniejszego atomu zawiedzie, `Viewport.show()` zachowuje starą strukturę, ale jej części są już przemalowane. Próba: zmiana koloru site’u 0, potem symulowany błąd budowy site’u 1 → kolor w starej strukturze zmieniony.
+
+   **Konsekwencja:** obraz po błędzie nie odpowiada ostatniej poprawnej konfiguracji. Również jej `inputs` opisuje już niedokończoną przebudowę.
+
+   **Poprawka:** odroczyć przemalowanie i przejęcie części do zakończenia wszystkich operacji mogących zawieść. Dodać regresję z błędem późniejszego buildera.
+
+2. **[WAZNE] Picking linii wybiera wiązanie zasłonięte przez inne wiązanie.**
+
+   **Dowód:** `studio/viewport.py:294` zwraca odległość do **środka odcinka**, natomiast `_enter()` zwraca parametr promienia. To różne miary. Błąd występuje również między samymi liniami: przednia od `(-100,0,1)` do `(1,0,1)`, tylna od `(-1,0,0)` do `(1,0,0)`, kamera patrząca od +Z, klik `(0,0)` → wynik wskazuje tylną linię `(2,3)`.
+
+   **Konsekwencja:** kliknięcie widocznego wiązania może zaznaczyć i następnie ukryć inne. Mieszanie linii z walcami dodatkowo porównuje odległość w jednostkach sceny z bezwymiarowym parametrem.
+
+   **Poprawka:** wyznaczać punkt odcinka odpowiadający kliknięciu i przeliczać jego głębokość na ten sam parametr promienia, którego używa `_enter()`.
+
+3. **[WAZNE] Cache billboardu ignoruje zmianę jego punktów podczas animacji.**
+
+   **Dowód:** `gl/structure.py:127–130` sprawdza orientację kamery, rozmiar i środek bryły oraz identyfikatory podobiektów. Nie sprawdza punktów obrysu ani etykiety. Próba z prawdziwym `Transform`: cel zachowuje bryłę, przesuwa obrys o `(0,2,0)`; po `finish()` i `update(0)` obrys nadal jest przesunięty o 2. Usunięcie `faced` przywraca prawidłową pozycję.
+
+   **Konsekwencja:** wznowienie updatera po animacji nie gwarantuje ponownego ustawienia obrysu i etykiety względem atomu.
+
+   **Poprawka:** uwzględnić zmianę danych billboardów w unieważnianiu cache albo jawnie unieważniać go po zmianie punktów i wznowieniu updatera. Zachować regresję przez `Transform`.
+
+4. **[WAZNE] Otwarcie innego dokumentu zachowuje zaznaczone wiązania i obszar.**
+
+   **Dowód:** `studio/app.py:164` zeruje tylko zaznaczenie atomów. Próba `Studio.open()` z podstawionym odczytem dokumentu zachowała `bond_selection={(0,1,(0,0,0))}` oraz nazwę starego obszaru. `frame():224–228` wykonuje Delete na tych wartościach.
+
+   **Konsekwencja:** jeżeli nowy dokument zawiera taki sam klucz wiązania lub nazwę obszaru, Delete zmienia obiekt, którego użytkownik w nim nie zaznaczył. Przy brakujących ID pozostają nieskuteczne zaznaczenia i błędy operacji.
+
+   **Poprawka:** przy otwieraniu dokumentu wyczyścić wszystkie zaznaczenia i stany przeciągania. Po undo lub zmianie modelu uzgadniać zaznaczenia z istniejącymi ID, kluczami i nazwami.
+
+5. **[WAZNE] `validate()` przestaje wykrywać zmianę pliku źródłowego.**
+
+   **Dowód:** `core/config.py:157–168` zapamiętuje strukturę, a `validate():185` korzysta z tego cache. Sprawdzenie SHA znajduje się w `Source.read()`. Próba: pierwsza walidacja odczytała źródło raz; po zastąpieniu odczytu błędem „source changed” następna walidacja przeszła bez odczytu.
+
+   **Konsekwencja:** zmiana źródła po otwarciu dokumentu nie blokuje walidacji i zapisu. Powstaje YAML ze starym hashem, którego później nie można otworzyć względem zmienionego pliku.
+
+   **Poprawka:** zachować cache materializacji, ale podczas walidacji przed zapisem osobno weryfikować hash źródła.
+
+6. **[WAZNE] Warstwy stylu są mutowalne, mimo że memo zakłada ich niezmienność.**
+
+   **Dowód:** `core/style.py:196–204` zapamiętuje wynik wyłącznie według kategorii i klucza. `StyleLayer` zawiera zwykłe słowniki. Próba: odczyt promienia C jako `0.5`, następnie `layer.species["C"] = Style(radius=1.0)` → `sheet.site()` nadal zwraca `0.5`, a `_walk()` już `1.0`.
+
+   **Konsekwencja:** publiczne API zwraca nieaktualny styl. Nadpisania site’ów są odczytywane bez tego memo, więc różne części tej samej warstwy reagują niespójnie.
+
+   **Poprawka:** usunąć memo albo rzeczywiście zamrozić kopie tabel przy tworzeniu arkusza. Samo `frozen=True` nie zamraża słowników.
+
+7. **[WAZNE] Cache renderu pomija światło.**
+
+   **Dowód:** klucz w `studio/viewport.py:152–159` nie zawiera `camera.light_source`, choć `Camera.refresh_uniforms()` używa jego położenia. Render standalone: po przesunięciu światła obraz zmienił **0 pikseli**; po wymuszeniu renderu zmienił **16 pikseli** przy rozdzielczości 160×90.
+
+   **Konsekwencja:** `render()` i `image()` mogą zwracać obraz z poprzednim oświetleniem mimo aktualnego stanu kamery.
+
+   **Poprawka:** dodać pozycję światła oraz pozostałe zmienne ustawienia obrazu kamery, w tym tło, do klucza unieważniającego render.
+
+Weryfikacja: 9 istniejących testów wywołanych bezpośrednio przeszło; dodatkowe reprodukcje wykonano bez okien, z cache’em dyskowym Manima zastąpionym w pamięci.
+
+Nie sprawdziłem interakcji w oknie ani pełnego profilu; pytest i ConvexHull blokował brak zapisywalnego katalogu tymczasowego. W dostępnym `REVIEW-LOG.md` nie ma rundy 12.
+
+### Co weszło do kodu i planu
+
+Wszystkie 7 przyjęte, każde z testem regresji w `tests/test_studio.py` (wszystkie siedem pada
+na kodzie sprzed poprawek):
+
+- **#1** Części przejęte ze starej struktury dostają nowe `inputs` i kolor dopiero po
+  zbudowaniu całej nowej struktury; nieudana budowa zostawia pokazywaną strukturę bez zmian.
+- **#2** Linia (wiązanie `shape: line`) zwraca parametr promienia najbliższego punktu odcinka
+  — ta sama miara co wejście w otoczkę bryły.
+- **#3** Billboard zapamiętuje też ramki obrysu i etykiety po własnym ustawieniu; przesunięte
+  przez animację są ustawiane znowu.
+- **#4** Otwarcie dokumentu czyści zaznaczenie wiązań, obszar, hover i przeciągnięcia; po
+  undo/redo/edycji zaznaczenia tracą to, czego config już nie ma (`prune_selection`).
+- **#5** `Source.check()` (SHA pliku) przed każdym zapisem, także gdy struktura jest w cache
+  configu.
+- **#6** Memo `StyleSheet` kluczowane znalezionymi stylami (wyszukanie w słownikach co
+  wywołanie, scalanie raz) — zmiana warstwy w miejscu jest widoczna.
+- **#7** Klucz renderu: także położenie światła i tło.

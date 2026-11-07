@@ -155,6 +155,8 @@ class Viewport:
             frame.uniforms["orientation"].tobytes(),
             float(frame.uniforms["fovy"]),
             tuple(camera.default_pixel_shape),
+            camera.light_source.get_location().tobytes(),
+            tuple(camera.background_rgba),
         )
         changed = structure is not None and structure._data_has_changed
         if changed or state != self.drawn:
@@ -277,21 +279,27 @@ class Viewport:
         for key, bodies in candidates:
             for body in bodies:
                 if isinstance(body, Line):
-                    enter = self._near_line(x, y, body, origin)
+                    enter = self._near_line(x, y, body, origin, ray)
                 else:
                     enter = self._enter(body, origin, ray)
                 if enter is not None and (best is None or enter < best[0]):
                     best = (enter, key)
         return None if best is None else best[1]
 
-    def _near_line(self, x, y, line, origin) -> float | None:
-        """Ray parameter of a line bond's piece under the point, if within a few pixels."""
-        projected = self.project_all(np.array(line.ends))
-        a, b = projected[0, :2], projected[1, :2]
-        if _segment_distance(np.array([x, y]), a, b, self.extent) > LINE_PICK:
+    def _near_line(self, x, y, line, origin, ray) -> float | None:
+        """Where the ray passes a line bond's piece within a few pixels of it: the ray
+        parameter ``t`` of the line's point nearest the ray (as :meth:`_enter` gives for a
+        body), or None."""
+        start, end = (np.asarray(p, dtype=float) for p in line.ends)
+        projected = self.project_all(np.array([start, end]))
+        if _segment_distance(np.array([x, y]), *projected[:, :2], self.extent) > LINE_PICK:
             return None
-        middle = (np.asarray(line.ends[0]) + np.asarray(line.ends[1])) / 2
-        return float(np.linalg.norm(middle - origin))
+        along = end - start  # closest points of the ray and the segment
+        a, b, c = ray @ ray, ray @ along, along @ along
+        d, e = ray @ (origin - start), along @ (origin - start)
+        s = np.clip((a * e - b * d) / max(a * c - b * b, 1e-12), 0.0, 1.0)
+        point = start + s * along
+        return float((point - origin) @ ray / a)
 
     def _enter(self, body, origin, ray) -> float | None:
         """Where the ray ``origin + t * ray`` enters the body's convex hull (``t``), or None."""

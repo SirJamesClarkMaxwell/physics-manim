@@ -7,7 +7,7 @@ przez `SceneView`.
 Zasady faz: zakres zamknięty, kryteria akceptacji niżej — nic poza nimi. Każda faza kończy się
 czymś, co da się uruchomić (test, scena, film). Kod DS przepisujemy, nie projektujemy od nowa (D6).
 
-**Kolejność (2026-11-07):** F0 → F0b → F1 → F6 → F6b → F2a → F3 → F4 → F5; F2b obok, nie
+**Kolejność (2026-11-08):** F0 → F0b → F1 → F6 → F6b → F6c → F2a → F3 → F4 → F5; F2b obok, nie
 blokuje. Studio zaraz po F1, bo strukturę i to, co ma być renderowane, prelegent ustala w
 edytorze; F6b (obszary ukrywania, D24) zaraz po nim, na prośbę prelegenta. Numery faz zostają
 stałe (odwołania w `REVIEW-LOG.md`).
@@ -496,6 +496,145 @@ Akceptacja:
    z wciąż ukrytym końcem nie wywołują pojawienia się.
 5. Studio: dodanie i edycja obszaru, undo/redo, zapis; obraz z YAML = edytor.
 6. Próba prelegenta.
+
+**Budżet:** ~10 h, raport przy 20 h.
+
+## F6c — pierwsza próba studia przez prelegenta (2026-11-07/08)
+
+Uwagi prelegenta po pierwszym uruchomieniu (`physics-studio examples/data/nacl.yaml`): FPS
+spada do 4–8 („absolutnie nie akceptowalne”, najpierw profilowanie); styl UI jak w DS;
+zaznaczanie wiązań i obszarów; układ okresowy jak w DS (inne kolory); gizmo, narzędzia
+zaznaczania, etykiety wiązań jak w DS; obszar wyśrodkowany na wybranych atomach; obraz manima
+na całe okienko, a potem kadr edytora w scenie filmowej. Kolejność pracy jak niżej.
+
+1. **Pomiar (`tools/studio_profile.py`).** Prawdziwe okno studia, silnik testów ImGui, vsync
+   i usypianie wyłączone; fazy: ruch myszy nad widokiem, obrót, zaznaczony atom, otwarty
+   edytor obszaru, przeciąganie suwaka (promień obszaru, kolor i promień gatunku, skala
+   wiązań). Wynik: mediana i p95 odstępu klatek na fazę, ms na panel; `--cprofile`.
+   Pomiar wyjściowy (NaCl 64 jony + kula, 1600×960, RTX 4060): ruch/obrót ~11 ms
+   (≈90 kl/s), **przeciąganie 220–310 ms (3–5 kl/s)** — każda klatka przebudowuje całą
+   strukturę (`Sphere`/`Line3D` liczą siatkę w Pythonie, 1,7 ms na kulę), a obrys wakancji
+   z updaterem oznacza co klatkę całą strukturę jako zmienioną (manimgl czyta wtedy dane
+   wszystkich 492 brył).
+   **Cel:** mediana ≤ 16,7 ms (60 kl/s) w każdej fazie, także przy przeciąganiu; p95 ≤ 33 ms.
+   Narzędzie kończy się kodem 1, gdy cel nie jest spełniony.
+2. **Wydajność.** (a) Bryły z szablonu: kula i walec liczone raz na rozdzielczość, części to
+   kopie z przekształceniem (ten sam obraz; dotyczy też filmów). (b) Widok przebudowuje tylko
+   części, których dane wejściowe się zmieniły (site: site, styl, etykieta, maska; wiązanie:
+   wiązanie, styl, kolory, końce, maska); wynik = budowa od zera (test pikselowy).
+   (c) Billboardy (obrys, etykieta) nie ruszają punktów, gdy kamera stoi. (d) Widok nie
+   rysuje klatki ponownie, gdy ani kamera, ani struktura się nie zmieniły. (e) Rzut
+   wektorowo, raz na klatkę; wybór pod kursorem tylko po ruchu myszy albo kamery; obrys
+   obszaru liczony raz na stan.
+3. **Obraz na cały panel.** Kamera edytora przyjmuje proporcje i rozdzielczość panelu
+   (rozmiar FBO = panel × skala DPI); ramka filmu 16:9 rysowana jako nakładka (co trafi do
+   filmu). Nakładki (obrysy, okręgi) przycięte do obrazu.
+4. **Zaznaczanie wiązań i obszarów.** Klik w wiązanie (promień z kamery przecięty z walcem)
+   i w obrys obszaru (odległość od rzutu krawędzi w pikselach), także z outlinera (sekcje
+   „Bonds” i „Volumes”). Delete na wiązaniu = ukryj wiązanie, na obszarze = usuń obszar.
+   Właściwości pokazują zaznaczony rodzaj.
+5. **Obszar na wybranych atomach.** W edytorze obszaru „Anchor on selection” (kotwica =
+   zaznaczone site'y) i „Centre on selection” (środek = średnia pozycji, bez kotwicy).
+6. **Narzędzia DS w widoku.** Zaznaczanie prostokątem (B) i kołem (C; kółko myszy zmienia
+   promień) z trybami jak w DS (zwykle zastąp, Shift dodaj, Ctrl odejmij); pasek narzędzi
+   w widoku. Gizmo nawigacji w rogu (osie X/Y/Z: klik ustawia widok wzdłuż osi, przeciąganie
+   obraca). Gizmo przesunięcia i obrotu zaznaczonego obszaru (środek, kąty Eulera; jeden krok
+   undo na przeciągnięcie). Etykiety długości wiązań (Å, nakładka, przełącznik).
+7. **Styl UI z DS.** Kolory, zaokrąglenia, odstępy i font z `AppearanceConfig` DS (ciemny
+   brąz, akcent pomarańczowy, Segoe UI 16 px, gdy jest w systemie; inaczej font ImGui).
+8. **Układ okresowy jak w DS.** Port `PeriodicTableGrid`/`ElementCatalogPanel`: kolory
+   kategorii pierwiastków (DS), przełącznik na kolory stylu pakietu.
+9. **Kadr edytora w filmie** (jeśli starczy czasu; wymaga D25 w SPEC). Sekcja `view` configu
+   (orientacja, środek, wysokość kadru); „Save view” w studiu; `studio_scene.py` ją stosuje.
+
+Runda 12 (codex, plan i narzędzie pomiaru; wszystkie przyjęte poza zaznaczonymi):
+- Pomiar sprawdza medianę **i** p95 (#1); przeciąga prawdziwe widżety i sprawdza zmianę
+  wartości oraz dokładnie jeden krok undo (#2); aktywuje mierzone panele, wymaga dojścia do
+  końca testu i braku błędów (#3); podaje pierwszą klatkę fazy i najdłuższą, odstęp należy do
+  klatki, która go wywołała; `--cprofile` nie ocenia celu (#4). Przebiegu z vsync nie ma
+  (zmierzyłby monitor, nie studio).
+- **Duża scena** (#5): `--big` (struktura configu 2×2×2: 512 jonów NaCl, 1536 wiązań, po
+  przeciągnięciu skali 3072). Cel dla niej: mediana ≤ 33 ms, p95 ≤ 67 ms (30 kl/s).
+  `--size=WxH` dla innych okien; FBO = panel × skala DPI ekranu.
+- Billboard pomija zapis tylko przy tej samej rotacji kamery, skali i środku bryły oraz tych
+  samych podobiektach (#6). Szablony: testy zgodności z `Sphere`/`Line3D` (punkty, du/dv,
+  trójkąty) i niezależności kopii (#7); problem topologii `become` między rozdzielczościami
+  istniał wcześniej, poza F6c.
+- Przejmowanie części (#8): zależności globalne (skala, początek, kamera, wiązania
+  periodyczne, test głębi) — przy różnicy nic nie jest przejmowane; stara struktura oddaje
+  części (rodzice); test: 10 kolejnych edycji (kolor, promień, skala wiązań, gradient,
+  wakancja, obszar, przezroczystość, widoczność) = budowa od zera, piksel w piksel.
+- Cache (#9): render — struktura, `_data_has_changed`, punkty i orientacja kamery, fovy,
+  rozmiar FBO (światło stoi); hover — mysz, prostokąt obrazu, rewizja obrazu; obrys — stan
+  obszaru na danej strukturze.
+- FBO (#10): `resize` zwalnia stare bufory; projekcja, promień wyboru i przesuwanie liczą
+  z zasięgu kamery; ramka filmu w środku, kadr filmu zachowany (szerszy panel: ta sama
+  wysokość, węższy: ta sama szerokość) — test pikselowy: środek szerokiego i wysokiego obrazu
+  = film.
+- Wiązania (#11): wybór przez otoczkę każdego kawałka (walec, kropka), linia — kilka
+  pikseli; przerwa wzoru nie trafia; krawędź obszaru (nakładka) wygrywa w promieniu 5 px,
+  inaczej najbliższe wzdłuż promienia.
+- Obszary (#12): „Centre on selection” przelicza Å na ułamki komórki i zdejmuje kotwicę;
+  „Anchor on selection” tylko dla Å, zeruje środek i `start.center`; gizmo bez strzałek przy
+  kotwicy i przy podglądzie startu. Gizmo obrotu — nie (obrót liczbami w panelu).
+- DS (#13): prostokąt — zastąp / Shift dodaj / Ctrl odejmij; koło — pędzel: dodaje, Shift
+  odejmuje, kółko myszy zmienia promień (6–400 px).
+- Kolejność i akceptacja (#14): pomiar → optymalizacje → FBO → interakcje → pomiar końcowy;
+  akceptacja w oknie rozszerzona (niżej).
+- Pkt 9 (kadr w configu) odłożony: wymaga D25 (#15).
+
+Zrobione (2026-11-08):
+- Pomiar wyjściowy (pierwsza wersja narzędzia, edycja przez API co klatkę): ruch i obrót
+  ~11 ms, przeciąganie 220–310 ms (3–5 kl/s). Przyczyny: każda klatka przeciągania budowała
+  całą strukturę (325 ms dla NaCl: siatki `Sphere`/`Line3D` próbkowane w Pythonie), obrys
+  wakancji z updaterem oznaczał co klatkę całą strukturę jako zmienioną, a wybór pod kursorem
+  rzutował każdy punkt osobno przez scipy (311 tys. wywołań na 1470 klatek).
+- Poprawki: szablony brył (budowa NaCl 325 → 77 ms); przejmowanie niezmienionych części
+  i przemalowanie przy zmianie samego koloru (części zachowują bufory GPU); składanie
+  rodziny bez kwadratowych `add`/`remove` manimgl; wyszukiwanie wiązań, struktura configu
+  i style — liczone raz; billboard bez zapisu, gdy nic się nie ruszyło; widok rysuje tylko
+  po zmianie; rzut i wstępny wybór wektorowo, wiązania raz na strukturę.
+- Pomiar końcowy (prawdziwe przeciąganie widżetów, okno 1600×960, obraz 951×644 px):
+
+  | faza | NaCl 64 jony: mediana / p95 ms | 512 jonów: mediana / p95 ms |
+  |---|---|---|
+  | ruch myszy | 1,2 / 13,6 | 2,1 / 7,6 |
+  | obrót | 11,5 / 17,0 | 3,0 / 22,7 |
+  | promień obszaru | 3,6 / 12,8 | 5,5 / 51,6 |
+  | promień gatunku | 4,5 / 16,9 | 7,2 / 65,0 |
+  | kolor gatunku | 3,0 / 23,2 | 5,4 / 43,8 |
+  | skala wiązań | 3,2 / 22,4 | 6,2 / **118** |
+
+  Mediana przeciągania jest niska, bo silnik testów przesuwa mysz co ~2 klatki; o odczuciu
+  mówi p95 (klatki ze zmianą). **Znana granica:** na dużej scenie przejście progu skali
+  wiązań dodaje ~1500 wiązań naraz — pojedyncze klatki do ~290 ms; koszt to tworzenie
+  `ShaderWrapper` manimgl dla każdej nowej bryły (repr tablic w `refresh_id`).
+- Obraz na cały panel, ramka filmu (przełącznik „Film”), nakładki przycięte do obrazu.
+- Zaznaczanie wiązań (klik, outliner z `ListClipper`, właściwości: długości, ukryj, promień
+  par; wiązania do wakancji — tabela `vacancy_bonds`) i obszarów (klik w krawędź, outliner).
+  Delete: site'y → wakancje, wiązania → ukryte, obszar → usunięty. H ukrywa site'y i wiązania.
+- Narzędzia DS: pasek (Select Q, Box B, Circle C, „Lengths” — etykiety długości wiązań,
+  „Film”), gizmo nawigacji (klik w oś: widok wzdłuż niej, przeciąganie tarczy: obrót), gizmo
+  przesuwania obszaru (jeden krok undo na przeciągnięcie).
+- Styl UI z DS (`studio/theme.py`: kolory, zaokrąglenia, odstępy, Segoe UI 16 px), układ
+  okresowy jak `PeriodicTableGrid` (komórki z fontu, tekst czarny/biały wg luminancji, złota
+  ramka, kolory stylu albo kategorii — `core.elements.category`).
+- Akceptacja w oknie (`tools/studio_acceptance.py`): 48 kroków na POSCAR i na XYZ, w tym klik
+  w wiązanie, prostokąt, Q/Esc, klik w krawędź obszaru, centrowanie i kotwica z zaznaczenia,
+  gizmo nawigacji, obraz w kontekście okna = `ThreeDScene` (0 px przy rozdzielczości filmu).
+
+Akceptacja:
+1. `tools/studio_profile.py` na `examples/data/nacl.yaml`: cel z pkt 1 (mediana i p95)
+   spełniony w każdej fazie; `--big`: cel dużej sceny; liczby przed i po w raporcie.
+2. Przebudowa częściowa daje ten sam obraz co budowa od zera (test pikselowy po każdej
+   z edycji: kolor, promień, skala wiązań, gradient, wakancja, maska obszaru,
+   przezroczystość, widoczność); szablony brył zgodne z manimgl; testy F1 i F6b bez zmian.
+3. `tools/studio_acceptance.py` dalej przechodzi (POSCAR, XYZ) i obejmuje: zaznaczenie
+   wiązania i obszaru kliknięciem, zaznaczanie prostokątem, Q/Esc, centrowanie i kotwicę
+   z zaznaczenia, gizmo nawigacji.
+4. Obraz dowolnego kształtu: środek = kadr filmu piksel w piksel (test); nakładki przycięte.
+5. Próba prelegenta (w tym pędzel, gizmo obszaru, etykiety długości, styl, układ okresowy —
+   oceniane ręcznie).
 
 **Budżet:** ~10 h, raport przy 20 h.
 
