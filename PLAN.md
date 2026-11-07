@@ -236,9 +236,46 @@ Akceptacja:
    dziedziczenie stylu wakancji, etykiety `auto`.
 4. Próba prelegenta (razem z F1.4).
 
+## F1c — druga próba prelegenta (2026-11-07)
+
+Uwagi po obejrzeniu filmów F1b:
+1. `BuildFromBasis`: rysowane tylko punkty sieci we fragmencie kryształu (prostopadłościan
+   wokół narysowanych atomów i punktów, które zachowały całą bazę); atomy, których punkt leży
+   poza nim, rosną w miejscu. Wektory sieci jako strzałki 3D (walec + stożek) z narysowanego
+   punktu, grot na punkcie sieci — płaska strzałka manimgl z boku wyglądała jak kreska.
+2. `Substitute(how="fade")`: zanik i pojawienie zachodzą na siebie (`lag_ratio`, domyślnie
+   0.25, 0 = naraz); domyślny czas 1.2 s (`ring` 2.5 s, `morph` 2 s).
+3. `ShowNeighbors`: 1.5 s na powłokę (było 2.5).
+4. `GrowSupercell`: wiązania przychodzą z kopią komórki — wewnętrzne wsuwają się razem z nią,
+   łączące z kopiami już obecnymi pojawiają się, gdy ląduje; wiązania przez brzeg superkomórki
+   na końcu.
+5. `CreateVacancy(how=…, bonds=…)`: `how` = `lift` (atom odlatuje, potem wakancja), `together`
+   (atom odlatuje, a wakancja pojawia się w tym samym czasie), `morph` (atom przechodzi
+   w wakancję w miejscu); `bonds` = `regrow` / `together` / `morph` analogicznie, domyślnie para
+   do `how`.
+6. Kolejność rysowania: manimgl nie sortuje po głębokości, więc część przezroczysta (także przy
+   zerowej nieprzezroczystości) zasłania to, co narysowane po niej. `Structure` trzyma części
+   przezroczyste na końcu listy; w czasie animacji kolejność to: sieć, statyczne
+   nieprzezroczyste, zmieniane, pomocnicze, statyczne przezroczyste; sieć `BuildFromBasis`
+   przy wygaszaniu idzie na koniec.
+7. Na później (F6): widok edytora rysuje manimgl — ten sam `gl.Structure` co render.
+
+Akceptacja:
+1. `examples/f1_nacl.py`: `NaClDefect`, `NaClVacancies` (trzy warianty wakancji) i
+   `NaClSupercell` renderują się do mp4 1080p; kryształ po każdej animacji jest jednym obiektem.
+2. Testy (w prawdziwej `Scene` bez okna): każda para `how` × `bonds` kończy się wakancją
+   bez pozostałości, kryształ jednym obiektem; `regrow` bez nakładania; obrys przy `morph`
+   obraca się z kamerą; `fade` z oboma atomami naraz; kopia superkomórki z własnymi
+   wiązaniami, połączenia dopiero po lądowaniu; 14 punktów sieci w sześcianie NaCl, baza bez
+   atomu w punkcie sieci, strzałki z narysowanego punktu; części przezroczyste na końcu, także
+   w czasie animacji (runda 6).
+3. Próba prelegenta.
+
 ## F6 — Studio minimalne (D15, D6; zaraz po F1)
 
-- Okno ImGui (imgui-bundle) z widokiem manimgl (wzór: ImGui z manimgl w manim-cue).
+- Okno ImGui (imgui-bundle) z widokiem manimgl (wzór: ImGui z manimgl w manim-cue). Widok
+  rysuje ten sam `gl.Structure` co render, więc podgląd w edytorze wygląda jak film (uwaga
+  prelegenta 2026-11-07).
   Port z DS: outliner, właściwości obiektu (przycięte), ustawienia wiązań, katalog pierwiastków,
   mysz w viewporcie, undo (stos stanów).
 - Wejście: dowolny plik struktury czytany przez ASE (POSCAR, CIF, XYZ, …), kryształ albo

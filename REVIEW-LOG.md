@@ -538,3 +538,94 @@ Wszystkie 9 przyjęte, każde z testem regresji (`tests/test_gl.py`, `test_style
   zgodnie z D23 „warstwa ważniejsza niż kategoria i szczegółowość”.
 - **#8, #9** Etykiety: kompilator z szablonu (latex → DVI, xelatex `-no-pdf` → XDV),
   `-no-shell-escape`, `cwd` w katalogu tymczasowym, limit 60 s; nie jest to piaskownica.
+
+## Runda 6 — codex, 2026-11-07: druga próba prelegenta, F1c
+
+Recenzent: `codex exec -s read-only` (codex-cli 0.160.0). Zakres: niezacommitowane zmiany po
+drugiej próbie (sieć Bravais i strzałki, szybsze `fade`, krótsze `ShowNeighbors`, wiązania
+z kopią w `GrowSupercell`, warianty `CreateVacancy`, kolejność rysowania) oraz F1c w PLAN i D16
+w SPEC. Odpowiedź poniżej bez zmian.
+
+1. **[WAZNE] Podstawienie ponownie trafia za statyczną, przezroczystą wakancję.**
+
+   **Dowód:** `animations.py:218–219` przesuwa zmieniane części za wszystkie statyczne części, także wakancje wcześniej ustawione przez `see_through_last()`. Próba: po utworzeniu wakancji 0 i rozpoczęciu `Substitute(..., 1, "N", how="fade")` indeksy wynoszą: wakancja **15**, stary atom **19**, nowy atom **24**. Powierzchnie mają włączony test głębokości (`manimlib/mobject/types/surface.py:43`).
+
+   **Konsekwencja:** wakancja przed podstawianym atomem zapisuje głębokość i blokuje rysowanie atomu za nią. Problem występuje właśnie w sekwencji demonstracyjnej „wakancja, potem podstawienia”. Samo sortowanie przy `commit()` nie naprawia klatek animacji.
+
+   **Poprawka:** podczas animacji zachować kolejność: nieprzezroczyste części, części animowane, statyczne powierzchnie przezroczyste. Dla kilku nakładających się powierzchni przezroczystych potrzebna jest dodatkowo kolejność zależna od kamery albo osobna obsługa zapisu głębokości.
+
+2. **[WAZNE] Obrys i etykieta wakancji przy `how="morph"` nie śledzą kamery.**
+
+   **Dowód:** `_morph_site()` (`animations.py:71–72`, wywołanie `:290`) kopiuje dodatki z nowego site’u jako samodzielne obiekty. Updater `_face_camera` należy do grupy site’u, której te kopie nie otrzymują (`structure.py:307–312`). Próba z `CameraFrame`: po `interpolate(0.5)`, obrocie kamery i wywołaniu obu aktualizacji punkty tymczasowego obrysu pozostają identyczne; wszystkie jego obiekty mają zero updaterów.
+
+   **Konsekwencja:** przy obracającej się kamerze z dema obrys przestaje być zwrócony do widza. Przy końcowym `commit()` zostaje zastąpiony poprawnie orientowaną grupą i przeskakuje. Etykieta korzysta z tego samego wadliwego mechanizmu.
+
+   **Poprawka:** animować dodatki wewnątrz grupy zachowującej billboardowanie względem transformowanego korpusu. Test powinien obracać kamerę i wykonywać aktualizatory przed zakończeniem animacji.
+
+3. **[WAZNE] Wiązania między kopiami pojawiają się przed lądowaniem atomów.**
+
+   **Dowód:** `GrowSupercell`, `animations.py:438`, uruchamia `join` z `lag_ratio=0.6`, czyli przed końcem `slide`. Dla NaCl `(2,1,1)`, `periodic_bonds=False`, przy `alpha=0.5` wiązanie łączące obrazy ma opacity **0.05792**, choć atom kopii nadal jest **0.16333** jednostki sceny od celu.
+
+   **Konsekwencja:** wiązanie pojawia się w docelowym położeniu i przez część animacji nie dochodzi do przesuwającego się atomu. To przeczy opisowi F1c: połączenia z poprzednimi kopiami pojawiają się, gdy kopia ląduje.
+
+   **Poprawka:** rozpocząć `join` po zakończeniu `slide`, np. przez `lag_ratio=1`. Sprawdzić położenie atomu i niewidoczność połączeń przed lądowaniem.
+
+4. **[WAZNE] `regrow` nakłada odrastanie wiązań na ich cofanie.**
+
+   **Dowód:** `animations.py:304–305` ustawia `lag_ratio=0.5` między dwiema grupami o czasie 1. Odczytane przedziały to **`out: [0,1]`, `in: [0.5,1.5]`**. Dotyczy `how="together"` i `how="morph"` z `bonds="regrow"`.
+
+   **Konsekwencja:** przez jedną trzecią czasu zmiany wiązań oba zestawy są obecne równocześnie. Komentarz „retract first and grow back in the second half” nie odpowiada wykonaniu.
+
+   **Poprawka:** ustawić rozłączne fazy (`lag_ratio=1`) i sprawdzić, że nowe wiązania pozostają zwinięte do końca cofania starych.
+
+5. **[WAZNE] Strzałki sieci pozostają przy zerze także dla przesuniętego kryształu.**
+
+   **Dowód:** `BuildFromBasis`, `animations.py:509–511`, bezwarunkowo rysuje strzałki od fizycznego `(0,0,0)` do wektorów sieci. Nie korzysta z `shown` ani `origins`. Dla przesuniętego zakresu `from_lattice`, np. `points=((2,4),2,2)`, zero nie należy do pokazywanego fragmentu sieci.
+
+   **Konsekwencja:** poza kryształem pojawiają się oderwane strzałki; ich początki i groty nie odpowiadają pokazywanym punktom. Obsługa przesuniętych zakresów przyjęta w rundzie 5 nie obejmuje animacji budowy.
+
+   **Poprawka:** wybrać początek spośród pokazywanych punktów sieci, a końce liczyć jako `początek + wektor`. Jawnie ustalić zachowanie, gdy końcowy punkt wypada poza obrazem.
+
+6. **[WAZNE] Reguła obwiedni usuwa całą sieć dla poprawnej bazy przesuniętej względem punktu sieci.**
+
+   **Dowód:** `animations.py:485–498` wyznacza obwiednię wyłącznie z pozycji atomów. Próba: sieć `4*I`, baza `[("C",(1,1,1))]`, `points=(2,1,1)` daje **dwa atomy i zero punktów sieci**. Wszystkie początki mają `y=z=0`, a obwiednia atomów ma `y=z=1`.
+
+   **Konsekwencja:** `BuildFromBasis` przestaje pokazywać konstrukcję „sieć + baza” już dla prostego przypadku D22 bez atomu w punkcie sieci. F1c utrwala regułę działającą dla NaCl, lecz nie zapewnia deklarowanej ogólności.
+
+   **Poprawka:** oddzielić granicę pokazywanego fragmentu sieci od obwiedni atomów, np. przyjmować jawny filtr punktów. Dodać drugi przypadek akceptacyjny z przesuniętą bazą.
+
+7. **[WAZNE] Nowe testy nie weryfikują deklarowanych regresji czasowych.**
+
+   **Dowód:** `tests/test_gl.py:184–189`, mimo nazwy `test_fade_substitution_overlaps`, sprawdza tylko czas całkowity i końcowy gatunek. W `:200` komentarz mówi, że kopia wylądowała przy `alpha=0.55`; próba wykazała wtedy jeszcze **0.04038** jednostki przesunięcia. Asercja bada tylko opacity wiązania. Pomocnik `play()` (`:151–157`) pomija aktualizatory oraz używa sceny, której `add/remove` niczego nie robią.
+
+   **Konsekwencja:** rozłączne podstawienie, przedwczesne połączenia, nieruchome billboardy i rozbicie struktury w rzeczywistej scenie mogą przejść testy.
+
+   **Poprawka:** sprawdzać równoczesną widoczność obu atomów, położenia podczas kopiowania i aktualizatory przy obrocie kamery. Własność jednego obiektu sprawdzać sceną faktycznie przechowującą dodawane i usuwane obiekty.
+
+Weryfikacja bez okna: 13 testów wywołanych bezpośrednio oraz wszystkie 9 par wakancji; cache dyskowy zastąpiony słownikiem w procesie. Próby końcowe nie wykazały awarii `align_family` ani pozostałości po morfowaniu wiązań.
+
+Nie zmieniałem plików. Nie sprawdzałem renderów GPU, kompilacji etykiet ani pełnego pytest; wnioski o zasłanianiu wynikają z kolejności obiektów i kodu renderera.
+
+### Co weszło do kodu i planu
+
+Wszystkie 7 przyjęte, każde z testem regresji (`tests/test_gl.py`).
+
+- **#1** Kolejność rysowania w czasie animacji: sieć, statyczne części nieprzezroczyste,
+  części zmieniane, pomocnicze, statyczne części przezroczyste (wakancja nie zasłania już
+  podstawianego atomu za nią). Kilka nakładających się części przezroczystych nadal bez
+  sortowania po kamerze — odnotowane, nieistotne przy obecnych scenach.
+- **#2** Obrys i etykieta przy `morph` żyją w grupie z updaterem `_face_camera`, liczonym od
+  przekształcanego korpusu (test obraca kamerę w połowie animacji).
+- **#3** `GrowSupercell`: wiązania łączące kopię z poprzednimi pojawiają się po jej
+  wylądowaniu (`lag_ratio=1`); test sprawdza położenie kopii i niewidoczność połączeń.
+- **#4** `regrow`: nowe wiązania rosną dopiero po cofnięciu starych (`lag_ratio=1`).
+- **#5** Strzałki startują z narysowanego punktu sieci, z którego najwięcej grotów trafia
+  w narysowane punkty (pierwszy w kolejności); grot może wypaść poza fragment.
+- **#6** Pokazywane punkty sieci: prostopadłościan wokół narysowanych atomów i punktów, które
+  zachowały całą bazę — baza bez atomu w punkcie sieci działa (test drugiego przypadku).
+- **#7** Testy: prawdziwa `Scene(skip_animations=True)` zamiast atrapy (jeden obiekt kryształu
+  w scenie po każdej z 9 par wakancji), równoczesna widoczność w `fade`, położenia przy
+  kopiowaniu, updatery przy obrocie kamery.
+
+Poza recenzją: `NaClSupercell` w mniejszej skali (perspektywa ucinała dolny róg).
+

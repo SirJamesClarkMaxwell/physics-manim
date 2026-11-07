@@ -124,6 +124,13 @@ def _face_camera(group: Mobject) -> None:
                 part.set_points(flat * scale @ rotation.T + centre)
 
 
+def _see_through(mob: Mobject) -> bool:
+    return any(
+        isinstance(part, Surface) and part.has_points() and part.get_opacity() < 1
+        for part in mob.get_family()
+    )
+
+
 def _hex(rgb) -> str:
     return rgb_to_hex(np.clip(np.asarray(rgb, dtype=float), 0, 1))
 
@@ -219,6 +226,7 @@ class Structure(Group):
         for bond in self.all_bonds(model):
             self.bonds[bond.key] = self.make_bond(model, bond)
         self.add(*self.atoms.values(), *self.bonds.values())
+        self.see_through_last()
 
     @classmethod
     def from_config(cls, config: SceneConfig, base: bool = False, **kwargs) -> Structure:
@@ -387,3 +395,9 @@ class Structure(Group):
         self.atoms.update(change["new_sites"])
         self.bonds.update(change["new_bonds"])
         self.add(*change["new_sites"].values(), *change["new_bonds"].values())
+        self.see_through_last()
+
+    def see_through_last(self) -> None:
+        """Draw see-through parts after opaque ones. manimgl draws in list order without depth
+        sorting, so a see-through surface drawn first hides the opaque ones behind it."""
+        self.set_submobjects(sorted(self.submobjects, key=_see_through))
