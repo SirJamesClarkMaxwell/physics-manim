@@ -142,9 +142,9 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
 {
   "updated": "2026-11-07",
   "branch": "dev",
-  "commit": "fc86e01",
-  "now": "F1c (druga próba animacji) czeka na Twoją ocenę",
-  "tests": "113 zielone",
+  "commit": "8fb4106",
+  "now": "F1d (trzecia próba animacji) czeka na Twoją ocenę",
+  "tests": "129 zielonych",
   "phases": [
     {
       "id": "F0",
@@ -305,7 +305,7 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
     {
       "id": "F1c",
       "name": "Druga próba animacji",
-      "status": "active",
+      "status": "done",
       "budget": "~2 h",
       "goal": "Twoje uwagi do filmów F1b: sieć Bravais, tempo podstawienia i sąsiadów, wiązania przy rozroście, warianty wakancji.",
       "criteria": [
@@ -331,6 +331,47 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
         ],
         [
           "Recenzja codex runda 6: 7 uwag poprawionych z testami",
+          true
+        ],
+        [
+          "Twoja ocena: uwagi z 7.11 → F1d",
+          true
+        ]
+      ]
+    },
+    {
+      "id": "F1d",
+      "name": "Trzecia próba animacji",
+      "status": "active",
+      "budget": "~2 h",
+      "goal": "Twoje uwagi do filmów F1c: punkty sieci i wektory opcjonalne, animacje części jako parametr, migotanie wiązań, wiązania przy dokowaniu kopii.",
+      "criteria": [
+        [
+          "Punkty sieci opcjonalne, domyślnie wyłączone",
+          true
+        ],
+        [
+          "`ShowLatticeVectors`: płaskie strzałki 2D, rosną od początku i chowają się do niego, osobna animacja",
+          true
+        ],
+        [
+          "Animacja części jako parametr (`atom_animation`, `bond_animation`), domyślnie `GrowFromCenter`",
+          true
+        ],
+        [
+          "Bez migotania: ostatnia klatka animacji = obraz po niej (test pikseli)",
+          true
+        ],
+        [
+          "Superkomórka: kopie dokują z wiązaniami przyczepionymi do atomów",
+          true
+        ],
+        [
+          "Strona: kod sceny przy demach, zwijane aktualizacje",
+          true
+        ],
+        [
+          "Recenzja codex runda 7: 3 uwagi poprawione z testami",
           true
         ],
         [
@@ -538,9 +579,9 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
   ],
   "demos": [
     {
-      "phase": "F1c",
-      "title": "NaCl: budowa z sieci, sąsiedzi, wakancja, cztery podstawienia",
-      "text": "Sześcian NaCl budowany z sieci fcc i bazy Na + Cl. Białe kropki to punkty sieci fcc w sześcianie (narożniki i środki ścian), strzałki to wektory prymitywne a₁, a₂, a₃ z narożnika do środków trzech ścian. Jony Cl, których punkt sieci leży poza sześcianem, wyrastają w swoim miejscu. Sąsiedzi szybciej (1.5 s na powłokę). Wakancja centralnego Cl. Potem cztery Cl → Br: `ring`, `morph`, `fade` z lekkim opóźnieniem i `fade` naraz (wzdłuż −z).",
+      "phase": "F1d",
+      "title": "NaCl: budowa z bazy, wektory sieci, sąsiedzi, wakancja, cztery podstawienia",
+      "text": "Sześcian NaCl budowany z sieci fcc i bazy Na + Cl: jony pojawiają się punkt sieci po punkcie (bez białych punktów, `points=False`), wiązania rosną od środka (`GrowFromCenter`). Potem osobna animacja `ShowLatticeVectors`: płaskie strzałki wektorów prymitywnych fcc rosną z narożnika, grot na środku ściany, i chowają się z powrotem. Sąsiedzi, wakancja centralnego Cl, cztery Cl → Br: `ring`, `morph`, `fade` z opóźnieniem, `fade` naraz.",
       "video": "demos/f1-nacl-defect.mp4",
       "poster": "posters/f1-nacl-defect.jpg",
       "source": "examples/f1_nacl.py",
@@ -556,9 +597,9 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
       "code": "import numpy as np\nfrom ase.build import bulk\nfrom manimlib import IN, OUT, ThreeDScene\nfrom physics_manim.core.lattice import from_lattice\nfrom physics_manim.core.structure import Structure as Model\nfrom physics_manim.core.style import Style, StyleLayer, StyleSheet, package_layer\nfrom physics_manim.gl import Structure\nfrom physics_manim.gl.animations import (\n    VACANCY_MODES,\n    BuildFromBasis,\n    CreateVacancy,\n    GrowSupercell,\n    ShowLatticeVectors,\n    ShowNeighbors,\n    Substitute,\n)\n\n\nA = 5.64\n\n\nFCC = [(0, A / 2, A / 2), (A / 2, 0, A / 2), (A / 2, A / 2, 0)]\n\n\nBASIS = [(\"Na\", (0, 0, 0)), (\"Cl\", (A / 2, 0, 0))]\n\n\nSTYLE = StyleSheet(\n    (\n        package_layer(),\n        StyleLayer(\n            species={\n                \"Na\": Style(radius=0.38),\n                \"Cl\": Style(radius=0.5),\n                \"Br\": Style(radius=0.55, label=\"auto\"),\n            },\n            vacancies={\"default\": Style(label=\"auto\")},\n        ),\n    )\n)\n\n\ndef in_cube(position) -> bool:\n    return bool(np.all(position >= -1e-6) and np.all(position <= A + 1e-6))\n\n\ndef nacl_cube(scene):\n    \"\"\"The textbook cube, its lattice points and its central Cl.\"\"\"\n    model, origins = from_lattice(FCC, BASIS, points=[(-2, 3)] * 3, keep=in_cube)\n    crystal = Structure(model, sheet=STYLE, scale=0.6, origin=(A / 2,) * 3, frame=scene.frame)\n    centre = min(model.sites, key=lambda s: np.linalg.norm(np.subtract(s.position, A / 2))).id\n    scene.frame.reorient(-28, 72)\n    scene.frame.add_updater(lambda frame, dt: frame.increment_theta(0.015 * dt))\n    return model, origins, crystal, centre\n\n\nclass NaClDefect(ThreeDScene):\n    def construct(self):\n        model, origins, crystal, centre = nacl_cube(self)\n        second_shell = [n.id for n in model.neighbor_shells(centre, 2)[1].neighbors]\n\n        self.play(BuildFromBasis(crystal, origins))\n        self.play(ShowLatticeVectors(crystal, FCC))\n        self.wait(0.5)\n        self.play(ShowNeighbors(crystal, centre, shells=2, keep=False))\n        self.wait(0.5)\n        self.play(CreateVacancy(crystal, centre))\n        self.wait(1)\n        for site, how, direction, lag in zip(\n            second_shell[:4],\n            (\"ring\", \"morph\", \"fade\", \"fade\"),\n            (OUT, OUT, OUT, IN),\n            (0.25, 0.25, 0.25, 0.0),\n            strict=True,\n        ):\n            self.play(Substitute(crystal, site, \"Br\", how=how, direction=direction, lag_ratio=lag))\n            self.wait(0.7)\n        self.wait(1.5)\n"
     },
     {
-      "phase": "F1c",
+      "phase": "F1d",
       "title": "NaCl: trzy warianty wakancji",
-      "text": "`CreateVacancy(how=...)` po kolei: `lift` na centralnym Cl (wiązania cofają się, atom odlatuje, potem wakancja i jej wiązania), `together` (atom odlatuje, a wakancja i jej wiązania pojawiają się w tym samym czasie), `morph` (atom przechodzi w wakancję w miejscu, wiązania przechodzą w przerywane). Wiązania wybiera osobny parametr `bonds`.",
+      "text": "`CreateVacancy(how=...)` po kolei: `lift` (wiązania cofają się, atom odlatuje, potem wakancja), `together` (atom odlatuje, wakancja pojawia się w tym samym czasie, wiązania przechodzą jedno w drugie), `morph` (atom przechodzi w wakancję w miejscu). Bez migotania wiązań: kolejność rysowania części przezroczystych jest w trakcie animacji taka sama jak po niej.",
       "video": "demos/f1-nacl-vacancies.mp4",
       "poster": "posters/f1-nacl-vacancies.jpg",
       "source": "examples/f1_nacl.py",
@@ -574,9 +615,9 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
       "code": "import numpy as np\nfrom ase.build import bulk\nfrom manimlib import IN, OUT, ThreeDScene\nfrom physics_manim.core.lattice import from_lattice\nfrom physics_manim.core.structure import Structure as Model\nfrom physics_manim.core.style import Style, StyleLayer, StyleSheet, package_layer\nfrom physics_manim.gl import Structure\nfrom physics_manim.gl.animations import (\n    VACANCY_MODES,\n    BuildFromBasis,\n    CreateVacancy,\n    GrowSupercell,\n    ShowLatticeVectors,\n    ShowNeighbors,\n    Substitute,\n)\n\n\nA = 5.64\n\n\nFCC = [(0, A / 2, A / 2), (A / 2, 0, A / 2), (A / 2, A / 2, 0)]\n\n\nBASIS = [(\"Na\", (0, 0, 0)), (\"Cl\", (A / 2, 0, 0))]\n\n\nSTYLE = StyleSheet(\n    (\n        package_layer(),\n        StyleLayer(\n            species={\n                \"Na\": Style(radius=0.38),\n                \"Cl\": Style(radius=0.5),\n                \"Br\": Style(radius=0.55, label=\"auto\"),\n            },\n            vacancies={\"default\": Style(label=\"auto\")},\n        ),\n    )\n)\n\n\ndef in_cube(position) -> bool:\n    return bool(np.all(position >= -1e-6) and np.all(position <= A + 1e-6))\n\n\ndef nacl_cube(scene):\n    \"\"\"The textbook cube, its lattice points and its central Cl.\"\"\"\n    model, origins = from_lattice(FCC, BASIS, points=[(-2, 3)] * 3, keep=in_cube)\n    crystal = Structure(model, sheet=STYLE, scale=0.6, origin=(A / 2,) * 3, frame=scene.frame)\n    centre = min(model.sites, key=lambda s: np.linalg.norm(np.subtract(s.position, A / 2))).id\n    scene.frame.reorient(-28, 72)\n    scene.frame.add_updater(lambda frame, dt: frame.increment_theta(0.015 * dt))\n    return model, origins, crystal, centre\n\n\nclass NaClVacancies(ThreeDScene):\n    \"\"\"``lift`` on the central Cl, then ``together`` and ``morph`` on two edge-centre Cl.\"\"\"\n\n    def construct(self):\n        model, _, crystal, centre = nacl_cube(self)\n        edges = [n.id for n in model.neighbor_shells(centre, 2)[1].neighbors]\n        self.add(crystal)\n        self.wait(0.5)\n        for site, how in zip((centre, edges[0], edges[2]), VACANCY_MODES, strict=True):\n            self.play(CreateVacancy(crystal, site, how=how))\n            self.wait(1)\n        self.wait(1)\n"
     },
     {
-      "phase": "F1c",
+      "phase": "F1d",
       "title": "NaCl: komórka rośnie do superkomórki 2×2×2",
-      "text": "`GrowSupercell(crystal, (2, 2, 2))`: kopie komórki wysuwają się wzdłuż wektorów a, b, c jedna po drugiej, każda razem ze swoimi wiązaniami; wiązania do kopii już obecnych pojawiają się, gdy kopia wyląduje.",
+      "text": "`GrowSupercell(crystal, (2, 2, 2))`: kopie komórki przylatują z zewnątrz i dokują jedna po drugiej. Ich wiązania są od początku przyczepione do obu atomów i skracają się, gdy kopia się zbliża; pojawiają się animacją z `bond_animation` (domyślnie `GrowFromCenter`).",
       "video": "demos/f1-nacl-supercell.mp4",
       "poster": "posters/f1-nacl-supercell.jpg",
       "source": "examples/f1_nacl.py",
@@ -618,11 +659,27 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
   ],
   "toReview": [
     {
-      "title": "Druga próba animacji (F1c)",
-      "text": "Trzy pierwsze filmy w sekcji Dema. Punkty sieci tylko w sześcianie, strzałki 3D wzdłuż wektorów prymitywnych fcc; szybsze `fade` (naraz i z opóźnieniem); krótsi sąsiedzi; superkomórka z wiązaniami od razu; trzy warianty wakancji. Strzałki wzdłuż krawędzi sześcianu zamiast wektorów prymitywnych? Co jeszcze zmienić?"
+      "title": "Trzecia próba animacji (F1d)",
+      "text": "Trzy pierwsze filmy w sekcji Dema, pod każdym kod sceny. Punkty sieci domyślnie wyłączone; wektory sieci osobną animacją po budowie; wiązania od środka; bez migotania; superkomórka dokuje z wiązaniami. Co jeszcze zmienić? Jeśli nic — zamykam F1 i przechodzę do edytora (F6)."
     }
   ],
   "updates": [
+    {
+      "date": "2026-11-07",
+      "title": "F1d: trzecia próba animacji",
+      "items": [
+        "Punkty sieci Bravais opcjonalne (`points=True`), domyślnie wyłączone; bez nich jony pojawiają się w swoim miejscu, nadal punkt sieci po punkcie.",
+        "Wektory sieci: osobna animacja `ShowLatticeVectors(crystal, lattice, origin)`. Płaskie strzałki 2D obracane wokół własnej osi do kamery; rosną od początku i chowają się do niego, albo zostają (`keep=True`).",
+        "Animacja części jako parametr: `atom_animation`, `bond_animation` przyjmują klasę animacji Manima (`FadeIn`, `GrowFromCenter`, …) albo funkcję; domyślnie wiązania `GrowFromCenter`.",
+        "Migotanie wiązań: manimgl zapisuje głębokość także dla części całkiem przezroczystych, więc wygaszane wiązanie zasłaniało nowe, a na końcu wszystko przeskakiwało. Teraz części zostające rysują się w kolejności, jaką mają po animacji, a znikające na końcu. Testy porównują obraz ostatniej klatki z obrazem po animacji: 0 pikseli różnicy.",
+        "Superkomórka: kopie przylatują z zewnątrz i dokują; ich wiązania są od początku przyczepione do obu atomów i zmieniają długość.",
+        "Strona: pod każdym demem rozwijany kod sceny (z przykładów, przez `tools/progress_code.py`), aktualizacje zwijane jako całość i pojedynczo.",
+        "Recenzja codex, runda 7: 3 uwagi, wszystkie poprawione z testami."
+      ],
+      "commits": [
+        "8fb4106"
+      ]
+    },
     {
       "date": "2026-11-07",
       "title": "F1c: druga próba animacji",
@@ -739,6 +796,10 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
   "reviews": [
     [
       "2026-11-07",
+      "Runda 7: trzecia próba animacji (F1d). 3 uwagi, wszystkie przyjęte; testy obrazu bez okna."
+    ],
+    [
+      "2026-11-07",
       "Runda 6: druga próba animacji (F1c). 7 uwag, wszystkie przyjęte i pokryte testami."
     ],
     [
@@ -825,7 +886,7 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
     ],
     [
       "D16",
-      "Każda operacja fizyczna ma własną animację, z wariantami i tempem jako parametrami (podstawienie ring/morph/fade, wakancja lift/together/morph)"
+      "Każda operacja fizyczna ma własną animację; warianty, tempo i animacje części (np. wiązań) jako parametry, pomocnicze elementy opcjonalne"
     ],
     [
       "D17",
