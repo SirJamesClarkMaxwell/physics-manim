@@ -142,9 +142,9 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
 {
   "updated": "2026-11-07",
   "branch": "dev",
-  "commit": "8fb4106",
-  "now": "F1d (trzecia próba animacji) czeka na Twoją ocenę",
-  "tests": "129 zielonych",
+  "commit": "13be296",
+  "now": "F1e (prostsze sceny, czwarta próba) czeka na Twoją ocenę",
+  "tests": "145 zielonych",
   "phases": [
     {
       "id": "F0",
@@ -342,7 +342,7 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
     {
       "id": "F1d",
       "name": "Trzecia próba animacji",
-      "status": "active",
+      "status": "done",
       "budget": "~2 h",
       "goal": "Twoje uwagi do filmów F1c: punkty sieci i wektory opcjonalne, animacje części jako parametr, migotanie wiązań, wiązania przy dokowaniu kopii.",
       "criteria": [
@@ -372,6 +372,47 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
         ],
         [
           "Recenzja codex runda 7: 3 uwagi poprawione z testami",
+          true
+        ],
+        [
+          "Twoja ocena: uwagi z 7.11 → F1e",
+          true
+        ]
+      ]
+    },
+    {
+      "id": "F1e",
+      "name": "Prostsze sceny, czwarta próba",
+      "status": "active",
+      "budget": "~3 h",
+      "goal": "Scena bez ręcznego definiowania sieci, wektorów i bazy; superkomórka z widocznej komórki; wakancja bez znikających wiązań i bez błysku.",
+      "criteria": [
+        [
+          "`Structure.from_ase(bulk(...), closed=True)`: sześcian z jonami na ścianach, krawędziach i narożnikach",
+          true
+        ],
+        [
+          "`BuildFromBasis(crystal)`, `ShowLatticeVectors(crystal)` bez argumentów sieci (spglib)",
+          true
+        ],
+        [
+          "Wakancja domyślnie `morph`: atom w wakancję, wiązania w przerywane, w miejscu",
+          true
+        ],
+        [
+          "Superkomórka: kopie z widocznej komórki, wiązania rozciągają się",
+          true
+        ],
+        [
+          "`ring` jako puls od atomu",
+          true
+        ],
+        [
+          "Slab, łańcuch, komórka skośna (D22) — testy",
+          true
+        ],
+        [
+          "Recenzja codex runda 8: 7 uwag poprawionych z testami",
           true
         ],
         [
@@ -579,9 +620,9 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
   ],
   "demos": [
     {
-      "phase": "F1d",
-      "title": "NaCl: budowa z bazy, wektory sieci, sąsiedzi, wakancja, cztery podstawienia",
-      "text": "Sześcian NaCl budowany z sieci fcc i bazy Na + Cl: jony pojawiają się punkt sieci po punkcie (bez białych punktów, `points=False`), wiązania rosną od środka (`GrowFromCenter`). Potem osobna animacja `ShowLatticeVectors`: płaskie strzałki wektorów prymitywnych fcc rosną z narożnika, grot na środku ściany, i chowają się z powrotem. Sąsiedzi, wakancja centralnego Cl, cztery Cl → Br: `ring`, `morph`, `fade` z opóźnieniem, `fade` naraz.",
+      "phase": "F1e",
+      "title": "NaCl: budowa, wektory sieci, sąsiedzi, wakancja, cztery podstawienia",
+      "text": "Scena bez definiowania sieci: `Structure.from_ase(bulk(\"NaCl\", ...), closed=True)` daje sześcian z jonami na ścianach, krawędziach i narożnikach; `BuildFromBasis(crystal)` i `ShowLatticeVectors(crystal)` same znajdują sieć fcc, bazę Na + Cl i wektory prymitywne. Wakancja centralnego Cl domyślnie `morph`: atom przechodzi w wakancję, wiązania w przerywane, w miejscu. Potem cztery Cl → Br: `ring` (puls od atomu), `morph`, `fade` z opóźnieniem, `fade` naraz.",
       "video": "demos/f1-nacl-defect.mp4",
       "poster": "posters/f1-nacl-defect.jpg",
       "source": "examples/f1_nacl.py",
@@ -594,9 +635,9 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
       "code": "from ase.build import bulk\nfrom manimlib import IN, OUT, ThreeDScene\nfrom physics_manim.core.style import Style, StyleLayer\nfrom physics_manim.gl import Structure\nfrom physics_manim.gl.animations import (\n    VACANCY_MODES,\n    BuildFromBasis,\n    CreateVacancy,\n    GrowSupercell,\n    ShowLatticeVectors,\n    ShowNeighbors,\n    Substitute,\n)\n\n\nSALT = bulk(\"NaCl\", \"rocksalt\", a=5.64, cubic=True)\n\n\nSTYLE = StyleLayer(\n    species={\n        \"Na\": Style(radius=0.38),\n        \"Cl\": Style(radius=0.5),\n        \"Br\": Style(radius=0.55, label=\"auto\"),\n    },\n    vacancies={\"default\": Style(label=\"auto\")},\n)\n\n\ndef textbook_cube(scene) -> Structure:\n    \"\"\"The cube with ions on its faces, edges and corners, under a slowly turning camera.\"\"\"\n    scene.frame.reorient(-28, 72)\n    scene.frame.add_updater(lambda frame, dt: frame.increment_theta(0.015 * dt))\n    return Structure.from_ase(SALT, closed=True, style=STYLE, scale=0.6, frame=scene.frame)\n\n\nclass NaClDefect(ThreeDScene):\n    def construct(self):\n        crystal = textbook_cube(self)\n        model = crystal.model\n        centre = model.nearest(model.centre(), \"Cl\")\n        second_shell = [n.id for n in model.neighbor_shells(centre, 2)[1].neighbors]\n\n        self.play(BuildFromBasis(crystal))\n        self.play(ShowLatticeVectors(crystal))\n        self.wait(0.5)\n        self.play(ShowNeighbors(crystal, centre, shells=2, keep=False))\n        self.wait(0.5)\n        self.play(CreateVacancy(crystal, centre))\n        self.wait(1)\n        for site, how, direction, lag in zip(\n            second_shell[:4],\n            (\"ring\", \"morph\", \"fade\", \"fade\"),\n            (OUT, OUT, OUT, IN),\n            (0.25, 0.25, 0.25, 0.0),\n            strict=True,\n        ):\n            self.play(Substitute(crystal, site, \"Br\", how=how, direction=direction, lag_ratio=lag))\n            self.wait(0.7)\n        self.wait(1.5)\n"
     },
     {
-      "phase": "F1d",
+      "phase": "F1e",
       "title": "NaCl: trzy warianty wakancji",
-      "text": "`CreateVacancy(how=...)` po kolei: `lift` (wiązania cofają się, atom odlatuje, potem wakancja), `together` (atom odlatuje, wakancja pojawia się w tym samym czasie, wiązania przechodzą jedno w drugie), `morph` (atom przechodzi w wakancję w miejscu). Bez migotania wiązań: kolejność rysowania części przezroczystych jest w trakcie animacji taka sama jak po niej.",
+      "text": "Trzy warianty `CreateVacancy(how=...)`, wiązania zawsze `morph` (przechodzą w przerywane, nie znikają): `lift` (atom odlatuje, potem wakancja — atom wewnątrz kryształu jest zasłonięty, dopóki nie minie sąsiadów), `together`, `morph` (domyślny).",
       "video": "demos/f1-nacl-vacancies.mp4",
       "poster": "posters/f1-nacl-vacancies.jpg",
       "source": "examples/f1_nacl.py",
@@ -609,9 +650,9 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
       "code": "from ase.build import bulk\nfrom manimlib import IN, OUT, ThreeDScene\nfrom physics_manim.core.style import Style, StyleLayer\nfrom physics_manim.gl import Structure\nfrom physics_manim.gl.animations import (\n    VACANCY_MODES,\n    BuildFromBasis,\n    CreateVacancy,\n    GrowSupercell,\n    ShowLatticeVectors,\n    ShowNeighbors,\n    Substitute,\n)\n\n\nSALT = bulk(\"NaCl\", \"rocksalt\", a=5.64, cubic=True)\n\n\nSTYLE = StyleLayer(\n    species={\n        \"Na\": Style(radius=0.38),\n        \"Cl\": Style(radius=0.5),\n        \"Br\": Style(radius=0.55, label=\"auto\"),\n    },\n    vacancies={\"default\": Style(label=\"auto\")},\n)\n\n\ndef textbook_cube(scene) -> Structure:\n    \"\"\"The cube with ions on its faces, edges and corners, under a slowly turning camera.\"\"\"\n    scene.frame.reorient(-28, 72)\n    scene.frame.add_updater(lambda frame, dt: frame.increment_theta(0.015 * dt))\n    return Structure.from_ase(SALT, closed=True, style=STYLE, scale=0.6, frame=scene.frame)\n\n\nclass NaClVacancies(ThreeDScene):\n    \"\"\"``lift`` on the central Cl, then ``together`` and ``morph`` on two edge-centre Cl.\"\"\"\n\n    def construct(self):\n        crystal = textbook_cube(self)\n        model = crystal.model\n        centre = model.nearest(model.centre(), \"Cl\")\n        edges = [n.id for n in model.neighbor_shells(centre, 2)[1].neighbors]\n        self.add(crystal)\n        self.wait(0.5)\n        for site, how in zip((centre, edges[0], edges[2]), VACANCY_MODES, strict=True):\n            self.play(CreateVacancy(crystal, site, how=how))\n            self.wait(1)\n        self.wait(1)\n"
     },
     {
-      "phase": "F1d",
+      "phase": "F1e",
       "title": "NaCl: komórka rośnie do superkomórki 2×2×2",
-      "text": "`GrowSupercell(crystal, (2, 2, 2))`: kopie komórki przylatują z zewnątrz i dokują jedna po drugiej. Ich wiązania są od początku przyczepione do obu atomów i skracają się, gdy kopia się zbliża; pojawiają się animacją z `bond_animation` (domyślnie `GrowFromCenter`).",
+      "text": "`GrowSupercell(crystal, (2, 2, 2))`: kopie wysuwają się z komórki widocznej na ekranie, jedna po drugiej, ze swoimi wiązaniami; wiązanie do atomów, które zostają, rozciąga się z atomu pozostającego w miejscu.",
       "video": "demos/f1-nacl-supercell.mp4",
       "poster": "posters/f1-nacl-supercell.jpg",
       "source": "examples/f1_nacl.py",
@@ -653,11 +694,27 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
   ],
   "toReview": [
     {
-      "title": "Trzecia próba animacji (F1d)",
-      "text": "Trzy pierwsze filmy w sekcji Dema, pod każdym kod sceny. Punkty sieci domyślnie wyłączone; wektory sieci osobną animacją po budowie; wiązania od środka; bez migotania; superkomórka dokuje z wiązaniami. Co jeszcze zmienić? Jeśli nic — zamykam F1 i przechodzę do edytora (F6)."
+      "title": "Czwarta próba: prostsze sceny (F1e)",
+      "text": "Trzy pierwsze filmy w sekcji Dema; kod pod pierwszym pokazuje, ile teraz trzeba napisać. Wakancja bez znikających wiązań i bez błysku, superkomórka z widocznej komórki z rozciągającymi się wiązaniami. Co jeszcze? Jeśli nic — zamykam F1 i przechodzę do edytora (F6)."
     }
   ],
   "updates": [
+    {
+      "date": "2026-11-07",
+      "title": "F1e: prostsze sceny i czwarta próba",
+      "items": [
+        "Scena NaCl to teraz `Structure.from_ase(bulk(\"NaCl\", \"rocksalt\", a=5.64, cubic=True), closed=True, style=STYLE)` i wywołania animacji; bez wektorów sieci, bazy, zakresu punktów i filtra sześcianu.",
+        "Biblioteka sama znajduje sieć (spglib): `closed_cell` (atomy na brzegach komórki powtórzone, jak w podręczniku), `primitive_vectors`, `basis_origins`; działa też dla slabu, łańcucha i komórki skośnej.",
+        "`BuildFromBasis(crystal)` i `ShowLatticeVectors(crystal)` bez argumentów sieci; strzałki z narożnego punktu sieci.",
+        "Wakancja: wiązania już nie znikają, żeby wrócić — domyślnie przechodzą w przerywane razem z atomem (`morph`). Błysk to był atom w wariancie `lift`: zasłonięty w środku kryształu wyskakiwał między sąsiadami; `lift` zostaje jako opcja.",
+        "Superkomórka znowu kopiuje z widocznej komórki; wiązania do atomów, które zostają, rozciągają się.",
+        "`ring`: pierścień rozchodzi się od atomu i gaśnie (wcześniej wpadał z daleka przez sposób, w jaki manimgl skaluje `FadeIn`).",
+        "Recenzja codex, runda 8: 7 uwag, wszystkie poprawione z testami."
+      ],
+      "commits": [
+        "13be296"
+      ]
+    },
     {
       "date": "2026-11-07",
       "title": "F1d: trzecia próba animacji",
@@ -788,6 +845,10 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
     }
   ],
   "reviews": [
+    [
+      "2026-11-07",
+      "Runda 8: prostsze sceny (F1e). 7 uwag, wszystkie przyjęte: slaby, duplikaty, tolerancje, redukcja sieci, argumenty."
+    ],
     [
       "2026-11-07",
       "Runda 7: trzecia próba animacji (F1d). 3 uwagi, wszystkie przyjęte; testy obrazu bez okna."
