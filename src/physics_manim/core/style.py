@@ -269,31 +269,31 @@ GAP = 0.20
 DOT_GAP = 0.12
 
 
-def pattern_segments(pattern: str, length: float, radius: float) -> list[tuple[float, float]]:
-    """Drawn pieces ``(t0, t1)`` of a bond of ``length`` Å and half-thickness ``radius`` Å.
+def pattern_segments(pattern: str, length: float, radius: float) -> list[tuple[float, float, str]]:
+    """Drawn pieces ``(t0, t1, kind)`` of a bond of ``length`` Å and half-thickness ``radius`` Å.
 
     The pattern is centred on the bond midpoint so both ends look alike, and a bond too short
     for one period is drawn whole: a pattern never makes a bond disappear. Dots are pieces of
-    length ``2 * radius``.
+    length ``2 * radius``; ``kind`` is ``"dash"`` or ``"dot"``.
     """
     if pattern == "solid" or length <= 0:
-        return [(0.0, 1.0)]
+        return [(0.0, 1.0, "dash")]
     dot = 2 * radius
     pieces = {
-        "dashed": [(DASH, GAP)],
-        "dotted": [(dot, DOT_GAP)],
-        "dashdot": [(DASH, GAP), (dot, GAP)],
+        "dashed": [(DASH, GAP, "dash")],
+        "dotted": [(dot, DOT_GAP, "dot")],
+        "dashdot": [(DASH, GAP, "dash"), (dot, GAP, "dot")],
     }[pattern]
-    period = sum(on + off for on, off in pieces)
+    period = sum(on + off for on, off, _ in pieces)
     if length < period:
-        return [(0.0, 1.0)]
+        return [(0.0, 1.0, "dash")]
     count = int((length + pieces[-1][1]) // period)
     used = count * period - pieces[-1][1]
     position = (length - used) / 2
     segments = []
     for _ in range(count):
-        for on, off in pieces:
-            segments.append((position / length, (position + on) / length))
+        for on, off, kind in pieces:
+            segments.append((position / length, (position + on) / length, kind))
             position += on + off
     return segments
 

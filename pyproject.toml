@@ -42,7 +42,13 @@ dependencies = [
     "h5py>=3.11",
     # Scene configuration files (SPEC D18).
     "pyyaml>=6.0",
+    # 3D clips from manimgl inside Manim CE scenes (SPEC D3, D7); pinned in [tool.uv.sources].
+    "manim-sceneview",
 ]
+
+[tool.uv.sources]
+# Not on PyPI yet (SPEC D7): a pushed commit with SceneView, FrameSource and ChildView.
+manim-sceneview = { git = "https://github.com/SirJamesClarkMaxwell/manim-sceneview.git", rev = "ae30c737017657e9cd41c006b248405101f7b45e" }
 
 [project.urls]
 Repository = "https://github.com/SirJamesClarkMaxwell/physics-manim"
@@ -82,3 +88,7 @@ extend-select = ["I", "TID251"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["TID251"]
+"examples/**" = ["TID251"]
+"tools/**" = ["TID251"]
+"src/physics_manim/gl/**" = ["TID251"]
+"src/physics_manim/ce/**" = ["TID251"]

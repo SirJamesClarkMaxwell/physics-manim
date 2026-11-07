@@ -435,12 +435,14 @@ def test_paint_at_interpolates_and_jumps():
 
 
 def test_pattern_segments():
-    assert pattern_segments("solid", 1.5, 0.1) == [(0.0, 1.0)]
-    assert pattern_segments("dashed", 0.3, 0.1) == [(0.0, 1.0)]  # too short: drawn whole
+    assert pattern_segments("solid", 1.5, 0.1) == [(0.0, 1.0, "dash")]
+    assert pattern_segments("dashed", 0.3, 0.1) == [(0.0, 1.0, "dash")]  # too short: whole
     for pattern in ("dashed", "dotted", "dashdot"):
         segments = pattern_segments(pattern, 1.545, 0.06)
         assert len(segments) > 1
-        assert all(0 <= t0 < t1 <= 1 for t0, t1 in segments)
+        assert all(0 <= t0 < t1 <= 1 for t0, t1, _ in segments)
         assert segments[0][0] == pytest.approx(1 - segments[-1][1])  # centred
     dots = pattern_segments("dotted", 1.545, 0.06)
-    assert all((t1 - t0) * 1.545 == pytest.approx(0.12) for t0, t1 in dots)
+    assert all((t1 - t0) * 1.545 == pytest.approx(0.12) for t0, t1, kind in dots if kind == "dot")
+    kinds = [kind for _, _, kind in pattern_segments("dashdot", 1.545, 0.06)]
+    assert kinds[:2] == ["dash", "dot"]

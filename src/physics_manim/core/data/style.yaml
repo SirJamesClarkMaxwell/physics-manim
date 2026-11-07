@@ -3,7 +3,8 @@
 #
 # Atom colours and display radii are ported from Defect-Studio
 # install/app/assets/renderer/atom_styles.yaml. Changes: Si takes the Jmol colour instead of
-# Defect-Studio's red, which duplicated O. Colours are RGB in [0, 1]; radii in angstrom.
+# Defect-Studio's red, which duplicated O; C takes the Jmol grey because Defect-Studio's near-black
+# disappears on Manim's dark background. Colours are RGB in [0, 1]; radii in angstrom.
 schema_version: 1
 style:
   species:
@@ -13,7 +14,7 @@ style:
     Li: {color: [0.80, 0.50, 1.00], radius: 0.65}
     Be: {color: [0.76, 1.00, 0.00], radius: 0.52}
     B: {color: [0.00, 0.80, 0.00], radius: 0.45}
-    C: {color: [0.02, 0.02, 0.02], radius: 0.35}
+    C: {color: [0.56, 0.56, 0.56], radius: 0.35}
     N: {color: [0.19, 0.31, 0.97], radius: 0.33}
     O: {color: [1.00, 0.05, 0.05], radius: 0.30}
     F: {color: [0.56, 0.88, 0.31], radius: 0.28}
@@ -98,4 +99,4 @@ style:
     default: {color: ends, radius: 0.10, shape: cylinder, pattern: solid, opacity: 1.0, visible: true}
   vacancy_bonds:
     # `ends`: the atom half takes the atom colour, the vacancy half the vacancy colour.
-    default: {color: ends, radius: 0.06, shape: cylinder, pattern: dashed, opacity: 0.6, visible: true}
+    default: {color: ends, radius: 0.07, shape: cylinder, pattern: dashed, opacity: 0.85, visible: true}

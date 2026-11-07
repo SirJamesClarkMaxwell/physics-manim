@@ -198,6 +198,15 @@ Akceptacja:
    dla obu kształtów (cylinder, line), gradient na wiązaniu do obrazu periodycznego liczony na
    całej długości — scena testowa i zrzut w `reports/`.
 
+**Stan (2026-11-07): czeka na próbę prelegenta (F1.4).** Kod: `gl/structure.py` (`Structure`:
+kształty sphere/cube/octahedron/tetrahedron, tryby, wiązania z gradientami i wzorami, opcja
+`periodic_bonds`), `gl/animations.py` (`ShowNeighbors`, `CreateVacancy`, `Substitute`).
+F1.1: `examples/f1_crystal.py` → mp4 1080p. F1.2: `reports/B1.md` — budowa 3.9 s, podgląd
+257 kl/s, render 0.23 s/kl (wszystkie progi spełnione). F1.3: `reports/B3.md` — różnica GL–CE
+0 klatek. F1.5: `reports/F1-bond-styles.png`. Zmiana domyślnych: C w kolorze szarym Jmol
+(czarny z DS ginie na ciemnym tle Manima). manimgl 1.7.2: `--fps` się wysypuje (string), więc
+klipy GL idą w domyślnych 30 kl/s. `manim-sceneview` przypięty do `ae30c73` (D7).
+
 **Budżet:** ~8 h, raport przy 16 h.
 
 ## F6 — Studio minimalne (D15, D6; zaraz po F1)
