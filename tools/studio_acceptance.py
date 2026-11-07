@@ -47,8 +47,10 @@ def main(out: Path, kind: str) -> int:
         panels()
         while jobs:
             jobs.pop(0)()
-        if ended:
-            studio.quit()  # the test ended, passed or not: close the window
+        if ended:  # the test ended, passed or not: close the window a few frames later,
+            ended.append(True)  # so the last frame (the screenshot) is drawn
+            if len(ended) > 5:
+                studio.quit()
 
     params.callbacks.show_gui = show_gui
     params.use_imgui_test_engine = True
@@ -202,7 +204,9 @@ def main(out: Path, kind: str) -> int:
 
     params.callbacks.register_tests = register
     hello_imgui.run(params)
-    Image.fromarray(np.asarray(hello_imgui.final_app_window_screenshot())).save(out / "studio.png")
+    shot = np.asarray(hello_imgui.final_app_window_screenshot())
+    Image.fromarray(shot).save(out / "studio.png")
+    expect(len(np.unique(shot.reshape(-1, shot.shape[-1]), axis=0)) > 50, "the window shows the UI")
     for line in log:
         print("ok  ", line)
     for line in failures:

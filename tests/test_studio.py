@@ -245,10 +245,11 @@ def test_render_leaves_the_bound_framebuffer(view, poscar):
     gui = ctx.framebuffer(color_attachments=ctx.texture((8, 8), 4))
     gui.use()
     before = gl.glGetIntegerv(gl.GL_DRAW_FRAMEBUFFER_BINDING)
-    view.render()
-    assert gl.glGetIntegerv(gl.GL_DRAW_FRAMEBUFFER_BINDING) == before == gui.glo
-    assert gl.glGetIntegerv(gl.GL_READ_FRAMEBUFFER_BINDING) == gui.glo
-    assert tuple(gl.glGetIntegerv(gl.GL_VIEWPORT)) == (0, 0, 8, 8)
+    for draw in (view.render, view.image):  # reading the picture back too
+        draw()
+        assert gl.glGetIntegerv(gl.GL_DRAW_FRAMEBUFFER_BINDING) == before == gui.glo
+        assert gl.glGetIntegerv(gl.GL_READ_FRAMEBUFFER_BINDING) == gui.glo
+        assert tuple(gl.glGetIntegerv(gl.GL_VIEWPORT)) == (0, 0, 8, 8)
 
 
 def test_click_beside_a_cube_corner_misses(view, tmp_path):
@@ -365,3 +366,20 @@ def test_volume_anchor_keeps_the_frame(tmp_path):
     anchored = replace(config, hide_volumes=(HideVolume("v", "sphere", anchor=(0,), radius=1.0),))
     with pytest.raises(ValueError, match="volume anchors"):
         doc.set_source(anchored, "xyz", 1)
+
+
+def test_shared_camera_leaves_the_gui_framebuffer_bound():
+    """Made inside a GUI's context (here a standalone one standing in for it), the camera must
+    not leave its own framebuffer bound: the GUI would draw its window into the camera."""
+    import moderngl
+    import OpenGL.GL as gl
+
+    from physics_manim.studio.viewport import SharedCamera
+
+    gui = moderngl.create_standalone_context()
+    with gui:
+        window = gui.framebuffer(color_attachments=gui.texture((8, 8), 4))
+        window.use()
+        camera = SharedCamera(**film_camera(resolution=(64, 36)))
+        assert gl.glGetIntegerv(gl.GL_FRAMEBUFFER_BINDING) == window.glo
+        assert camera.ctx.fbo is not None

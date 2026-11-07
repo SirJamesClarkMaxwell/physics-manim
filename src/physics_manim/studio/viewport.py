@@ -8,6 +8,8 @@ manimgl ``Camera`` with its standalone context. Picking follows manimgl's projec
 
 from __future__ import annotations
 
+import contextlib
+
 import moderngl
 import numpy as np
 import OpenGL.GL as gl
@@ -26,10 +28,18 @@ ZOOM_STEP = 0.9
 class SharedCamera(Camera):
     """A manimgl camera drawing into the OpenGL context current at creation (the GUI's)."""
 
+    in_window_context = True  # always current on the GUI thread; never entered or left
+
     def init_context(self) -> None:
         self.ctx = moderngl.create_context()
         self.ctx.enable(moderngl.PROGRAM_POINT_SIZE)
         self.ctx.enable(moderngl.BLEND)
+
+    def init_fbo(self) -> None:
+        """manimgl binds its own framebuffer at the end; the GUI's goes back."""
+        window = gl.glGetIntegerv(gl.GL_FRAMEBUFFER_BINDING)
+        super().init_fbo()
+        gl.glBindFramebuffer(gl.GL_FRAMEBUFFER, int(window))
 
 
 def film_camera(**overrides) -> dict:
@@ -76,31 +86,42 @@ class Viewport:
 
     def render(self) -> int:
         """Draw the structure; returns the OpenGL name of the texture holding the picture
-        (bottom row first, as OpenGL stores it). The framebuffers and viewport bound before
-        are bound again after, so a GUI sharing the context draws where it did."""
+        (bottom row first, as OpenGL stores it)."""
         camera = self.camera
-        with camera.ctx:  # this camera's context (another may be current); restored after
-            bound = (
-                gl.glGetIntegerv(gl.GL_DRAW_FRAMEBUFFER_BINDING),
-                gl.glGetIntegerv(gl.GL_READ_FRAMEBUFFER_BINDING),
-                gl.glGetIntegerv(gl.GL_VIEWPORT),
-            )
+        with self._drawing():
             if self.structure is not None:
                 self.structure.update(0)
                 camera.capture(self.structure)
             else:
                 camera.clear()
             camera.blit(camera.fbo, camera.draw_fbo)
-            gl.glBindFramebuffer(gl.GL_DRAW_FRAMEBUFFER, int(bound[0]))
-            gl.glBindFramebuffer(gl.GL_READ_FRAMEBUFFER, int(bound[1]))
-            gl.glViewport(*(int(v) for v in bound[2]))
         return camera.draw_fbo.color_attachments[0].glo
 
     def image(self) -> np.ndarray:
         """A fresh render as an RGBA array, top row first."""
         self.render()
-        with self.camera.ctx:
+        with self._drawing():
             return np.asarray(self.camera.get_image())
+
+    @contextlib.contextmanager
+    def _drawing(self):
+        """This camera's GL context, with the framebuffers and viewport bound before bound
+        again after: manimgl's capture, blit and read leave their own bound, and a GUI sharing
+        the context would then draw into the camera's texture. The GUI's context is current
+        already (entering it is not needed); a standalone one is entered and left."""
+        shared = getattr(self.camera, "in_window_context", False)
+        with contextlib.nullcontext() if shared else self.camera.ctx:
+            bound = (
+                gl.glGetIntegerv(gl.GL_DRAW_FRAMEBUFFER_BINDING),
+                gl.glGetIntegerv(gl.GL_READ_FRAMEBUFFER_BINDING),
+                gl.glGetIntegerv(gl.GL_VIEWPORT),
+            )
+            try:
+                yield
+            finally:
+                gl.glBindFramebuffer(gl.GL_DRAW_FRAMEBUFFER, int(bound[0]))
+                gl.glBindFramebuffer(gl.GL_READ_FRAMEBUFFER, int(bound[1]))
+                gl.glViewport(*(int(v) for v in bound[2]))
 
     # --- projection and picking ---------------------------------------------------------------
 
