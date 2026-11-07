@@ -22,6 +22,7 @@ from imgui_bundle import portable_file_dialogs as pfd
 from physics_manim.core.elements import table_position
 from physics_manim.core.structure import Site
 from physics_manim.core.style import package_layer
+from physics_manim.core.volumes import KINDS
 from physics_manim.studio import document as edits
 from physics_manim.studio.document import Document
 from physics_manim.studio.viewport import SharedCamera, Viewport, film_camera
@@ -50,8 +51,10 @@ class Studio:
         self.start = path
         self.dragging = None  # the control whose drag the document's preview belongs to
         self.pending = None  # an action waiting for an answer about unsaved changes
-        self.failed = None  # a config the view could not draw (not retried every frame)
+        self.failed = None  # (config, start view) the view could not draw: not retried
         self.homed = None  # the document the camera was last fitted to
+        self.volume = None  # the hide volume edited in the Volumes panel
+        self.show_start = False  # draw the hide volumes where their animations start
 
     # --- state -------------------------------------------------------------------------------
 
@@ -261,12 +264,13 @@ class Studio:
             imgui.text_disabled("No structure open.")
             return
         view, config = self.view, self.document.config
-        if self.shown is not config and self.failed is not config:
+        wanted = (config, self.show_start)
+        if self.shown is not config and self.failed != wanted:
             try:
-                view.show(config)
+                view.show(config, start=self.show_start)
                 self.shown = config
             except Exception as error:  # noqa: BLE001 - e.g. a label LaTeX cannot compile
-                self.failed = config
+                self.failed = wanted
                 self.message = f"cannot draw this config: {error}"
         if view.structure is None:
             imgui.text_disabled("Nothing drawn yet.")
@@ -328,6 +332,20 @@ class Studio:
             scale = view.project(view.structure.site_point(site_id))[3]
             radius = view.structure.sheet.site(site).radius * view.structure.scale_factor * scale
             draw.add_circle(self.screen_point(site_id), radius * width / 2 + 3, _u32(color), 0, 2)
+        for volume in config.hide_volumes:  # outlines over the picture: not part of the film
+            state = volume.started() if self.show_start else volume
+            bright = 1.0 if volume.name == self.volume else 0.45
+            color = _u32(imgui.ImVec4(0.0, 1.0, 1.0, bright if volume.active else 0.2))
+            for polyline in state.outline(structure):
+                points = []
+                for p in polyline:
+                    x, y, _, _ = view.project(view.structure.point(p))
+                    points.append(
+                        imgui.ImVec2(
+                            corner.x + (x + 1) * width / 2, corner.y + (1 - y) * height / 2
+                        )
+                    )
+                draw.add_polyline(points, color, 1.5, 0)
 
     def screen_point(self, site_id: int) -> imgui.ImVec2:
         """Where the view draws a site's centre, in window coordinates."""
@@ -354,9 +372,10 @@ class Studio:
                 if changed:
                     self.act(edits.set_visible, [site.id], visible)
                 imgui.same_line()
-                if imgui.selectable(f"{site.display_label} {site.id}", site.id in self.selection)[
-                    0
-                ]:
+                masked = self.view is not None and self.view.structure is not None
+                masked = masked and site.id in self.view.structure.masked
+                label = f"{site.display_label} {site.id}{'  (in a volume)' if masked else ''}"
+                if imgui.selectable(f"{label}###site", site.id in self.selection)[0]:
                     self.select(site.id)
                 imgui.pop_id()
             imgui.tree_pop()
@@ -491,6 +510,93 @@ class Studio:
         imgui.text_disabled(f"supercell {tuple(config.supercell)} (set in the YAML)")
         imgui.set_item_tooltip("Changing it here would renumber the images under existing edits.")
 
+    def volumes(self) -> None:
+        """Hide volumes (SPEC D24): add, pick, edit; start values for their animation."""
+        if self.document is None:
+            return
+        for kind in KINDS:
+            if imgui.button(f"Add {kind}"):
+                self.act(edits.add_volume, kind, sorted(self.selection))
+                self.volume = self.document.config.hide_volumes[-1].name
+            imgui.set_item_tooltip("Anchored on the selected sites, or at the structure's centre.")
+            imgui.same_line()
+        imgui.new_line()
+        changed, self.show_start = imgui.checkbox("Show where animations start", self.show_start)
+        if changed:
+            self.shown = None
+        config = self.document.config
+        for volume in config.hide_volumes:
+            imgui.push_id(volume.name)
+            changed, active = imgui.checkbox("##active", volume.active)
+            if changed:
+                self.act(edits.set_volume, volume.name, active=active)
+            imgui.set_item_tooltip("Switches the cut on or off.")
+            imgui.same_line()
+            if imgui.selectable(volume.name, volume.name == self.volume)[0]:
+                self.volume = volume.name
+            imgui.pop_id()
+        chosen = [v for v in config.hide_volumes if v.name == self.volume]
+        if chosen:
+            self.volume_editor(chosen[0])
+
+    def volume_editor(self, volume) -> None:
+        name = volume.name
+        imgui.push_id(f"volume:{name}")
+        imgui.separator_text(f"{name}: {volume.kind}, {volume.frame}")
+        unit = "Å" if volume.frame == "angstrom" else "cell"
+
+        def drag(label, value, field, low=0.0):
+            many = isinstance(value, tuple)
+            widget = imgui.drag_float3 if many else imgui.drag_float
+            changed, new = widget(
+                f"{label} ({unit})", list(value) if many else value, 0.01, low, 1e4, "%.3f"
+            )
+            if changed:
+                new = tuple(round(x, 4) for x in new) if many else round(new, 4)
+                self.act(edits.set_volume, name, preview=f"{name} {field}", **{field: new})
+
+        changed, invert = imgui.checkbox("hide outside instead", volume.invert)
+        if changed:
+            self.act(edits.set_volume, name, invert=invert)
+        if volume.radius is not None:
+            drag("radius", volume.radius, "radius")
+        if volume.half_sides is not None:
+            drag("half sides", volume.half_sides, "half_sides")
+        if volume.half_height is not None:
+            drag("half height", volume.half_height, "half_height")
+        if volume.anchor:
+            imgui.text_disabled(f"centre: sites {', '.join(map(str, volume.anchor))}")
+        else:
+            drag("centre", volume.center, "center", low=-1e4)
+        changed, turn = imgui.drag_float3(
+            "rotation (deg)", list(volume.rotation), 0.5, -360, 360, "%.1f"
+        )
+        if changed:
+            turn = tuple(round(x, 2) for x in turn)
+            self.act(edits.set_volume, name, preview=f"{name} rotation", rotation=turn)
+        imgui.separator_text("Animation")
+        if volume.start:
+            shown = ", ".join(f"{k} {v}" for k, v in volume.start.items())
+            imgui.text_wrapped(f"starts from {shown}")
+        else:
+            imgui.text_disabled("no start values: the volume does not animate")
+        if imgui.button("Use these values as the start"):
+            self.act(edits.set_volume_start, name)
+        imgui.set_item_tooltip(
+            "Shape the volume as the animation should begin, press this, then shape it as it "
+            "should end. MoveHideVolume runs between the two."
+        )
+        imgui.same_line()
+        imgui.begin_disabled(not volume.start)
+        if imgui.button("Clear start"):
+            self.act(edits.clear_volume_start, name)
+        imgui.end_disabled()
+        imgui.separator()
+        if imgui.button("Delete volume"):
+            self.act(edits.remove_volume, name)
+            self.volume = None
+        imgui.pop_id()
+
     def elements(self) -> None:
         avail = imgui.get_content_region_avail()
         spacing = imgui.get_style().item_spacing.x
@@ -549,6 +655,7 @@ def runner(studio: Studio) -> hello_imgui.RunnerParams:
         hello_imgui.DockableWindow("Properties", "Right", studio.properties),
         hello_imgui.DockableWindow("Bonds", "RightBottom", studio.bonds),
         hello_imgui.DockableWindow("Source", "RightBottom", studio.source),
+        hello_imgui.DockableWindow("Volumes", "RightBottom", studio.volumes),
         hello_imgui.DockableWindow("Elements", "Bottom", studio.elements),
     ]
     return params

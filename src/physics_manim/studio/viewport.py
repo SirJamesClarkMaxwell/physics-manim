@@ -51,9 +51,8 @@ def film_camera(**overrides) -> dict:
 def as_in_3d_scene(mob) -> None:
     """What manimgl's ``ThreeDScene.add`` does to a mobject, so the view matches a film."""
     mob.apply_depth_test()
-    for part in mob.get_family():
-        if isinstance(part, VMobject) and part.has_stroke():
-            part.set_flat_stroke(False)
+    if isinstance(mob, VMobject) and mob.has_stroke():
+        mob.set_flat_stroke(False)
 
 
 class Viewport:
@@ -63,11 +62,12 @@ class Viewport:
         self.structure: Structure | None = None
         self.hulls: dict[int, tuple] = {}  # site ID -> (drawn body, its convex hull)
 
-    def show(self, config: SceneConfig) -> None:
-        """Rebuild the drawn structure from ``config`` (the camera stays where it is)."""
+    def show(self, config: SceneConfig, start: bool = False) -> None:
+        """Rebuild the drawn structure from ``config`` (the camera stays where it is);
+        ``start=True`` shows the hide volumes where their animations start."""
         # ponytail: a full rebuild per edit; diff by site ID (Structure.replace_model) if large
         # supercells make editing slow
-        self.structure = Structure.from_config(config, frame=self.frame)
+        self.structure = Structure.from_config(config, start=start, frame=self.frame)
         as_in_3d_scene(self.structure)
 
     def home(self) -> None:

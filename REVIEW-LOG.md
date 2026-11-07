@@ -1030,3 +1030,85 @@ Wszystkie 12 przyjęte.
 - **#11** Kotwice w `_refers_to_sites` (zmiana klatki odrzucona); przy kotwicy `center`
   zabroniony (środek to średnia pozycji site'ów).
 
+## Runda 11 — codex, 2026-11-07: kod F6b (obszary ukrywania)
+
+Recenzent: `codex exec -s read-only`. Zakres: cały kod F6b — `core/volumes.py`, maska
+i stany obszarów w `gl/structure.py`, `MoveHideVolume` z `_Timeline`, edycje i panel
+obszarów w studiu, testy, `tools/studio_acceptance.py`, `examples/f6b_volumes.py`. Odpowiedź
+poniżej bez zmian.
+
+1. **[WAZNE] Atom niewidoczny między przejściami nadal zasłania geometrię za nim.**
+
+   **Dowód:** `src/physics_manim/gl/animations.py:934–947`: obiekt widoczny na obu końcach pozostaje w dotychczasowej kolejności rysowania; do `leaving` trafia tylko wtedy, gdy kończy niewidoczny. Próba: atomy `(0,0,1)` i `(0,0,-1)`, kula przesuwana przez przedni atom. W połowie animacji przedni atom ma opacity `0`, ale obraz różni się o **5610 pikseli** od struktury z prawidłowo zastosowaną maską. Render bez okna, różnica kanału >5.
+
+   **Konsekwencja:** znikający atom wycina dziurę w atomie za nim. Wielokrotne przejścia łamią kontrakt widoczności wynikowej mimo poprawnych wartości opacity.
+
+   **Poprawka:** wyłączać ukryte części z rysowania między zdarzeniami. Podczas przejść ustalać kolejność względem aktualnie nieprzezroczystych części; jednorazowy podział na `preadd/temporary/leaving` nie wystarcza. Dodać test pikselowy zasłaniania podczas przejścia tam i z powrotem.
+
+2. **[WAZNE] Nowo odsłonięte obrysy nie dziedziczą ustawień renderowania sceny 3D.**
+
+   **Dowód:** `src/physics_manim/gl/structure.py:replace_model()` buduje nowe części przez `make_site()`, a `commit()` dodaje je bez ustawień wykonywanych przez `ThreeDScene.add()`. W próbie odsłonięcia atomu z `outline="solid"` jego obrys po zakończeniu miał **`depth_test=False`**, natomiast świeża struktura dodana do `ThreeDScene` — **`True`**. Obrazy różniły się o **2652 piksele** przy atomie zasłaniającym obrys.
+
+   **Konsekwencja:** obrys prześwituje przez atom stojący przed nim. Końcowa scena nie odpowiada świeżemu `Structure.from_config(config)`. Problem obejmuje również inne nowo tworzone części wektorowe, w tym etykiety.
+
+   **Poprawka:** przekazywać nowym częściom obowiązujące ustawienia sceny: test głębi i ustawienia kreski, również dla obiektów tymczasowych. Sprawdzić zakończenie animacji w `ThreeDScene` z obrysem za innym atomem.
+
+3. **[WAZNE] `rate_func` przekazane przez `Scene.play()` nie steruje ruchem obszaru.**
+
+   **Dowód:** `src/physics_manim/gl/animations.py:910–922` wylicza próbki i stan końcowy w konstruktorze, używając lokalnego `rate`. Późniejsze `Animation.update_rate_info()`, wywoływane przez `Scene.play(rate_func=...)`, zmienia tylko atrybut animacji. Dla atomu w odległości 1 Å i promienia rosnącego `0→4`:
+   
+   - `MoveHideVolume(..., rate_func=linear)` — przy `α=0.28` opacity wynosi `0`;
+   - ustawienie `linear` przez mechanizm `Scene.play()` — przy `α=0.28` opacity nadal wynosi `1`; zdarzenie pozostaje około `α=0.3265`.
+
+   **Konsekwencja:** standardowy sposób ustawiania tempa Manima jest ignorowany. Nadpisanie funkcją cofającą może również pozostawić niewłaściwy stan końcowy.
+
+   **Poprawka:** przygotowywać harmonogram i zmianę stanu w `begin()`, po zastosowaniu parametrów `play()`, z jednej aktualnej funkcji czasu.
+
+4. **[WAZNE] Poprawnie przyjęte listy współrzędnych powodują wyjątek w `at()`.**
+
+   **Dowód:** `src/physics_manim/core/volumes.py:115–118` rozpoznaje wektor wyłącznie przez `isinstance(a, tuple)`, chociaż `_triple()` dopuszcza także listy. Wywołanie:
+   
+   ```python
+   HideVolume(
+       "v", "sphere", center=[0, 0, 0],
+       radius=1, start={"radius": 0},
+   ).at(0.5)
+   ```
+   
+   kończy się `TypeError: can't multiply sequence by non-int of type 'float'`. To samo dotyczy `rotation` oraz `half_sides`, jeśli ich listowa wartość nie została nadpisana w `start`.
+
+   **Konsekwencja:** konfiguracja poprawna według walidacji działa statycznie, ale zatrzymuje tworzenie `MoveHideVolume`.
+
+   **Poprawka:** normalizować wszystkie wektory do krotek przy tworzeniu albo interpolować zarówno listy, jak i krotki jako tablice. Dodać regresję z częściowym `start`.
+
+5. **[DROBNE] Błąd renderowania stanu końcowego blokuje również poprawny podgląd startu.**
+
+   **Dowód:** `src/physics_manim/studio/app.py:267–273` zapamiętuje nieudaną konfigurację w `self.failed`, bez uwzględnienia `show_start`. Przełączenie podglądu w `:524–526` zeruje tylko `self.shown`. Przykład: stan końcowy odsłania etykietę, której kompilacja zawodzi, natomiast maska początkowa całkowicie ją ukrywa. Po błędzie przełączenie na start nadal pomija `view.show()` przez warunek `self.failed is not config`.
+
+   **Konsekwencja:** edytor nie pokazuje poprawnego stanu początkowego; pozostaje pusty albo pokazuje starszy obraz.
+
+   **Poprawka:** uwzględnić tryb start/koniec w kluczu zapamiętanego błędu albo czyścić `failed` przy jego przełączaniu.
+
+Weryfikacja: 17 istniejących testów uruchomionych bezpośrednio przeszło; dodatkowo wykonałem opisane reprodukcje i rendery bez okna. Cache Manima zastąpiłem w pamięci.
+
+Nie sprawdziłem interakcji w oknie ImGui ani kompilacji etykiet LaTeX. Pełny pytest blokuje brak zapisywalnego katalogu tymczasowego; kodu nie zmieniałem.
+
+### Co weszło do kodu i planu
+
+Wszystkie 5 przyjęte, każde z testem regresji (`tests/test_volumes.py`).
+
+- **#1** Części niewidoczne w danej klatce (wszystkie przezroczystości zero) rysowane po
+  wszystkich innych; test pikselowy: kula przechodzi przez atom przed drugim atomem (bez
+  poprawki test pada — sprawdzone mutacją).
+- **#2** `Structure.match_scene`: części zbudowane po dodaniu struktury do sceny dostają jej
+  test głębi (dotyczy też wakancji i podstawień z F1); `as_in_3d_scene` robi dokładnie to, co
+  `ThreeDScene.add` (płaska kreska tylko dla samego VMobjectu).
+- **#3** Harmonogram w `begin()`, z `rate_func` takim, jak zostawił go `Scene.play`.
+  Przy przenosinach wyszło, że `Animation.__init__` nadpisuje atrybut `name` — nazwa obszaru
+  jest teraz w `volume_name`.
+- **#4** Wektory obszaru (także w `start`) zamieniane na krotki przy tworzeniu.
+- **#5** Nieudana budowa widoku zapamiętana razem z trybem start/koniec.
+
+Poza recenzją: dwa testy obrazów w `test_studio.py` dopuszczają różnicę 2 poziomów na 255
+(krawędzie MSAA potrafią się zaokrąglić inaczej między renderami; raz na kilka przebiegów).
+

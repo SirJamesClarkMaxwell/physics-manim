@@ -161,6 +161,11 @@ def test_periodic_table_positions():
 # --- view -------------------------------------------------------------------------------------
 
 
+def _same(a, b) -> bool:
+    """The same picture: multisampled edges may round a level apart between renders."""
+    return int(np.abs(a.astype(int) - b.astype(int)).max()) <= 2
+
+
 @pytest.fixture
 def view():
     return Viewport(Camera(**film_camera(resolution=(480, 270))))
@@ -220,7 +225,7 @@ def test_saved_yaml_renders_as_the_editor(view, poscar, tmp_path):
     crystal = Structure.from_config(configs.load(tmp_path / "scene.yaml"), frame=view.frame)
     as_in_3d_scene(crystal)
     view.structure = crystal
-    assert np.array_equal(view.image(), editor)
+    assert _same(view.image(), editor)
     assert (editor != editor[0, 0]).any()  # something was drawn
 
 
@@ -335,7 +340,7 @@ def test_view_matches_a_three_d_scene(poscar):
         scene.update_frame(0, force_draw=True)
         film = np.asarray(scene.camera.get_image())
     assert (film != film[0, 0]).any()  # the crystal is in the picture
-    assert np.array_equal(view.image(), film)
+    assert _same(view.image(), film)
 
 
 # --- round 10 ---------------------------------------------------------------------------------
@@ -383,3 +388,46 @@ def test_shared_camera_leaves_the_gui_framebuffer_bound():
         camera = SharedCamera(**film_camera(resolution=(64, 36)))
         assert gl.glGetIntegerv(gl.GL_FRAMEBUFFER_BINDING) == window.glo
         assert camera.ctx.fbo is not None
+
+
+# --- hide volumes (F6b) -----------------------------------------------------------------------
+
+
+def test_volume_edits_undo_and_save(poscar, tmp_path):
+    from physics_manim.core.volumes import covered
+
+    document = Document.open(poscar)
+    model = document.config.structure()
+    document.apply(doc.add_volume(document.config, "sphere", [0, 1]))
+    ball = document.config.hide_volumes[0]
+    spread = np.linalg.norm(np.subtract(model.site(0).position, model.site(1).position)) / 2
+    assert ball.name == "sphere 1" and ball.anchor == (0, 1)
+    assert ball.radius == pytest.approx(max(4.0, spread + 1.0))
+    document.apply(doc.add_volume(document.config, "box"))  # no selection: at the centre
+    box = document.config.hide_volumes[1]
+    assert box.anchor == () and np.allclose(box.center, model.centre())
+    document.apply(doc.set_volume(document.config, "sphere 1", radius=6.0))
+    document.apply(doc.set_volume_start(document.config, "sphere 1"))
+    document.apply(doc.set_volume(document.config, "sphere 1", radius=1.6, invert=True))
+    ball = document.config.hide_volumes[0]
+    assert ball.start == {"radius": 6.0, "rotation": (0.0, 0.0, 0.0)}  # no centre: anchored
+    document.apply(doc.remove_volume(document.config, "box 1"))
+    assert [v.name for v in document.config.hide_volumes] == ["sphere 1"]
+    document.save(tmp_path / "scene.yaml")
+    loaded = configs.load(tmp_path / "scene.yaml")
+    assert loaded == document.config
+    assert covered(loaded.structure(), loaded.hide_volumes)  # the cut is there
+    steps = 0
+    while document.undo():
+        steps += 1
+    assert steps == 6 and document.config.hide_volumes == ()
+
+
+def test_editor_start_view_matches_the_animation_start(view, poscar):
+    config = doc.add_volume(Document.open(poscar).config, "sphere", [0])
+    config = doc.set_volume_start(doc.set_volume(config, "sphere 1", radius=9.0), "sphere 1")
+    config = doc.set_volume(config, "sphere 1", radius=1.0, invert=True)
+    view.show(config, start=True)
+    assert view.structure.masked == set()  # 9 Å around site 0, inverted: nothing outside
+    view.show(config)
+    assert view.structure.masked and 0 not in view.structure.masked

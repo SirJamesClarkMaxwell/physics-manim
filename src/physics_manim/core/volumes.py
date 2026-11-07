@@ -63,6 +63,15 @@ class HideVolume:
     start: dict | None = None  # values to animate from: some of MOVING
 
     def __post_init__(self) -> None:
+        # vectors as tuples whatever came in (lists from YAML or code), so states compare and
+        # interpolate alike
+        for name in ("center", "rotation", "half_sides", "anchor"):
+            value = getattr(self, name)
+            if isinstance(value, list):
+                object.__setattr__(self, name, tuple(value))
+        if self.start is not None:
+            start = {k: tuple(v) if isinstance(v, list) else v for k, v in self.start.items()}
+            object.__setattr__(self, "start", start)
         where = f"hide volume {self.name!r}"
         if not isinstance(self.name, str) or not self.name:
             raise ValueError("a hide volume needs a name")

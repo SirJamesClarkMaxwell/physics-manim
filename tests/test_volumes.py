@@ -239,7 +239,7 @@ def test_changing_volumes_swaps_only_the_crossed_sites():
     small = HideVolume("ball", "sphere", center=tuple(model.centre()), radius=1.0)
     crystal = Structure(model, volumes=(small,))
     big = HideVolume("ball", "sphere", center=tuple(model.centre()), radius=3.0)
-    change = crystal.replace_model(model, (big,))
+    change = crystal.replace_model(model, [big])
     newly = covered(model, [big]) - covered(model, [small])
     assert set(change["new_sites"]) == newly and newly
     crystal.commit(change)
@@ -294,3 +294,239 @@ def test_fractional_frame_needs_a_cell_of_full_rank():
     with pytest.raises(ValueError, match="full cell"):  # switched off, still not meaningful
         covered(slab, [HideVolume("f", "sphere", frame="fractional", radius=0.3, active=False)])
     assert covered(slab, [HideVolume("a", "sphere", radius=0.5)]) == {0}
+
+
+# --- MoveHideVolume -------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def scene():
+    from manimlib import Scene
+
+    return Scene(skip_animations=True)
+
+
+def _picture(scene):
+    for mob in scene.mobjects:
+        mob.update(0)
+    scene.camera.capture(*scene.render_groups)
+    return np.asarray(scene.camera.get_image(), dtype=int)
+
+
+def _differ(a, b) -> int:
+    return int((np.abs(a - b).max(axis=-1) > 5).sum())
+
+
+def _cluster(salt_config):
+    from dataclasses import replace
+
+    centre = salt_config.structure().nearest(salt_config.structure().centre(), "Cl")
+    ball = HideVolume(
+        "cluster", "sphere", anchor=(centre,), radius=3.0, invert=True, start={"radius": 20.0}
+    )
+    return replace(salt_config, hide_volumes=(ball,))
+
+
+def test_move_needs_the_start_state(salt_config):
+    from physics_manim.gl import Structure
+    from physics_manim.gl.animations import MoveHideVolume
+
+    config = _cluster(salt_config)
+    with pytest.raises(ValueError, match="start state"):
+        MoveHideVolume(Structure.from_config(config), "cluster")
+    with pytest.raises(ValueError, match="no hide volume"):
+        MoveHideVolume(Structure.from_config(config, start=True), "other")
+
+
+def test_move_starts_and_ends_on_the_configured_states(scene, salt_config):
+    from physics_manim.gl import Structure
+    from physics_manim.gl.animations import MoveHideVolume
+
+    config = _cluster(salt_config)
+    scene.frame.reorient(-28, 72)
+    crystal = Structure.from_config(config, start=True, frame=scene.frame)
+    scene.add(crystal)
+    before = _picture(scene)
+    move = MoveHideVolume(crystal, "cluster", show_outline=True)
+    move.begin()
+    move.interpolate(0.0)
+    assert _differ(_picture(scene), before) == 0  # the first frame is the start state
+    move.interpolate(1.0)
+    last = _picture(scene)
+    move.finish()
+    move.clean_up_from_scene(scene)
+    after = _picture(scene)
+    assert _differ(after, last) == 0  # no jump at the end
+    scene.remove(crystal)
+    scene.add(Structure.from_config(config, frame=scene.frame))
+    assert _differ(_picture(scene), after) == 0  # the end is the saved state
+    assert crystal.masked == covered(config.structure(), config.hide_volumes)
+
+
+def _opacity(mob) -> float:
+    parts = [m for m in mob.get_family() if m.has_points()]
+    return max((float(m.get_opacity()) for m in parts), default=0.0)
+
+
+def test_sites_vanish_in_the_order_the_boundary_passes(scene):
+    from physics_manim.gl import Structure
+    from physics_manim.gl.animations import MoveHideVolume
+
+    grow = HideVolume("grow", "sphere", center=(0.0, 0, 0), radius=10.5, start={"radius": 0.0})
+    crystal = Structure(line(), volumes=(grow,), start_volumes=True)
+    scene.add(crystal)
+    atoms = dict(crystal.atoms)  # drawn now; they fade out in place
+    move = MoveHideVolume(crystal, "grow", rate_func=lambda a: a, fade=0.02)
+    move.begin()
+    gone = {}
+    for alpha in np.linspace(0, 1, 401):
+        move.interpolate(alpha)
+        for i, mob in atoms.items():
+            if i not in gone and _opacity(mob) < 0.5:
+                gone[i] = alpha
+    assert sorted(gone, key=gone.get) == list(range(11))  # nearest first
+    assert gone[5] == pytest.approx(5 / 10.5, abs=0.02)  # when the radius reaches 5 Å
+
+
+def test_a_pass_through_hides_and_shows_again(scene):
+    from physics_manim.gl import Structure
+    from physics_manim.gl.animations import MoveHideVolume
+
+    one = Model((Site(0, "C", (0.0, 0.0, 0.0)),))
+    sweep = HideVolume(
+        "sweep", "box", center=(4.0, 0, 0), half_sides=(1, 1, 1), start={"center": (-4.0, 0, 0)}
+    )
+    crystal = Structure(one, volumes=(sweep,), start_volumes=True)
+    scene.add(crystal)
+    atom = crystal.atom(0)
+    move = MoveHideVolume(crystal, "sweep", rate_func=lambda a: a, fade=0.05)
+    move.begin()
+    seen = []
+    for alpha in np.linspace(0, 1, 201):
+        move.interpolate(alpha)
+        seen.append(_opacity(atom))
+    seen = np.array(seen)
+    assert seen[0] == 1 and seen[-1] == 1 and seen[100] < 0.05  # hidden while the box is on it
+    move.finish()
+    move.clean_up_from_scene(scene)
+    assert crystal.atom(0) is atom and _opacity(atom) == 1
+
+
+def test_turning_back_ends_where_the_rate_function_leaves_it(scene):
+    from manimlib import there_and_back
+
+    from physics_manim.gl import Structure
+    from physics_manim.gl.animations import MoveHideVolume
+
+    grow = HideVolume("grow", "sphere", center=(0.0, 0, 0), radius=10.5, start={"radius": 0.0})
+    crystal = Structure(line(), volumes=(grow,), start_volumes=True)
+    scene.add(crystal)
+    move = MoveHideVolume(crystal, "grow", rate_func=there_and_back)
+    move.begin()
+    move.interpolate(0.5)
+    assert _opacity(crystal.atom(3)) < 0.05  # the ball is at its largest
+    move.interpolate(1.0)
+    move.finish()
+    move.clean_up_from_scene(scene)
+    assert crystal.masked == set() and _opacity(crystal.atom(3)) == 1  # back at the start
+
+
+def test_only_the_resulting_visibility_counts(scene):
+    from physics_manim.core.style import Style, StyleLayer
+    from physics_manim.gl import Structure
+    from physics_manim.gl.animations import MoveHideVolume
+
+    model = line()
+    shrink = HideVolume("shrink", "sphere", center=(5.0, 0, 0), radius=0.0, start={"radius": 9.0})
+    keep = HideVolume("keep", "box", center=(8.0, 0, 0), half_sides=(1.5, 1, 1))  # 7, 8, 9
+    style = StyleLayer(sites={2: Style(visible=False)})
+    crystal = Structure(model, style=style, volumes=(shrink, keep), start_volumes=True)
+    scene.add(crystal)
+    move = MoveHideVolume(crystal, "shrink")
+    move.begin()  # the schedule is made when the animation begins
+    appearing = {i for i, m in crystal.atoms.items() if any(p is m for p in move.preadd)}
+    new = {i for i, m in move.change["new_sites"].items() if any(p is m for p in move.preadd)}
+    assert appearing == set() and new == {0, 1, 3, 4, 5, 6, 10}  # not 2 (style), 7-9 (box)
+    bonds = {k for k, m in move.change["new_bonds"].items() if any(p is m for p in move.preadd)}
+    assert all(not ({k[0], k[1]} & {2, 7, 8, 9}) for k in bonds) and bonds
+
+
+# --- round 11 -------------------------------------------------------------------------------------
+
+
+def test_an_atom_hidden_mid_pass_hides_nothing_behind_it(scene):
+    """A part faded out still writes depth; it must not cut a hole in the atom behind."""
+    from physics_manim.gl import Structure
+    from physics_manim.gl.animations import MoveHideVolume
+
+    pair = Model((Site(0, "C", (0.0, 0.0, 1.0)), Site(1, "C", (0.0, 0.0, -1.0))))
+    sweep = HideVolume(
+        "sweep", "sphere", center=(4.0, 0, 1.0), radius=0.8, start={"center": (-4.0, 0, 1.0)}
+    )
+    scene.frame.reorient(0, 0)  # the camera on +z: site 0 in front of site 1
+    crystal = Structure(pair, volumes=(sweep,), start_volumes=True, frame=scene.frame)
+    scene.add(crystal)
+    move = MoveHideVolume(crystal, "sweep", rate_func=lambda a: a, fade=0.05)
+    move.begin()
+    move.interpolate(0.5)  # the sphere is on site 0
+    during = _picture(scene)
+    scene.remove(crystal)
+    mid = Structure(pair, volumes=(sweep.at(0.5),), frame=scene.frame)
+    assert mid.masked == {0}
+    scene.add(mid)
+    assert _differ(during, _picture(scene)) == 0
+
+
+def test_parts_shown_later_take_the_scenes_depth_test(salt_config):
+    from manimlib import ThreeDScene
+
+    from physics_manim.core.style import Style, StyleLayer
+    from physics_manim.gl import Structure
+    from physics_manim.gl.animations import MoveHideVolume
+
+    config = _cluster(salt_config)
+    config = type(config)(
+        **{**config.__dict__, "style": StyleLayer(species={"default": Style(outline="solid")})}
+    )
+    scene = ThreeDScene(skip_animations=True, camera_config={"resolution": (480, 270)})
+    crystal = Structure.from_config(config, start=True, frame=scene.frame)
+    scene.add(crystal)
+    shrink = HideVolume(
+        "cluster",
+        "sphere",
+        anchor=crystal.volume("cluster").anchor,
+        radius=3.0,
+        invert=True,
+        start={"radius": 0.5},
+    )  # grows: parts appear
+    crystal.volumes = (shrink,)
+    crystal.volume_states = {"cluster": crystal.volume_states["cluster"]}
+    scene.play(MoveHideVolume(crystal, "cluster", start={"radius": 20.0}))
+    assert all(part.depth_test for part in crystal.get_family())
+
+
+def test_play_rate_func_moves_the_volume():
+    from manimlib import linear
+
+    from physics_manim.gl import Structure
+    from physics_manim.gl.animations import MoveHideVolume
+
+    one = Model((Site(0, "C", (1.0, 0.0, 0.0)),))
+    grow = HideVolume("grow", "sphere", radius=4.0, start={"radius": 0.0})
+    for given in ("init", "play"):
+        crystal = Structure(one, volumes=(grow,), start_volumes=True)
+        if given == "init":
+            move = MoveHideVolume(crystal, "grow", rate_func=linear, fade=0.02)
+        else:
+            move = MoveHideVolume(crystal, "grow", fade=0.02)
+            move.update_rate_info(rate_func=linear)  # what Scene.play(rate_func=...) does
+        move.begin()
+        move.interpolate(0.28)  # linear: the radius passed 1 Å at 0.25
+        assert _opacity(crystal.atom(0)) == 0, given
+
+
+def test_lists_interpolate_like_tuples():
+    volume = HideVolume("v", "sphere", center=[0, 0, 0], radius=1, start={"radius": 0})
+    assert volume.center == (0, 0, 0) and volume.at(0.5).radius == 0.5
+    box = HideVolume("b", "box", half_sides=[1, 1, 1], start={"half_sides": [2, 2, 2]})
+    assert box.at(0.5).half_sides == (1.5, 1.5, 1.5)

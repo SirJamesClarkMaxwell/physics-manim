@@ -8,13 +8,17 @@ Defect-Studio's ``UndoStack``). A continuous edit (dragging a slider or a colour
 
 from __future__ import annotations
 
+import itertools
 from dataclasses import replace
 from pathlib import Path
+
+import numpy as np
 
 from physics_manim.core import config as configs
 from physics_manim.core.config import Combination, SceneConfig, Source, Substitution, Vacancy
 from physics_manim.core.structure import BondKey, canonical_bond_key, pair_key
 from physics_manim.core.style import Style, StyleLayer
+from physics_manim.core.volumes import MOVING, HideVolume
 
 STYLE_TABLES = ("species", "vacancies", "bonds", "vacancy_bonds", "sites")
 
@@ -231,3 +235,62 @@ def set_source(config: SceneConfig, format: str | None, frame: int | None) -> Sc
             "(edits, site styles, bonds, selections, volume anchors); start a new config from it instead"
         )
     return new
+
+
+# --- hide volumes (SPEC D24) ------------------------------------------------------------------
+
+
+def _volume_index(config: SceneConfig, name: str) -> int:
+    for i, volume in enumerate(config.hide_volumes):
+        if volume.name == name:
+            return i
+    raise ValueError(f"no hide volume {name!r}")
+
+
+def add_volume(config: SceneConfig, kind: str, ids=()) -> SceneConfig:
+    """A new hide volume: anchored on sites ``ids`` (or at the structure's centre), as large as
+    Defect-Studio makes it (4 Å, or the sites' spread from their centre + 1 Å)."""
+    structure = config.structure()
+    ids = [i for i in ids]
+    points = np.array([structure.site(i).position for i in ids], dtype=float).reshape(-1, 3)
+    centre = points.mean(axis=0) if len(points) else structure.centre()
+    reach = float(np.linalg.norm(points - centre, axis=1).max()) + 1.0 if len(points) else 0.0
+    size = max(4.0, reach)
+    taken = {v.name for v in config.hide_volumes}
+    name = next(f"{kind} {n}" for n in itertools.count(1) if f"{kind} {n}" not in taken)
+    sizes = {
+        "sphere": {"radius": size},
+        "box": {"half_sides": (size, size, size)},
+        "cylinder": {"radius": size, "half_height": size},
+    }[kind]
+    place = {"anchor": tuple(ids)} if ids else {"center": tuple(float(x) for x in centre)}
+    volume = HideVolume(name, kind, **place, **sizes)
+    return replace(config, hide_volumes=config.hide_volumes + (volume,))
+
+
+def set_volume(config: SceneConfig, name: str, **fields) -> SceneConfig:
+    """Change fields of the hide volume ``name`` (sizes, centre, rotation, invert, active)."""
+    volumes = list(config.hide_volumes)
+    i = _volume_index(config, name)
+    volumes[i] = replace(volumes[i], **fields)
+    return replace(config, hide_volumes=tuple(volumes))
+
+
+def remove_volume(config: SceneConfig, name: str) -> SceneConfig:
+    i = _volume_index(config, name)
+    return replace(config, hide_volumes=config.hide_volumes[:i] + config.hide_volumes[i + 1 :])
+
+
+def set_volume_start(config: SceneConfig, name: str) -> SceneConfig:
+    """Keep the volume's current centre, rotation and sizes as the values its animation starts
+    from; the volume is then edited to where the animation ends."""
+    volume = config.hide_volumes[_volume_index(config, name)]
+    moving = [m for m in MOVING if getattr(volume, m) is not None]
+    if volume.anchor:
+        moving.remove("center")
+    start = {m: getattr(volume, m) for m in moving}
+    return set_volume(config, name, start=start)
+
+
+def clear_volume_start(config: SceneConfig, name: str) -> SceneConfig:
+    return set_volume(config, name, start=None)

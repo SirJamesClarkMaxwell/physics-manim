@@ -23,6 +23,7 @@ from manimlib import ThreeDScene
 from PIL import Image
 
 from physics_manim.core import config as configs
+from physics_manim.core.volumes import covered
 from physics_manim.gl import Structure
 from physics_manim.studio.app import Studio, runner
 
@@ -140,6 +141,41 @@ def main(out: Path, kind: str) -> int:
         color = document.config.style.sites[b].color
         wanted = tuple(round(v / 255, 4) for v in typed.values())
         expect(color == wanted, f"site {b} colour {color}")
+
+        # hide volumes (F6b): a sphere on site b, its animation's start, a smaller end, inverted
+        ctx.window_focus("//Volumes")
+        click(b)
+        ctx.item_click("Volumes/Add sphere")
+        step("add a sphere")
+        ball = document.config.hide_volumes[0]
+        expect(ball.anchor == (b,) and ball.radius == 4.0, f"sphere anchored on site {b}")
+        ctx.item_input_value("Volumes/**/radius (Å)", 9.0)
+        step("sphere radius")
+        ctx.item_click("Volumes/**/Use these values as the start")
+        step("animation start")
+        end = 1.7 if kind == "poscar" else 0.5  # nearest neighbours stay; in water only the atom
+        ctx.item_input_value("Volumes/**/radius (Å)", end)
+        step("sphere radius again")
+        ctx.item_click("Volumes/**/hide outside instead")
+        step("invert")
+        ball = document.config.hide_volumes[0]
+        expect(
+            ball.start and ball.start.get("radius") == 9.0 and ball.radius == end and ball.invert,
+            f"start {ball.start}, end radius {ball.radius}, inverted",
+        )
+        wanted = covered(document.config.structure(), [ball])
+        ctx.yield_(3)
+        expect(
+            wanted and studio.view.structure.masked == wanted, "the view hides what the sphere cuts"
+        )
+        ctx.item_click("Volumes/Show where animations start")
+        ctx.yield_(3)
+        expect(
+            studio.view.structure.masked == covered(document.config.structure(), [ball.started()]),
+            "the start view shows the start state",
+        )
+        ctx.item_click("Volumes/Show where animations start")
+        ctx.yield_(3)
 
         # the picture drawn in the window's context is the film scene's (ThreeDScene)
         def compare() -> None:  # GL work: on the main thread, where the contexts live

@@ -466,6 +466,23 @@ Akceptacja:
 6. Przykład: NaCl — klaster wokół wakancji wycięty kulą (`invert`) i animacja kurczenia kuli;
    drugi przypadek: molekuła albo slab przycięty prostopadłościanem.
 
+Zrobione (2026-11-07):
+- `gl.Structure` trzyma definicje obszarów (`volumes`, ze `start`) i ich bieżące stany
+  (`volume_states`, maska z nich); `start_volumes=True` / `from_config(start=True)` — stan
+  początkowy; `replace_model(model, states)`; `volume_outline`.
+- `MoveHideVolume` planuje zdarzenia w `begin()` (więc `rate_func` z `Scene.play` działa);
+  każdy obiekt ma własny `_Timeline` (manimgl `Succession` dzieli czas po równo); części
+  niewidoczne w danej klatce rysowane na końcu (przezroczyste piszą głębię); kończy tam,
+  gdzie zostawia go `rate_func(1)`.
+- Części tworzone po dodaniu struktury do sceny dostają jej test głębi (`match_scene`), także
+  w innych animacjach (wakancja, podstawienie).
+- Studio: panel „Volumes” (dodaj wokół zaznaczenia, wymiary, środek, obrót, odwrócenie,
+  włącz/wyłącz, „Use these values as the start”, usuń), podgląd stanu startowego, obrys jako
+  nakładka ImGui (nie trafia do obrazu filmu), w outlinerze „(in a volume)”.
+- Przykłady `examples/f6b_volumes.py`: `NaClCluster`, `DiamondLayer` (ułamki komórki, bez
+  wiązań periodycznych); detektor błysków: 0 (bez obrysu; cienki obrys w ruchu detektor liczy
+  jako błyski).
+
 Akceptacja:
 1. Testy rdzenia: każdy kształt, `invert`, `active`, obrót, `fractional` (komórka skośna),
    kotwica, granica; molekuła bez komórki (`angstrom` działa, `fractional` → błąd).

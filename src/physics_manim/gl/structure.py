@@ -5,6 +5,7 @@ from __future__ import annotations
 import itertools
 import subprocess
 import tempfile
+from dataclasses import replace
 from functools import lru_cache
 from pathlib import Path
 
@@ -203,6 +204,8 @@ class Structure(Group):
     ``style`` is the project's style layer, over the package's and the user's global style
     (D23); ``sheet`` replaces the whole stack. ``volumes`` are hide volumes (D24): a mask over
     the style, so a site they cover is not drawn whatever its style says, nor are its bonds.
+    Each volume is drawn in its saved state, or with ``start_volumes=True`` in the state it
+    animates from (:class:`~physics_manim.gl.animations.MoveHideVolume` then moves it).
     Bonds that cross the cell boundary reach the image position without
     drawing the image atom; ``periodic_bonds=False`` leaves them out of the picture (the model
     keeps them). ``atom(id)`` and ``bond(key)`` return the submobjects; animations in
@@ -221,12 +224,17 @@ class Structure(Group):
         *,
         style: StyleLayer | None = None,
         volumes: tuple[HideVolume, ...] = (),
+        start_volumes: bool = False,
         **kwargs,
     ):
         super().__init__(**kwargs)
         self.model = model
-        self.volumes = tuple(volumes)
-        self.masked = covered(model, self.volumes)  # site IDs the volumes hide
+        self.volumes = tuple(volumes)  # definitions, with their start values
+        # where each volume is now (no start values): the mask comes from these
+        self.volume_states = {
+            v.name: v.started() if start_volumes else replace(v, start=None) for v in volumes
+        }
+        self.masked = covered(model, self.volume_states.values())  # site IDs the volumes hide
         self.periodic_bonds = periodic_bonds
         self.frame = frame  # the scene's camera frame; outlines and labels turn to face it
         if sheet is not None and style is not None:
@@ -262,8 +270,14 @@ class Structure(Group):
         """Mobject for ``config.structure()`` (or ``config.base()``) with the config's style and
         hide volumes; ``start=True`` puts each volume in the state it animates from."""
         model = config.base() if base else config.structure()
-        volumes = tuple(v.started() if start else v for v in config.hide_volumes)
-        return cls(model, sheet=config.style_sheet(), rules=config.bonds, volumes=volumes, **kwargs)
+        return cls(
+            model,
+            sheet=config.style_sheet(),
+            rules=config.bonds,
+            volumes=config.hide_volumes,
+            start_volumes=start,
+            **kwargs,
+        )
 
     # --- model ↔ scene ---------------------------------------------------------------------
 
@@ -291,7 +305,20 @@ class Structure(Group):
 
     # --- builders ------------------------------------------------------------------------------
 
+    def match_scene(self, mob: Mobject) -> Mobject:
+        """Give a part made after the scene added the structure what the scene gave the
+        structure's parts (``ThreeDScene.add`` turns on the depth test)."""
+        if self.depth_test:
+            mob.apply_depth_test()
+        return mob
+
     def make_site(self, site: core.Site) -> Mobject:
+        return self.match_scene(self._make_site(site))
+
+    def make_bond(self, model: core.Structure, bond: core.Bond) -> Mobject:
+        return self.match_scene(self._make_bond(model, bond))
+
+    def _make_site(self, site: core.Site) -> Mobject:
         style = self.sheet.site(site)
         if style.visible is False or site.id in self.masked:
             return Group()
@@ -335,7 +362,7 @@ class Structure(Group):
         group.add_updater(_face_camera)  # also keeps outline and label at the body's scale
         return group
 
-    def make_bond(self, model: core.Structure, bond: core.Bond) -> Mobject:
+    def _make_bond(self, model: core.Structure, bond: core.Bond) -> Mobject:
         style = self.sheet.bond(model, bond)
         if style.visible is False or bond.a in self.masked or bond.b in self.masked:
             return Group()
@@ -397,17 +424,24 @@ class Structure(Group):
 
     # --- state changes used by animations ---------------------------------------------------
 
-    def replace_model(self, model: core.Structure, volumes=None) -> dict:
-        """Switch to ``model`` (and ``volumes``, if given); build mobjects for changed sites and
-        bonds without adding them.
+    def volume(self, name: str) -> HideVolume:
+        """The hide volume called ``name`` (its definition, with start values)."""
+        for volume in self.volumes:
+            if volume.name == name:
+                return volume
+        raise ValueError(f"no hide volume {name!r} (have {[v.name for v in self.volumes]})")
+
+    def replace_model(self, model: core.Structure, states=None) -> dict:
+        """Switch to ``model`` (and the volumes to ``states``: volumes by name, where they are
+        now); build mobjects for changed sites and bonds without adding them.
 
         Sites may be added, removed or changed; a new cell redraws every bond to a periodic
         image; a site the volumes start or stop hiding counts as changed. Returns old and new
         mobjects keyed by site ID and bond key so an animation can move between them; call
         :meth:`commit` with the result when the animation ends.
         """
-        volumes = self.volumes if volumes is None else tuple(volumes)
-        masked = covered(model, volumes)
+        states = dict(self.volume_states, **{s.name: s for s in states or ()})
+        masked = covered(model, states.values())
         old_ids = {s.id for s in self.model.sites}
         new_ids = {s.id for s in model.sites}
         changed = {s.id for s in model.sites if s.id not in old_ids or s != self.model.site(s.id)}
@@ -424,7 +458,7 @@ class Structure(Group):
         try:
             change = {
                 "model": model,
-                "volumes": volumes,
+                "volume_states": states,
                 "masked": masked,
                 "old_sites": {i: self.atoms[i] for i in (changed | removed) & old_ids},
                 "new_sites": {i: self.make_site(model.site(i)) for i in changed},
@@ -439,7 +473,7 @@ class Structure(Group):
 
     def commit(self, change: dict) -> None:
         self.model = change["model"]
-        self.volumes = change.get("volumes", self.volumes)
+        self.volume_states = change.get("volume_states", self.volume_states)
         self.masked = change.get("masked", self.masked)
         self.remove(*change["old_sites"].values(), *change["old_bonds"].values())
         for site_id in change["old_sites"]:

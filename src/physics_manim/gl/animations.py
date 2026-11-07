@@ -8,6 +8,7 @@ and swap the mobjects when they finish.
 from __future__ import annotations
 
 import itertools
+from dataclasses import replace
 
 import numpy as np
 from manimlib import (
@@ -35,10 +36,12 @@ from manimlib import (
     Torus,
     Transform,
     UpdateFromAlphaFunc,
+    VMobject,
 )
 from manimlib.utils.space_ops import rotation_between_vectors
 
 from physics_manim.core.lattice import basis_origins, primitive_vectors
+from physics_manim.core.volumes import covered
 from physics_manim.gl.structure import Structure, _draw_rank, _face_camera, _hex
 
 
@@ -794,6 +797,244 @@ class ShowLatticeVectors(_Change):
             scene.add(self.arrows)
 
 
+SAMPLES = 1000  # MoveHideVolume finds boundary crossings to 1/SAMPLES of its run time
+
+
+class _Timeline(Animation):
+    """Animations of one mobject at given fractions of the time, one after another.
+
+    manimgl's ``Succession`` gives each child an equal share of the time whatever its run time,
+    so a site that disappears and comes back needs its own schedule. ``steps`` are
+    ``(start, end, animation, shows)`` in time order. Before its first step the mobject is as
+    that step begins (a ``FadeIn`` hides it); a later step that shows the mobject first puts its
+    drawn state back, so there is something to show; between steps it stays as the last left it.
+    """
+
+    def __init__(self, mobject: Mobject, steps, **kwargs):
+        self.steps = steps
+        self.drawn = mobject.copy()
+        self.current = -1
+        super().__init__(mobject, rate_func=lambda a: a, **kwargs)
+
+    def begin(self) -> None:
+        self.current = -1
+        self._enter(0)
+
+    def _enter(self, index: int) -> None:
+        while self.current < index:
+            if self.current >= 0:
+                self.steps[self.current][2].finish()
+            self.current += 1
+            _, _, animation, shows = self.steps[self.current]
+            if shows and self.current > 0:
+                self.mobject.become(self.drawn)
+            animation.begin()
+
+    def interpolate(self, alpha: float) -> None:
+        index = max((i for i, step in enumerate(self.steps) if step[0] <= alpha), default=0)
+        self._enter(index)
+        start, end, animation, _ = self.steps[index]
+        animation.interpolate(min(max((alpha - start) / (end - start), 0.0), 1.0))
+
+    def update_mobjects(self, dt: float) -> None:
+        self.steps[max(self.current, 0)][2].update_mobjects(dt)
+
+    def finish(self) -> None:
+        self._enter(len(self.steps) - 1)
+        self.steps[-1][2].finish()
+
+    def clean_up_from_scene(self, scene) -> None:
+        pass  # the parts belong to the structure; a FadeOut step must not remove them
+
+
+def _events(shown: np.ndarray, times: np.ndarray) -> list[tuple[float, bool]]:
+    """``(time, shows)`` wherever ``shown`` (one value per time) changes."""
+    flips = np.flatnonzero(shown[1:] != shown[:-1]) + 1
+    return [(float(times[k - 1] + times[k]) / 2, bool(shown[k])) for k in flips]
+
+
+def _schedule(events, fade: float, make) -> list:
+    """Steps for :class:`_Timeline`: each event's animation lasts ``fade``, centred on its
+    time, cut short so it ends before the next event's begins."""
+    steps = []
+    for j, (time, shows) in enumerate(events):
+        start = max(time - fade / 2, 0.0, steps[-1][1] if steps else 0.0)
+        end = min(time + fade / 2, 1.0)
+        if j + 1 < len(events):
+            end = min(end, (time + events[j + 1][0]) / 2)
+        end = max(end, start + 1e-6)
+        steps.append((start, end, make(shows), shows))
+    return steps
+
+
+class MoveHideVolume(_Change):
+    """Move a hide volume (SPEC D24) from its start values to its saved state: each site
+    disappears or appears when the boundary passes it, every crossing separately, bonds with
+    their ends.
+
+    The structure must show the volume in its start state
+    (``Structure.from_config(config, start=True)``); ``start`` overrides the stored start values
+    (e.g. ``{"radius": 12.0}``). The volume's centre, rotation and sizes run linearly between
+    the two states as ``rate_func`` of the animation's time (it may turn back; the volume ends
+    where ``rate_func(1)`` leaves it, the saved state for the usual ones). ``rate_func`` given
+    to ``Scene.play`` counts too: the schedule is made when the animation begins. A site's
+    visibility is its style, and no active volume (this one or another) covering it; a bond
+    shows when both ends do and its style lets it. Crossings are found from samples every
+    1/1000 of the run time, so a pass shorter than that is missed. Each crossing plays
+    ``appear`` or ``disappear`` (an animation class, or any ``mobject -> Animation``) for
+    ``fade`` of the run time, centred on the crossing and cut short before the next crossing of
+    the same site. ``show_outline`` draws the volume's edges while it moves.
+    """
+
+    def __init__(
+        self,
+        structure: Structure,
+        name: str,
+        start: dict | None = None,
+        appear=FadeIn,
+        disappear=FadeOut,
+        fade: float = 0.15,
+        show_outline: bool = False,
+        outline_color: str = "#00FFFF",
+        rate_func=None,
+        run_time: float = 3.0,
+        **kwargs,
+    ):
+        definition = structure.volume(name)
+        moving = definition if start is None else replace(definition, start=start)
+        if not moving.start:
+            raise ValueError(f"hide volume {name!r} has no start values to move from")
+        if structure.volume_states[name] != moving.started():
+            raise ValueError(
+                f"the structure does not show hide volume {name!r} in its start state; build it "
+                "with Structure.from_config(config, start=True) or start_volumes=True"
+            )
+        self.moving, self.volume_name = moving, name  # Animation keeps its own .name
+        self.appear, self.disappear, self.fade = appear, disappear, fade
+        self.show_outline, self.outline_color = show_outline, outline_color
+        self.animated: list[Mobject] = []
+        super().__init__(
+            structure,
+            _unchanged(structure),
+            _nothing(),
+            run_time=run_time,
+            rate_func=rate_func or _smooth,
+            **kwargs,
+        )
+
+    def begin(self) -> None:
+        self._plan(self.rate_func)  # as Scene.play left it
+        super().begin()
+
+    def _plan(self, rate) -> None:
+        structure, moving, name = self.structure, self.moving, self.volume_name
+        model, sheet = structure.model, structure.sheet
+        sites = model.sites
+        positions = np.array([s.position for s in sites], dtype=float)
+        others = [s for n, s in structure.volume_states.items() if n != name]
+        styled = np.array([sheet.site(s).visible is not False for s in sites])
+        free = styled & ~np.isin([s.id for s in sites], list(covered(model, others)))
+        times = np.linspace(0.0, 1.0, SAMPLES + 1)
+        shown = np.array([free & ~moving.at(rate(a)).contains(model, positions) for a in times])
+        column = {s.id: k for k, s in enumerate(sites)}
+        # where the rate function leaves the volume: the saved state, unless it turns back
+        end_state = replace(moving, start=None) if rate(1.0) == 1.0 else moving.at(rate(1.0))
+        change = structure.replace_model(model, [end_state])
+
+        def drawn(build):
+            """A drawn part even where the volumes hide it now and at the end."""
+            masked, structure.masked = structure.masked, set()
+            try:
+                return build()
+            finally:
+                structure.masked = masked
+
+        preadd, temporary, leaving, timelines = [], [], [], []
+
+        def animate(key, now, later, events, build) -> None:
+            first, last = events[0][1] is False, events[-1][1]  # shown at the start, at the end
+            if first:
+                mob = now[key]  # drawn now
+                if not last:
+                    leaving.append(mob)
+            elif last:
+                mob = later[key]
+                preadd.append(mob)
+            else:
+                mob = drawn(build)
+                temporary.append(mob)
+            make = self.appear, self.disappear
+            steps = _schedule(events, self.fade, lambda shows: make[0 if shows else 1](mob))
+            timelines.append(_Timeline(mob, steps))
+            self.animated.append(mob)
+
+        for site in sites:
+            events = _events(shown[:, column[site.id]], times)
+            if events:
+                later = change["new_sites"] if site.id in change["new_sites"] else structure.atoms
+                animate(
+                    site.id,
+                    structure.atoms,
+                    later,
+                    events,
+                    lambda site=site: structure.make_site(site),
+                )
+        for bond in structure.all_bonds(model):
+            if bond.key not in structure.bonds or sheet.bond(model, bond).visible is False:
+                continue
+            both = shown[:, column[bond.a]] & shown[:, column[bond.b]]
+            events = _events(both, times)
+            if events:
+                later = change["new_bonds"] if bond.key in change["new_bonds"] else structure.bonds
+                animate(
+                    bond.key,
+                    structure.bonds,
+                    later,
+                    events,
+                    lambda bond=bond: structure.make_bond(model, bond),
+                )
+        if self.show_outline:
+            color = self.outline_color
+            outline = structure.match_scene(structure.volume_outline(moving.started(), color))
+
+            def follow(mob, alpha):
+                mob.become(structure.volume_outline(moving.at(rate(alpha)), color))
+                mob.set_stroke(opacity=min(1.0, 10 * alpha, 10 * (1 - alpha)))
+
+            timelines.append(UpdateFromAlphaFunc(outline, follow))
+            temporary.append(outline)
+        self.change = change
+        self.preadd, self.temporary = preadd, temporary
+        self.leaving = {id(m) for m in leaving}
+        self.animations = [_together(*timelines, run_time=1.0)]
+        self.build_animations_with_timings(0.0)
+        self.calculate_max_end_time()
+
+    def interpolate(self, alpha: float) -> None:
+        super().interpolate(alpha)
+        # A part faded out still writes depth (see _Change): draw it after everything else, so
+        # it hides nothing while it is invisible.
+        hidden = {id(m) for m in self.animated if _invisible(m)}
+        if hidden:
+            parts = self.structure.submobjects
+            self.structure.set_submobjects(
+                [m for m in parts if id(m) not in hidden] + [m for m in parts if id(m) in hidden]
+            )
+
+
+def _invisible(mob: Mobject) -> bool:
+    """No drawn part of ``mob`` shows (all opacities zero)."""
+    for part in mob.get_family():
+        if not part.has_points():
+            continue
+        opacity = part.get_opacity()
+        if isinstance(part, VMobject):
+            opacity = max(opacity, part.get_stroke_opacity())
+        if opacity > 0:
+            return False
+    return True
+
+
 __all__ = [
     "SUBSTITUTIONS",
     "VACANCY_BOND_MODES",
@@ -801,6 +1042,7 @@ __all__ = [
     "BuildFromBasis",
     "CreateVacancy",
     "GrowSupercell",
+    "MoveHideVolume",
     "ShowLatticeVectors",
     "ShowNeighbors",
     "Substitute",
