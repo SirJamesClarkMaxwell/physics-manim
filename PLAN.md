@@ -127,6 +127,14 @@ Akceptacja:
 
 **Budżet:** ~6 h, raport przy 12 h.
 
+**Wynik (2026-11-07): zamknięta.** Kryteria 1–10 w `tests/test_core.py`; razem 33 testy zielone.
+Kod: `core/structure.py` (model, sąsiedzi, wiązania, `repeat`), `core/config.py` (YAML v1),
+`core/elements.py` + `core/data/atom_styles.yaml` (style z DS). Odstępstwa od opisu wyżej:
+promienie kowalencyjne z ASE (Cordero 2008 — te same wartości co w DS) zamiast pymatgen; bez
+osobnego modułu jednostek (jednostki w docstringach i nazwach argumentów); provenance = sha256
+źródła; supercela w rdzeniu, więc pakiet `solid_state` powstanie z pierwszą własną treścią.
+Do hybrydy dodane `n` (powłoka walencyjna) — bez niego rekord nie wyznacza orbitalu.
+
 ## F1 — kryształ w manimgl + animacje semantyczne + B3 minimalne
 
 - `physics_manim.gl.Structure` (mobject, kryształ i molekuła — D22): atomy, wiązania

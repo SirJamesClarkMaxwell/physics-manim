@@ -4,8 +4,9 @@ A modular library and toolset for visualizing and animating physics with Manim, 
 solid-state physics, quantum mechanics, quantum chemistry, photonics, semiconductors and group
 theory. Created by [SirJamesClarkMaxwell](https://github.com/SirJamesClarkMaxwell).
 
-> **Status: planning, pre-alpha.** Nothing described below is implemented yet. This README
-> states the target. The full capability catalogue (in Polish) is in
+> **Status: pre-alpha.** Only the renderer-independent structure core exists so far (sites
+> with stable IDs, vacancies, substitutions, neighbour shells, bonds and YAML scene configs, for
+> crystals and molecules alike). This README states the target. The full capability catalogue (in Polish) is in
 > [`docs/brief.md`](docs/brief.md).
 
 ## Idea

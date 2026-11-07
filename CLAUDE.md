@@ -16,6 +16,13 @@
   ogólne klocki testowane także na drugim przypadku.
 - Zmiana `SPEC.md`/`PLAN.md` → runda `codex exec -s read-only`, wynik w `REVIEW-LOG.md` (D9).
 
+## Strona postępów
+
+`docs/progress/index.html` → artifact https://claude.ai/artifact/4Xb3ykVKYhiowEGJ6xttmU (prywatny).
+Cała treść w bloku JSON `#data`. Aktualizacja przy: końcu fazy, spełnionym kryterium, nowym
+demie (mp4/png przez `files` publikacji, ścieżki `demos/…`, `posters/…`; mp4 nie w gicie), rzeczy
+do oceny prelegenta, decyzji, rundzie recenzji. Po edycji — publikacja tej samej ścieżki.
+
 ## Środowisko
 
 `uv sync`, `uv run pytest`. Testy tylko lokalnie (D10). Piny `audioop-lts`, `setuptools<80.10.2`,

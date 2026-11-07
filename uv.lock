@@ -1396,7 +1396,7 @@ name = "pexpect"
 version = "4.9.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "ptyprocess" },
+    { name = "ptyprocess", marker = "sys_platform != 'win32'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/42/92/cc564bf6381ff43ce1f4d06852fc19a2f11d180f23dc32d9588bee2f149d/pexpect-4.9.0.tar.gz", hash = "sha256:ee7d41123f3c9911050ea2c2dac107568dc43b2d3b0c7557a33212c398ead30f", size = 166450, upload_time = "2023-11-25T09:07:26.339Z" }
 wheels = [
@@ -1468,6 +1468,7 @@ dependencies = [
     { name = "pillow" },
     { name = "pymatgen" },
     { name = "pyopengl" },
+    { name = "pyyaml" },
     { name = "scipy" },
     { name = "seekpath" },
     { name = "setuptools" },
@@ -1497,6 +1498,7 @@ requires-dist = [
     { name = "pillow", specifier = "<13" },
     { name = "pymatgen", specifier = ">=2025.1" },
     { name = "pyopengl", specifier = "==3.1.10" },
+    { name = "pyyaml", specifier = ">=6.0" },
     { name = "scipy", specifier = ">=1.14" },
     { name = "seekpath", specifier = ">=2.1" },
     { name = "setuptools", specifier = "<80.10.2" },
@@ -1806,7 +1808,7 @@ name = "pyobjc-framework-cocoa"
 version = "13.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "pyobjc-core" },
+    { name = "pyobjc-core", marker = "sys_platform != 'win32'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/30/50/55a8779d35f1f86d795264cbd6fe62e35b2cf4fb8343fc888e99268c988a/pyobjc_framework_cocoa-13.0.tar.gz", hash = "sha256:bb7a23941fc8d7866578dbc84e56140efd343a1d28510f530dd1dbf80807daf4", size = 3135308, upload_time = "2026-10-30T10:46:03.982Z" }
 wheels = [

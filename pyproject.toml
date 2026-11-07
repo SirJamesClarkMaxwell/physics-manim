@@ -40,6 +40,8 @@ dependencies = [
     "seekpath>=2.1",
     # Phonopy band/mesh output in HDF5.
     "h5py>=3.11",
+    # Scene configuration files (SPEC D18).
+    "pyyaml>=6.0",
 ]
 
 [project.urls]
@@ -64,3 +66,19 @@ filterwarnings = [
 
 [tool.ruff]
 line-length = 100
+
+[tool.ruff.lint]
+extend-select = ["I", "TID251"]
+
+# The physics core must not import a rendering engine or GUI (SPEC D13, D19). Engine-facing
+# packages are exempted below as they appear.
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"manim".msg = "physics core must not import Manim CE; use physics_manim.ce"
+"manimlib".msg = "physics core must not import manimgl; use physics_manim.gl"
+"imgui_bundle".msg = "physics core must not import the GUI"
+"OpenGL".msg = "physics core must not import OpenGL"
+"moderngl".msg = "physics core must not import OpenGL"
+"glfw".msg = "physics core must not import the GUI"
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["TID251"]
