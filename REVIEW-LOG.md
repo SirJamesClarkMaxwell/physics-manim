@@ -1348,6 +1348,9 @@ na kodzie sprzed poprawek):
   undo/redo/edycji zaznaczenia tracą to, czego config już nie ma (`prune_selection`).
 - **#5** `Source.check()` (SHA pliku) przed każdym zapisem, także gdy struktura jest w cache
   configu.
-- **#6** Memo `StyleSheet` kluczowane znalezionymi stylami (wyszukanie w słownikach co
-  wywołanie, scalanie raz) — zmiana warstwy w miejscu jest widoczna.
+- **#6** `StyleSheet` przy tworzeniu kopiuje tabele warstw i odpowiada z tej kopii (memo po
+  kategorii i kluczu jak przedtem): zmiana warstwy w miejscu po utworzeniu arkusza nie zmienia
+  żadnej jego odpowiedzi — style pierwiastków i site'ów zostają spójne; nowy arkusz widzi
+  zmianę. (Pierwsza wersja, z wyszukiwaniem w warstwach przy każdym wywołaniu, spowolniła
+  przebudowę dużej sceny o ~20 ms — wykrył to profil.)
 - **#7** Klucz renderu: także położenie światła i tło.
