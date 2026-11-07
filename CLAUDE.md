@@ -12,6 +12,8 @@
 - **Nie forkuj Manima.** Używamy manimgl/CE przez ich API.
 - **Defect-Studio to źródło logiki do portowania, nigdy zależność (D6).** Zero `punktukas-tools`.
 - **Model fizyczny nie importuje Manima, GUI ani OpenGL.**
+- **Ogólność (D22):** w `src/` nic specyficznego dla jednego przykładu (NV⁻ żyje w `examples/`);
+  ogólne klocki testowane także na drugim przypadku.
 - Zmiana `SPEC.md`/`PLAN.md` → runda `codex exec -s read-only`, wynik w `REVIEW-LOG.md` (D9).
 
 ## Środowisko

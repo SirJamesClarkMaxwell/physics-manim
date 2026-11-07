@@ -7,6 +7,17 @@ przez `SceneView`.
 Zasady faz: zakres zamknięty, kryteria akceptacji niżej — nic poza nimi. Każda faza kończy się
 czymś, co da się uruchomić (test, scena, film). Kod DS przepisujemy, nie projektujemy od nowa (D6).
 
+**Kolejność (2026-11-07):** F0 → F1 → F6 → F2a → F3 → F4 → F5; F2b obok, nie blokuje. Studio
+zaraz po F1, bo strukturę i to, co ma być renderowane, prelegent ustala w edytorze. Numery faz
+zostają stałe (odwołania w `REVIEW-LOG.md`).
+
+**Ogólność (D22):** w `src/` nic specyficznego dla NV⁻ — scena NV⁻ żyje w `examples/`. Każdy
+ogólny klocek ma w akceptacji drugi przypadek, inny niż NV⁻.
+
+**Budżety** (czas pracy agenta, bez prób prelegenta) są orientacyjne. Przy przekroczeniu
+dwukrotnym — krótki raport stanu; praca idzie dalej, chyba że prelegent zatrzyma. Suma ~59 h,
+ścieżka do pełnego filmu NV⁻ (bez F2b) ~55 h.
+
 ## Ustalenia z kodu (2026-11-06; runda 1 je zweryfikowała)
 
 Defect-Studio (płytki klon `main`):
@@ -65,7 +76,7 @@ manimgl 1.7.2 / manim-sceneview:
 - **B3 — klip GL w scenie CE (Cairo).** Minimalny test w F1, pełna choreografia w F5.
 
 Sprzęt pomiarów: Windows 11, NVIDIA RTX 4060, sterownik 610.88, Python 3.13. Progi poniżej
-oznaczone „(propozycja)” czekają na potwierdzenie prelegenta.
+przyjęte przez prelegenta 2026-11-07. Gospodarz CE na rendererze Cairo (D3).
 
 ## F0 — rdzeń struktury (bez Manima)
 
@@ -73,16 +84,27 @@ Port `Domain/Crystal` + `Domain/Defects` na Python nad ASE/spglib.
 
 - `core`: jednostki, dane pierwiastków (metadane naukowe z pymatgen, paleta i promienie
   wyświetlania z DS), provenance.
-- `solid_state`: struktura z siatką, site'ami o stabilnych ID (`int`, etykieta liczona),
-  wakancja jako site bez atomu z `source_species` (DS `VacancySite`), supercela z mapowaniem
-  ID → (rodzic, obraz), sąsiedzi wg powłok (minimum image), edycje zwracające nowy stan,
-  wiązania wg portu `BondGenerator` (skala 1.18, nadpisania per para, `periodic_shift`,
-  `origin`, oznaczenie „geometryczne”).
-- **Config YAML v1 (D18)** — jawny kontrakt: `schema_version`; źródło struktury (ścieżka +
-  sha256); supercela; **lista edycji domenowych po stabilnych ID** (wakancja, podstawienie),
-  stosowana po kolei na źródle; widoczność; reguły i wiązania ręczne; kolory/promienie;
-  nazwane selekcje; **definicje orbitali na site'ach** (rodzaj, parametry, izowartość, kolory).
-  Pola orbitali zdefiniowane w F0, wypełniane od F2a.
+- `core` — **struktura wspólna dla wszystkich gałęzi (D22):** site'y o stabilnych ID (`int`,
+  etykieta liczona); komórka i PBC per oś **niezależne** — obecność komórki nie włącza PBC,
+  oś periodyczna wymaga komórki (molekuła = PBC wyłączone, pudełko zostaje; runda 2, #7);
+  wakancja jako site bez atomu z `source_species` (DS `VacancySite`); edycje zwracające nowy
+  stan; supercela `repeat` z mapowaniem ID: site `k·n + i` = site `i` rodzica w obrazie `k`.
+- Sąsiedzi i wiązania przez **wszystkie obrazy w promieniu odcięcia** (ASE `neighbor_list`),
+  nie minimum image. Sąsiad = `(site_id, periodic_shift)`; wiązanie `(i, j, S) ≡ (j, i, −S)`,
+  `i = j` dozwolone dla `S ≠ 0` (runda 2, #1). Reguły wiązań z portu `BondGenerator` (skala
+  1.18, nadpisania per para, ręczne, ukryte; wiązania „geometryczne”, nie chemiczne).
+- Wczytywanie przez ASE. Źródło w configu: ścieżka + sha256 + format (opcjonalny) + numer
+  klatki (domyślnie ostatnia, jak `ase.io.read`; runda 2, #8).
+- **Config YAML v1 (D18)** — jawny kontrakt: `schema_version`; źródło; supercela; **lista
+  edycji domenowych po stabilnych ID** (wakancja, podstawienie); widoczność; reguły i wiązania
+  ręczne; kolory/promienie; nazwane selekcje; rekordy orbitali. **Specyfikacja oddzielona od
+  materializacji** (runda 2, #3): `base()` = źródło + supercela bez edycji, `structure()` =
+  edycje zastosowane po kolei — scena może animować te same edycje od stanu bazowego.
+- **Rekordy orbitali v1** (runda 2, #4; F0 tylko waliduje i zapisuje, liczy F2a): każdy ze
+  stabilnym `id`. `hydrogenic` (site, n, l, m, `z_eff` opcjonalny); `hybrid` (site, `sp`/`sp2`/
+  `sp3`, kierunek jawny: wektor kartezjański albo `towards: {site, shift}` — referencja
+  zapisana, nie liczona na nowo z reguł sąsiadów); `combination` (lista `{orbital, coefficient}`,
+  referencje tylko do wcześniejszych rekordów). Styl orbitalu: izowartość, kolory ±, widoczność.
 
 Akceptacja:
 1. Diament 3×3×3 (216 atomów) z POSCAR: dla site'u centralnego 1. powłoka = 4 sąsiadów
@@ -93,15 +115,28 @@ Akceptacja:
 4. Round-trip YAML na strukturze **po** wakancji i podstawieniu C→N: zapis → odczyt daje stan
    równy wejściowemu (gatunki, wakancje, ID, styl).
 5. Rdzeń nie importuje `manim` ani `manimlib` — wymuszone regułą ruff `TID251`.
+6. Ogólność: molekuła (ASE `molecule("CH4")`) — ten sam kod daje 4 wiązania C–H
+   (1.090 Å ±0.001) i 1. powłokę C = 4 H; round-trip YAML jak w pkt 4.
+7. Małe komórki: prymityw diamentu (2 atomy) — 4 wiązania 0–1 o różnych przesunięciach,
+   1. powłoka = 4; łańcuch C z PBC tylko w osi x — wiązanie z własnym obrazem, brak wiązań
+   w osiach y, z.
+8. Molekuła w niezerowym pudełku z `pbc = False`: komórka zachowana, brak wiązań przez ściany,
+   round-trip YAML.
+9. `base()` to struktura bez edycji; zastosowanie edycji z configu po kolei daje `structure()`.
+10. Rekordy orbitali: round-trip; referencja do nieistniejącego site'u albo orbitalu → błąd.
+
+**Budżet:** ~6 h, raport przy 12 h.
 
 ## F1 — kryształ w manimgl + animacje semantyczne + B3 minimalne
 
-- `physics_manim.gl.Crystal` (mobject): atomy, wiązania (dwukolorowe połówki jak w DS), ghost
-  wakancji jako styl, etykiety; dostęp `crystal.atom(id)`. `Crystal.from_config(...)`.
+- `physics_manim.gl.Structure` (mobject, kryształ i molekuła — D22): atomy, wiązania
+  (dwukolorowe połówki jak w DS), ghost wakancji jako styl, etykiety; dostęp
+  `structure.atom(id)`. `Structure.from_config(...)`. Wiązanie przez granicę komórki rysowane
+  do pozycji obrazu (`periodic_shift`), bez rysowania atomu-obrazu (runda 2, #1).
 - Animacje z własną choreografią (D16): `ShowNeighbors`, `CreateVacancy`, `Substitute`.
 - **B1:** diament 5×5×5 (1000 atomów) + wiązania; rozdzielczość sfer zapisana w raporcie.
   Mierzone: czas budowy, fps podglądu w oknie, czas klatki renderu 1080p.
-  Progi (propozycja): budowa ≤ 5 s, podgląd ≥ 30 fps, render ≤ 1 s/klatkę. Przy porażce —
+  Progi: budowa ≤ 5 s, podgląd ≥ 30 fps, render ≤ 1 s/klatkę. Przy porażce —
   instancjonowany mobject (dalej w Manimie, D4).
 - **B3 minimalne:** klip GL z demo F1 w scenie CE (Cairo) przez `SceneView` + zdarzenie
   kontrolne CE (np. błysk) ustawione na czas zdarzenia w klipie.
@@ -112,6 +147,28 @@ Akceptacja:
 3. B3: zdarzenie CE i zdarzenie w klipie GL zgrane w granicy 1 klatki (sprawdzone na klatkach
    wyjściowego mp4).
 4. Próba prelegenta: każda z trzech animacji wygląda inaczej i czytelnie.
+
+**Budżet:** ~8 h, raport przy 16 h.
+
+## F6 — Studio minimalne (D15, D6; zaraz po F1)
+
+- Okno ImGui (imgui-bundle) z widokiem manimgl (wzór: ImGui z manimgl w manim-cue).
+  Port z DS: outliner, właściwości obiektu (przycięte), ustawienia wiązań, katalog pierwiastków,
+  mysz w viewporcie, undo (stos stanów).
+- Wejście: dowolny plik struktury czytany przez ASE (POSCAR, CIF, XYZ, …), kryształ albo
+  molekuła; format i wybrana klatka zapisywane w configu (runda 2, #8).
+- Wyjście: config YAML v1 (F0) — edycje domenowe, widoczność, wiązania, kolory, wielkości.
+  Panel orbitali dochodzi w F2a.
+
+Akceptacja:
+1. Otwórz POSCAR → zaznacz atomy myszą → ukryj/pokaż, wakancja, podstawienie, reguła wiązań,
+   kolor/promień → zapisz YAML.
+2. `Structure.from_config` na tym YAML daje tę samą scenę co w edytorze (te same gatunki,
+   wakancje, ID, widoczność, styl).
+3. Undo/redo każdej z operacji z pkt 1.
+4. Ogólność: to samo dla molekuły z pliku XYZ (bez siatki).
+
+**Budżet:** ~12 h, raport przy 24 h.
 
 ## F2a — orbitale potrzebne NV⁻ (blokuje F3–F5)
 
@@ -127,12 +184,20 @@ Akceptacja:
   Przed interpolacją fazy końców są ustalane (maksymalny overlap, bez przejścia przez zero);
   w każdej klatce normalizacja przez √(c†Sc); norma zerowa → jawny błąd.
   `Hybridize` (2s + 2p → sp³), `CombineOrbitals` (φA ± φB → σ/σ*), `ShowOrbital`.
+- Hybrydy z kierunków podanych jawnie albo wyliczonych z sąsiadów / wakancji (D22: to samo
+  API dla NV⁻ i dla CH4). Hybryda kierunkowa h = a·s + b·p(u) (sp³: a = ½, b = √3/2) wskazuje
+  dokładnie u; dla nietetraedrycznych kierunków nie jest ortogonalna do pozostałych —
+  ⟨hᵢ|hⱼ⟩ = a² + b²·uᵢ·uⱼ trafia do S i LCAO to uwzględnia; bez cichej ortogonalizacji
+  (runda 2, #5).
+- Studio (F6): panel orbitali na site'cie (rekordy v1 z F0), zapis w YAML; stos undo
+  obejmuje orbitale (runda 2, #6).
 
 Akceptacja:
 1. ∫R_nl² r² dr = 1 (±1e-6) dla C i N 2s, 2p.
 2. Zgodność z próbkami DS (C, N; 2s, 2p) po wyrównaniu jednostek (Å) i znaku:
    max|ΔR| ≤ 1e-4 · max|R| (tolerancja absolutna — obejmuje otoczenie węzła 2s).
-3. Hybrydy sp³ ortonormalne (±1e-6), kąty między osiami 109.47° (±0.01°).
+3. Hybrydy sp³ w kierunkach tetraedrycznych ortonormalne (±1e-6), kąty między osiami
+   109.47° (±0.01°); w odkształconej geometrii macierz Grama = a² + b²·uᵢ·uⱼ (±1e-6).
 4. Baza orbitali końcowych: C†SC = I (±1e-3 na siatce).
 5. Mesh kuli o środku poza początkiem układu, na siatce o różnych krokach osi: pole powierzchni
    w granicy 1% od 4πR².
@@ -140,8 +205,15 @@ Akceptacja:
    nie przechodzą przez funkcję zerową; norma zerowa daje błąd.
 7. B2: zrzuty 4 widoków w `reports/` + ocena prelegenta.
 8. Pomiar **pełnej aktualizacji klatki** (pole + mesh + normalne + przesłanie + render) dla
-   siatki 64³ i 4 orbitali w `reports/`. Próg (propozycja): render offline ≤ 1 s/klatkę.
+   siatki 64³ i 4 orbitali w `reports/`. Próg: render offline ≤ 1 s/klatkę.
 9. Scena demo: sp³ powstaje z 2s + 2p, σ/σ* z dwóch sp³ — render mp4.
+10. Ogólność: hybrydy sp³ węgla w CH4 wyliczone z sąsiadów wskazują na 4 H (kąt ≤ 0.01°).
+11. Orbital ustawiony w Studio → YAML → `Structure.from_config` pokazuje ten sam orbital:
+    te same rekordy (współczynniki, orientacja) i wartości pola w punktach kontrolnych (±1e-6).
+12. Undo/redo dodania, zmiany i usunięcia orbitalu w Studio, także po wakancji/podstawieniu.
+
+**Budżet:** ~12 h (B2 2 h, orbitale atomowe i LCAO 2 h, mesher 3 h, interpolacja i animacje
+2 h, panel Studio 2 h, pomiar 1 h), raport przy 24 h.
 
 ## F2b — pełny katalog orbitali (D17; nie blokuje F3–F5)
 
@@ -157,11 +229,18 @@ Akceptacja:
    φ = 180°, δ zmienia znak przy φ = 90° (±1e-3 na siatce).
 4. Orbital antywiążący homojądrowy: ψ = 0 w płaszczyźnie środkowej (±1e-6 · max|ψ|).
 
+**Budżet:** ~4 h, raport przy 8 h.
+
 ## F3 — teoria grup, minimum (D20)
 
-- Tablica charakterów C3v; operacje symetrii site'u wakancji ze spglib (dla struktury NV);
-  reprezentacja na bazie {σ_N, σ_C1, σ_C2, σ_C3}; operator rzutowy → podprzestrzenie A1 (dwie
-  kopie) i E.
+- Operator rzutowy ogólny (D22): dowolna grupa punktowa podana jako operacje + tablica
+  charakterów (tablice jako dane; na start C3v i Td).
+- Grupa site'u, także pustego (runda 2, #2): operacje (R, t) ze spglib dla struktury z defektem
+  (baza krystalograficzna); stabilizator punktu q: R·q + t − q ∈ Z³, różnica po zaokrągleniu
+  przeliczona na Å, tolerancja 1e-3 Å; rotacje kartezjańskie R_c = Lᵀ·R·L⁻ᵀ (wiersze L =
+  wektory siatki); symbol grupy przez `spglib.get_pointgroup`. Testy na idealnych,
+  nierelaksowanych strukturach z jawną supercelą.
+- NV⁻: reprezentacja na bazie {σ_N, σ_C1, σ_C2, σ_C3}; podprzestrzenie A1 (dwie kopie) i E.
 - Mieszanie dwóch SALC A₁ w orbitale a₁ (w przerwie) i a₁′ (niższy) według **jednej**
   cytowanej konwencji: Doherty i in., New J. Phys. 13, 025019 (2011), arXiv:1008.5224, sekcja 2.
   Parametr mieszania jest jawnym parametrem modelu.
@@ -173,11 +252,16 @@ Akceptacja:
    charakterom z tablicy (±1e-3).
 3. Grupa site'u wakancji w strukturze NV rozpoznana jako 3m (C3v).
 4. Końcowa baza MO {a₁′, a₁, e_x, e_y}: C†SC = I (±1e-3).
+5. Ogólność: ten sam kod dla wakancji w czystym diamencie — grupa site'u -43m (Td),
+   Γ_σ = A1 ⊕ T2, testy podprzestrzeni jak w pkt 2.
+
+**Budżet:** ~5 h, raport przy 10 h.
 
 ## F4 — stany wieloelektronowe NV⁻
 
-- Sześć elektronów: a₁′ podwójnie obsadzony i zamrożony, **4 elektrony aktywne** w {a₁, e_x,
-  e_y}. `SlaterDeterminant` (spin-orbitale w ustalonej, udokumentowanej kolejności), stan jako
+- `SlaterDeterminant` ogólny: N elektronów w M orbitalach przestrzennych (D22).
+- NV⁻: sześć elektronów, a₁′ podwójnie obsadzony i zamrożony, **4 elektrony aktywne** w {a₁, e_x,
+  e_y}. Spin-orbitale w ustalonej, udokumentowanej kolejności, stan jako
   kombinacja wyznaczników, gęstość aktywna i pełna, gęstość spinowa. Konfiguracje: a₁² e²
   (³A₂, ¹E, ¹A₁), a₁¹ e³ (³E, ¹E′). Konwencje stanów: Doherty i in. (2011) jak w F3.
 - Mobjecty CE: schematyczny diagram poziomów (VB/CB, a₁, e w przerwie) z cytowanymi
@@ -194,6 +278,10 @@ Akceptacja:
    rozkład = |e_x|² + |e_y|² (±1e-3).
 3. Stany wieloelektronowe ¹E i ³E: test podprzestrzeni jak F3.2 (oba składniki razem).
 4. Każda energia na diagramie ma źródło w kodzie (Konwencje).
+5. Ogólność: 2 elektrony w 2 orbitalach przestrzennych — S² na pełnej przestrzeni
+   6 wyznaczników ma wartości własne 2 (×3) i 0 (×3) (±1e-10).
+
+**Budżet:** ~6 h, raport przy 12 h.
 
 ## F5 — kompozycja NV⁻ end-to-end
 
@@ -201,39 +289,22 @@ Akceptacja:
   CE (Cairo) z `SceneView` (2D: wzory, diagramy).
 - Scena: diament → sąsiedzi → wakancja + N → dangling bonds sp³ → SALC → diagram poziomów →
   wyznaczniki → stany → przejście optyczne (ZPL). Demo nr 1 z briefu, bez dynamiki
-  wieloelektronowej.
+  wieloelektronowej. Struktura, widoczność, styl i orbitale z configu YAML zapisanego w Studio;
+  scena startuje od `base()` i animuje edycje configu po kolei (runda 2, #3).
 
 Akceptacja:
 1. Jedno polecenie daje pełny mp4 1080p.
 2. Ponowny render daje identyczne klatki (hash).
 3. Zdarzenia klipu GL i CE zgrane w granicy 1 klatki.
 4. Próba prelegenta.
+5. Część strukturalna filmu czyta config YAML zapisany w Studio: pierwsza klatka = `base()`
+   (czysty diament), koniec części strukturalnej = `structure()`; w `src/` brak kodu
+   specyficznego dla NV⁻ (scena w `examples/`).
 
-## F6 — Studio minimalne (D15, D6)
-
-- Okno ImGui (imgui-bundle) z widokiem manimgl (wzór: ImGui z manimgl w manim-cue).
-  Port z DS: outliner, właściwości obiektu (przycięte), ustawienia wiązań, katalog pierwiastków,
-  mysz w viewporcie, undo (stos stanów).
-- Wyjście: config YAML v1 (F0) — edycje domenowe, widoczność, wiązania, kolory, wielkości,
-  orbitale na site'ach.
-
-Akceptacja:
-1. Otwórz POSCAR → zaznacz atomy myszą → ukryj/pokaż, wakancja, podstawienie, reguła wiązań,
-   kolor/promień, orbital na site'cie → zapisz YAML.
-2. `Crystal.from_config` na tym YAML daje tę samą scenę co w edytorze (te same gatunki,
-   wakancje, ID, styl, orbitale).
-3. Undo/redo każdej z operacji z pkt 1.
+**Budżet:** ~6 h, raport przy 12 h.
 
 ## Poza wycinkiem (świadomie)
 
 WAVECAR/CUBE/CHGCAR, fonony, pasma, BZ, port 3D na OpenGL w CE, timeline, AI, Blender,
 własny renderer, zewnętrzny pakiet teorii grup (D20), Studio poza edycją configu, szybkości
-przejść (ISC, radiacyjne), dynamika wieloelektronowa.
-
-## Do decyzji
-
-- **Renderer gospodarza CE:** `SceneView` w CE wspiera dziś tylko Cairo. Gospodarz CE na
-  Cairo do czasu portu (D3), czy rozszerzenie sceneview o renderer OpenGL CE wcześniej?
-- Progi oznaczone „(propozycja)” w F1 i F2a.
-- Kolejność F6: po F5 czy wcześniej, żeby configi z edytora zasilały demo NV⁻.
-- Szacunki czasu faz.
+przejść (ISC, radiacyjne), dynamika wieloelektronowa, renderer OpenGL w CE (razem z portem 3D).

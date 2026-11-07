@@ -14,7 +14,9 @@ Decyzje D-n zmieniamy tylko z podanym powodem; zmiana → runda recenzji codex (
   renderowany wcześniej i odtwarzany w scenie CE, zsynchronizowany z jej zegarem. Docelowo port 3D
   na renderer OpenGL w CE. Konsekwencja: 3D i 2D z różnych silników łączy tylko czas gospodarza,
   bez żywego linku (ChildView działa wyłącznie w obrębie jednego silnika). Tak od pierwszego
-  wycinka — bez etapu „wszystko w GL” (2026-11-06: „od razu całość”).
+  wycinka — bez etapu „wszystko w GL” (2026-11-06: „od razu całość”). Gospodarz CE renderuje
+  przez Cairo (SceneView w CE wspiera tylko Cairo); renderer OpenGL w CE dopiero razem z portem
+  3D (2026-11-07).
 - **D4 Renderer = Manim.** Bez własnego renderera; rozdział XIII briefu (PBR, OIT, instancing)
   poza zakresem, dopóki pomiar nie pokaże potrzeby. Pierwszy pomiar: supercela ~1000 atomów
   w manimgl.
@@ -74,6 +76,16 @@ Decyzje D-n zmieniamy tylko z podanym powodem; zmiana → runda recenzji codex (
 - **D21 Izopowierzchnie:** przepisany `src/Renderer/Scene/IsosurfaceMesher` z DS (marching
   tetrahedra, 6 czworościanów na sześcian) na wektoryzowany NumPy, bez nowej zależności;
   scikit-image dopiero, gdy pomiar pokaże, że za wolno.
+- **D22 Ogólność implementacji.** Prelegent nie wie, do czego jeszcze użyje pakietu; wyjście
+  poza fizykę ciała stałego prawie pewne (2026-11-07). Zasady: (1) struktura w rdzeniu — site'y,
+  komórka i PBC per oś niezależnie (molekuła = bez PBC); kryształ i molekuła to ten sam model
+  i ten sam mobject `Structure`;
+  (2) w `src/` nic specyficznego dla jednego przykładu — NV⁻ to scena w `examples/`, biblioteka
+  daje klocki ogólne (edycje po ID, hybrydy z kierunków, SALC dla dowolnej grupy, wyznaczniki
+  dla N elektronów); (3) dane zamiast przypadków w kodzie (pierwiastki, Z_eff, tablice
+  charakterów, style); (4) każdy ogólny klocek ma w akceptacji drugi przypadek (molekuła, Td,
+  inna liczba elektronów). Ogólność dotyczy modelu i API, nie warstw na zapas: bez pluginów
+  i abstrakcji z jedną implementacją.
 
 ## Otwarte
 

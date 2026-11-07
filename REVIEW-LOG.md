@@ -162,3 +162,99 @@ Claude zweryfikował w kodzie #7 (`manimlib/mobject/types/surface.py`: `data_dty
   potrzebuje NV⁻; blokuje F3–F5) i F2b (reszta katalogu z własnymi kryteriami); reguła Z_eff
   w D17.
 - **#15** → opis meshera DS: dwa przebiegi.
+
+---
+
+## Runda 2 — codex, 2026-11-07: decyzje prelegenta (Cairo, progi, Studio po F1, D22)
+
+Recenzent: `codex exec -s read-only` (codex-cli 0.160.0). Zakres: niezacommitowany diff
+`SPEC.md`/`PLAN.md`/`CLAUDE.md` po decyzjach z 2026-11-07 (gospodarz CE na Cairo, progi przyjęte,
+kolejność F0 → F1 → F6 → F2a → F3 → F4 → F5, budżety orientacyjne, nowa D22 — ogólność).
+Odpowiedź poniżej bez zmian.
+
+1. **[WAŻNE] Minimum image nie wystarcza do sąsiadów i wiązań w małych komórkach.**
+
+   **Dowód:** `PLAN.md:89–93` przewiduje minimum image i port `BondGenerator`. Sprawdzenie w `.venv`: dla `ase.build.bulk("C", "diamond", a=3.567)` lista sąsiadów ASE daje cztery wiązania między ID 0 i 1, z przesunięciami `(0,0,0)`, `(-1,0,0)`, `(0,-1,0)`, `(0,0,-1)`. Macierz odległości minimum image reprezentuje tę parę tylko raz. Ponadto `DS/src/Domain/Crystal/BondGenerator.cpp:182–187,343` wyłącza wiązania periodyczne przy zbyt małej komórce i używa jednego `isPeriodic`.
+
+   **Konsekwencja:** dosłowny port DS albo deduplikacja sąsiadów po ID zgubi trzy wiązania prymitywnego diamentu. Testy dużej superceli i CH₄ tego nie wykryją. Port nie zapewnia też PBC per oś.
+
+   **Poprawka planu:** enumerować obrazy w promieniu odcięcia, np. przez istniejące `ase.neighborlist`; tożsamość sąsiada określać jako `(site_id, periodic_shift)`. Wiązania utożsamiać przez `(i,j,S) ≡ (j,i,−S)`, dopuszczając `i=j` dla niezerowego przesunięcia. Dodać test prymitywnego diamentu i układu z PBC tylko w jednej osi oraz ustalić sposób rysowania końców wiązań poza komórką.
+
+2. **[WAŻNE] Grupa pustego site’u wymaga własnego wyznaczenia stabilizatora; nie jest polem datasetu spglib.**
+
+   **Dowód:** `PLAN.md:213–228` mówi jedynie „operacje symetrii site’u ze spglib”. Po usunięciu atomu z diamentu 3×3×3 otrzymałem 215 atomów i 215 wpisów `site_symmetry_symbols` — bez wpisu wakancji. Filtrowanie operacji warunkiem `R q + t − q ∈ Z³` dla zachowanej pozycji wakancji dało 24 operacje i `-43m`; po podstawieniu najbliższego C→N: sześć operacji i `3m`. Dataset opisuje operacje w bazie krystalograficznej. [Dokumentacja spglib](https://spglib.readthedocs.io/en/stable/dataset.html).
+
+   **Konsekwencja:** odczyt `site_symmetry_symbols` po dawnym indeksie zwróci symetrię innego atomu. Dodanie fikcyjnego atomu bez określonej procedury zmieni wejściowy model. Surowe macierze frakcyjne użyte do obracania orbitali kartezjańskich również dadzą błędne działanie.
+
+   **Poprawka planu:** zapisać algorytm stabilizatora pustego site’u, tolerancję w Å i konwersję rotacji do współrzędnych kartezjańskich. Testować idealne, nierelaksowane struktury z jawną supercelą. Oczekiwane Td i `Γσ=A1⊕T2` są poprawne; brakującym elementem jest procedura ich uzyskania.
+
+3. **[WAŻNE] F5 potrzebuje stanów pośrednich configu, podczas gdy `from_config` odtwarza stan końcowy.**
+
+   **Dowód:** `PLAN.md:94–98` nakazuje zastosować kolejno wszystkie zapisane edycje. F6 zapisuje wakancję i podstawienie (`:147–150`). Tymczasem F5 zaczyna film od czystego diamentu, dopiero potem tworzy wakancję i N (`:262–264`).
+
+   **Konsekwencja:** bezpośrednie `Structure.from_config` rozpocznie film z gotowym defektem. Ponowne wykonanie `CreateVacancy` lub `Substitute` będzie duplikować operacje albo działać na niewłaściwym stanie. Sam round-trip końcowej sceny tego nie sprawdza.
+
+   **Poprawka planu:** oddzielić wczytanie źródła i specyfikacji edycji od materializacji ich wyniku. Scena w `examples/` powinna animować te same edycje po ID; `construct()` nadal ustala czas. Dodać test: początek filmu jest czystym diamentem, koniec części strukturalnej odpowiada configowi Studio.
+
+4. **[WAŻNE] Kontrakt orbitali YAML v1 pozostawia do zaprojektowania dane potrzebne F2a.**
+
+   **Dowód:** F0 wymienia tylko „rodzaj, parametry, izowartość, kolory” (`PLAN.md:97–98`). F2a wymaga kierunków z sąsiadów/wakancji, LCAO i overlapu (`:161–171`), a test zapisu sprawdza tylko „te same parametry i izowartość” (`:189–190`). Nie określono zapisu orientacji, referencji do innych site’ów i ich obrazów, współczynników ani tego, czy kierunek jest zapisany, czy przeliczany.
+
+   **Konsekwencja:** F0 może zamknąć v1, którego F2a nie potrafi jednoznacznie wykorzystać. Ten sam YAML może później dawać inne hybrydy po zmianie reguł sąsiadów. Wraca problem odtwarzania orbitali z rundy 1, mimo obecności pola `parameters`.
+
+   **Poprawka planu:** już w F0 ustalić minimalne rekordy dla orbitalu atomowego, skierowanej hybrydy i kombinacji liniowej: jednostki, układ współrzędnych, ID referencji, przesunięcia periodyczne i współczynniki. W F2a sprawdzać odtworzone współczynniki/orientację oraz wartości pola w punktach kontrolnych. Nie trzeba do tego silnika orbitali w F0 ani F3 przed F6.
+
+5. **[WAŻNE] Hybrydy skierowane dokładnie na dowolnych sąsiadów nie muszą być ortogonalnymi sp³.**
+
+   **Dowód:** `PLAN.md:170–171` dopuszcza wyliczanie kierunków z sąsiadów, a `:178` wymaga ortonormalności hybryd. Dla standardowych `hᵢ = ½s + √3/2·p(uᵢ)` zachodzi `⟨hᵢ|hⱼ⟩ = ¼ + ¾ uᵢ·uⱼ`. Ortogonalność wymaga więc tetraedrycznych kierunków. Kontrola idealnego CH₄ z ASE dała kąty `109.47122063°` i zerowy błąd macierzy Grama; po niewielkim odchyleniu jednego kierunku błąd wyniósł `0.0324843`.
+
+   **Konsekwencja:** test CH₄ przechodzi, ale nie określa zachowania dla relaksowanego defektu lub zdeformowanej molekuły. Implementacja może obiecać jednocześnie dokładne kierunki i ortogonalność, których nie da się zachować.
+
+   **Poprawka planu:** rozróżnić obrót idealnego ortonormalnego zestawu sp³ od niezależnych hybryd kierunkowych z niezerowym overlapem. Określić wybór albo jawne odrzucenie geometrii nietetraedrycznej; dodać jeden test odkształconej geometrii.
+
+6. **[WAŻNE] Po przeniesieniu panelu orbitali zniknęło wymaganie jego undo/redo.**
+
+   **Dowód:** diff usuwa orbital z operacji F6 objętych undo/redo. Nowe `PLAN.md:151` obejmuje tylko operacje strukturalne z punktu 1; F2a dodaje panel i zapis (`:172,189–190`), bez cofania zmian orbitali.
+
+   **Konsekwencja:** Studio może zaliczyć oba odbiory, choć zmiany rodzaju orbitalu, izowartości czy koloru nie cofają się razem z pozostałym stanem. To regresja względem wcześniejszego zakresu F6.
+
+   **Poprawka planu:** w F2a rozszerzyć istniejący stos stanów o definicje orbitali i dodać undo/redo ich dodania, zmiany oraz usunięcia, także po wakancji/podstawieniu.
+
+7. **[WAŻNE] „Molekuła = bez siatki” utożsamia geometrię komórki z periodycznością.**
+
+   **Dowód:** `PLAN.md:88` definiuje molekułę przez brak siatki. ASE przechowuje `cell` i `pbc` niezależnie: molekuła może mieć pudełko z `pbc=False`. CH₄ użyty w teście ma zerową komórkę i wszystkie flagi PBC wyłączone, więc nie sprawdza tego rozróżnienia.
+
+   **Konsekwencja:** importer może zgubić pudełko nieperiodycznej molekuły albo uznać jego obecność za periodyczność. Jeden `Structure` jest wykonalny, ale ta definicja nie obejmuje poprawnie wszystkich danych wejściowych obiecanych przez F0/F6.
+
+   **Poprawka planu:** określić `cell` i `pbc[3]` niezależnie; obecność komórki nie włącza PBC. Wymagać odpowiednich niezerowych wektorów dla osi periodycznych. Dodać round-trip molekuły z niezerowym pudełkiem i `pbc=False`.
+
+8. **[DROBNE] Ścieżka i hash pliku nie identyfikują struktury dla całego nowego zakresu importerów.**
+
+   **Dowód:** `PLAN.md:92,141` obiecuje każdy format ASE, lecz kontrakt źródła (`:94–95`) zawiera tylko ścieżkę i SHA-256. Zainstalowane ASE obsługuje wieloklatkowe XYZ, extxyz i traj; dokumentacja lokalnego `ase.io.read` mówi: „The last configuration will be returned by default”.
+
+   **Konsekwencja:** wybór innej klatki w Studio nie może zostać zapisany. Identyczny plik i hash mogą wskazywać wiele struktur, z różnymi pozycjami oraz znaczeniem późniejszych edycji po ID.
+
+   **Poprawka planu:** ustalić jedną wspólną politykę importu: jawnie wybrana klatka zapisana w configu albo obsługa wyłącznie ustalonej klatki z czytelnym ograniczeniem. Zapisywać też jawny format, gdy nie wynika jednoznacznie z pliku.
+
+Nie zmieniałem plików ani nie uruchamiałem GUI i renderów GPU. Wydajność, przezroczystość oraz działanie viewportu Studio pozostają niepotwierdzone.
+
+### Co weszło do planu
+
+Wszystkie 8 przyjęte.
+
+- **#1** F0: sąsiedzi i wiązania przez wszystkie obrazy w promieniu odcięcia (ASE `neighbor_list`),
+  sąsiad = `(site_id, periodic_shift)`, `(i, j, S) ≡ (j, i, −S)`, `i = j` dla `S ≠ 0`; testy: prymityw
+  diamentu, łańcuch z PBC tylko w x (F0.7). F1: wiązanie przez granicę rysowane do pozycji obrazu.
+- **#2** F3: algorytm stabilizatora pustego site'u (R·q + t − q ∈ Z³, tolerancja w Å), konwersja rotacji
+  do kartezjańskich, `spglib.get_pointgroup`, testy na idealnych strukturach.
+- **#3** F0: specyfikacja oddzielona od materializacji (`base()`, `structure()`; F0.9). F5: scena
+  startuje od `base()` i animuje edycje po kolei; test pierwszej i końcowej klatki (F5.5).
+- **#4** F0: rekordy orbitali v1 (`hydrogenic`, `hybrid` z jawnym kierunkiem albo `towards`,
+  `combination`) ze stabilnym `id`; walidacja referencji (F0.10). F2a.11: współczynniki, orientacja
+  i wartości pola w punktach kontrolnych.
+- **#5** F2a: hybryda kierunkowa nieortogonalna dla geometrii nietetraedrycznej, overlap do S, bez
+  cichej ortogonalizacji; F2a.3 z testem odkształconej geometrii (Gram = a² + b²·uᵢ·uⱼ).
+- **#6** F2a: stos undo obejmuje orbitale (F2a.12).
+- **#7** F0 i SPEC D22: komórka i PBC niezależne, oś periodyczna wymaga komórki; test molekuły
+  w pudełku z `pbc = False` (F0.8).
+- **#8** F0/F6: źródło = ścieżka + sha256 + format (opcjonalny) + numer klatki.
