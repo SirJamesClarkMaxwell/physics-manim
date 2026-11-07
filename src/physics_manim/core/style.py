@@ -31,6 +31,8 @@ ATOM_SHAPES = ("sphere", "cube", "octahedron", "tetrahedron")
 BOND_SHAPES = ("cylinder", "line")
 PATTERNS = ("solid", "dashed", "dotted", "dashdot")  # bonds only
 MODES = ("solid", "ghost", "wireframe")  # atoms and vacancies only
+OUTLINES = ("none", *PATTERNS)  # atoms and vacancies only: a border facing the camera
+AUTO = "auto"  # label: the element symbol, or V with the removed element for a vacancy
 DEFAULT = "default"  # category-wide entry in species, vacancies, bonds, vacancy_bonds
 ENDS = "ends"  # bond colour: each half takes the colour of its end, split in the middle
 GRADIENT = "gradient"  # bond colour: smooth blend from one end colour to the other
@@ -54,6 +56,8 @@ class Style:
     opacity: float | None = None  # 0 transparent, 1 opaque
     visible: bool | None = None
     pattern: str | None = None  # bonds only
+    outline: str | None = None  # atoms and vacancies only, one of OUTLINES
+    label: str | None = None  # atoms and vacancies only: LaTeX, or AUTO
 
     def over(self, below: Style) -> Style:
         """This style on top of ``below``: set fields win."""
@@ -112,6 +116,12 @@ def _check_style(style: Style, path: str, bond: bool) -> None:
     if style.pattern is not None and (not bond or style.pattern not in PATTERNS):
         allowed = f"one of {PATTERNS}" if bond else "atoms and vacancies take no pattern"
         raise ValueError(f"{path}.pattern: {style.pattern!r} is not allowed ({allowed})")
+    if style.outline is not None and (bond or style.outline not in OUTLINES):
+        allowed = "bonds take no outline" if bond else f"one of {OUTLINES}"
+        raise ValueError(f"{path}.outline: {style.outline!r} is not allowed ({allowed})")
+    if style.label is not None and (bond or not isinstance(style.label, str)):
+        allowed = "bonds take no label" if bond else "a LaTeX string or 'auto'"
+        raise ValueError(f"{path}.label: {style.label!r} is not allowed ({allowed})")
     if style.radius is not None:
         _check_number(style.radius, f"{path}.radius", 0)
     if style.shape is not None and style.shape not in shapes:
@@ -182,18 +192,23 @@ class StyleSheet:
 
     layers: tuple[StyleLayer, ...]
 
-    def _pick(self, category: str, key: str | None) -> Style:
+    def _pick(self, category: str, key: str | None, *more: tuple[str, str | None]) -> Style:
+        """Walk the layers weakest first; in each, every ``(category, key)`` in order, its
+        ``default`` entry before the specific one. Layer beats category and specificity."""
         result = Style()
         for layer in self.layers:
-            table = getattr(layer, category)
-            for name in (DEFAULT, key):
-                if name in table:
-                    result = table[name].over(result)
+            for name, entry in ((category, key), *more):
+                table = getattr(layer, name)
+                for k in (DEFAULT, entry):
+                    if k in table:
+                        result = table[k].over(result)
         return result
 
     def site(self, site: Site) -> Style:
+        """Final site style. A vacancy starts from its removed element's style (so it keeps that
+        element's colour and size) with the ``vacancies`` category on top."""
         if site.is_vacancy:
-            result = self._pick("vacancies", site.source_species)
+            result = self._pick("species", site.source_species, ("vacancies", site.source_species))
         else:
             result = self._pick("species", site.species)
         for layer in self.layers:
@@ -246,6 +261,15 @@ class StyleSheet:
             last = len(color) - 1
             return tuple((i / last, stop) for i, stop in enumerate(color))
         return ((0.0, color), (1.0, color))
+
+    def label_tex(self, site: Site) -> str | None:
+        """LaTeX of the site's label, with ``auto`` expanded; ``None`` for no label."""
+        label = self.site(site).label
+        if label != AUTO:
+            return label
+        if site.is_vacancy:
+            return rf"V_{{\mathrm{{{site.source_species}}}}}" if site.source_species else "V"
+        return rf"\mathrm{{{site.species}}}"
 
     def orbital(self, orbital_id: str) -> OrbitalStyle:
         for layer in reversed(self.layers):

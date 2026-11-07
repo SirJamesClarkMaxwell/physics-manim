@@ -43,3 +43,81 @@ def test_vacancy_swap_replaces_only_touched_mobjects():
     assert set(mob.bonds) == {b.key for b in model.with_vacancy(0).bonds()} | {
         b.key for b in model.with_vacancy(0).vacancy_bonds()
     }
+
+
+def test_supercell_swap_keeps_original_sites():
+    cell = Model.from_ase(bulk("NaCl", "rocksalt", a=5.64, cubic=True))
+    mob = Structure(cell, periodic_bonds=False)
+    originals = {i: mob.atom(i) for i in mob.atoms}
+    change = mob.replace_model(cell.repeat((2, 1, 1)))
+    assert not change["old_sites"]  # the first cell stays as it is
+    assert set(change["new_sites"]) == set(range(8, 16))
+    mob.commit(change)
+    assert all(mob.atom(i) is m for i, m in originals.items())
+    assert len(mob.atoms) == 16
+    assert set(mob.bonds) == {b.key for b in mob.model.bonds() if not any(b.shift)}
+
+
+def test_vacancy_site_has_outline_and_label():
+    model = diamond((1, 1, 1)).with_vacancy(0)
+    sheet = StyleSheet((package_layer(), StyleLayer(vacancies={"default": Style(label="auto")})))
+    ghost = Structure(model, sheet=sheet).atom(0)
+    assert hasattr(ghost, "body") and len(ghost.submobjects) == 3  # body, dashed outline, label
+
+
+# --- review round 5 ---------------------------------------------------------------------------
+
+from physics_manim.core.structure import Site
+from physics_manim.gl.animations import (
+    BuildFromBasis,
+    GrowSupercell,
+    ShowNeighbors,
+)
+
+
+def ghost_with_label():
+    model = diamond((1, 1, 1)).with_vacancy(0)
+    sheet = StyleSheet((package_layer(), StyleLayer(vacancies={"default": Style(label="auto")})))
+    return Structure(model, sheet=sheet).atom(0)
+
+
+def test_billboards_follow_their_own_copy():
+    import numpy as np
+
+    copy = ghost_with_label().copy().shift([5, 0, 0])
+    copy.update(0)
+    outline = copy.submobjects[1]
+    assert np.allclose(outline.get_center(), copy.body.get_center(), atol=1e-6)
+
+
+def test_billboards_keep_the_body_scale():
+    ghost = ghost_with_label()
+    width = ghost.submobjects[1].get_width()
+    ghost.body.scale(2)
+    ghost.update(0)
+    assert abs(ghost.submobjects[1].get_width() - 2 * width) < 1e-6
+
+
+def test_supercell_with_non_contiguous_ids():
+    sites = (Site(5, "C", (0.0, 0.0, 0.0)), Site(7, "C", (0.89, 0.89, 0.89)))
+    model = Model(sites, cell=((3.57, 0, 0), (0, 3.57, 0), (0, 0, 3.57)), pbc=(True,) * 3)
+    assert {s.id for s in model.repeat((2, 1, 1)).sites} == {5, 7, 13, 15}
+    GrowSupercell(Structure(model), (2, 1, 1))  # builds without KeyError
+
+
+def test_empty_operations_do_not_crash():
+    lone = Model((Site(0, "C", (0.0, 0.0, 0.0)),))
+    ShowNeighbors(Structure(lone), 0)
+    mob = Structure(lone)
+    BuildFromBasis(mob, {0: (0.0, 0.0, 0.0)})
+    GrowSupercell(Structure(diamond((1, 1, 1))), (1, 1, 1))
+
+
+def test_waves_are_invisible_outside_their_phase():
+    mob = Structure(diamond())
+    centre = next(iter(mob.atoms))
+    animation = ShowNeighbors(mob, centre, shells=2, wave=True)
+    assert all(w.get_opacity() == 0 for w in animation.waves)
+    animation.begin()
+    animation.interpolate(1.0)
+    assert all(w.get_opacity() == 0 for w in animation.waves)

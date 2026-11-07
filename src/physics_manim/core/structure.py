@@ -179,18 +179,19 @@ class Structure:
         )
 
     def repeat(self, reps: Shift) -> Structure:
-        """Supercell. Site ``k * n + i`` is ``self.sites[i]`` in the ``k``-th image, images in
-        C order over ``reps`` (``n`` = number of sites in ``self``)."""
+        """Supercell. Site ``k * m + id`` is parent site ``id`` in the ``k``-th image (images in C
+        order over ``reps``, ``m`` = largest parent ID + 1), so image 0 keeps the parent's IDs;
+        for IDs ``0 … n-1`` this is ``k * n + i``."""
         if self.cell is None:
             raise ValueError("a structure without a lattice cell cannot be repeated")
         cell = np.array(self.cell)
-        n = len(self.sites)
+        stride = max(site.id for site in self.sites) + 1
         sites = []
         for k, image in enumerate(itertools.product(*(range(r) for r in reps))):
             offset = np.array(image) @ cell
-            for i, site in enumerate(self.sites):
+            for site in self.sites:
                 position = tuple((np.array(site.position) + offset).tolist())
-                sites.append(replace(site, id=k * n + i, position=position))
+                sites.append(replace(site, id=k * stride + site.id, position=position))
         new_cell = tuple(tuple((cell[axis] * reps[axis]).tolist()) for axis in range(3))
         return Structure(tuple(sites), new_cell, self.pbc)
 

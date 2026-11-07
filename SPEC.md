@@ -53,7 +53,10 @@ Decyzje D-n zmieniamy tylko z podanym powodem; zmiana → runda recenzji codex (
   bez edytora, z samego kodu.
 - **D16 Animacje semantyczne z własną choreografią.** Każda operacja fizyczna (wakancja,
   podstawienie, sąsiedzi, relaksacja, mod fononowy, …) ma własny wygląd animacji, a nie jedno
-  ogólne „przejście”. Wspólny pod spodem może być najwyżej diff stanów po ID.
+  ogólne „przejście”. Wspólny pod spodem może być najwyżej diff stanów po ID. Animacja może mieć
+  kilka wariantów wybieranych parametrem (2026-11-07: podstawienie `ring` / `morph` / `fade`
+  wzdłuż ±z); tempo i kolejność są parametrami. Animacje budowy: `GrowSupercell` (komórka →
+  superkomórka) i `BuildFromBasis` (sieć Bravais + baza atomowa).
 - **D17 Orbitale — Defect-Studio jest wyznacznikiem.** Co tam działa dobrze, robimy tak samo.
   Część radialna: wodoropodobna z Z_eff Clementiego–Raimondiego per powłoka (jak DS:
   `method: hydrogen_like`, np. C 2s 3.217, 2p 3.136), część kątowa: rzeczywiste harmoniki
@@ -121,7 +124,13 @@ Decyzje D-n zmieniamy tylko z podanym powodem; zmiana → runda recenzji codex (
   - Wiązania do wakancji: jak zwykłe (wszystkie obrazy, ten sam klucz kanoniczny, `hidden`
     przed `manual` — tak samo w `bonds()`), promień pierwiastka źródłowego; wakancja bez
     źródła — tylko ręczne; dwie wakancje nigdy nie są połączone (ręcznie → błąd).
-  - Domyślne pakietu: dane DS w naszym formacie; Si poprawiony (w DS ma kolor O).
+  - Wakancja (2026-11-07, uwaga prelegenta po demie NaCl): styl pierwiastka, który usunięto
+    (kolor, promień, kształt), a nad nim kategoria `vacancies`; domyślnie przezroczysta (ghost,
+    0.35) z przerywanym obrysem. Pola `outline` (none/solid/dashed/dotted/dashdot — obrys
+    zwrócony do kamery) i `label` (LaTeX albo `auto`: symbol, dla wakancji V z pierwiastkiem) dla
+    atomów i wakancji.
+  - Domyślne pakietu: dane DS w naszym formacie; Si poprawiony (w DS ma kolor O), C szary Jmol
+    (czarny z DS ginie na ciemnym tle Manima).
 
 ## Otwarte
 

@@ -3,10 +3,29 @@
 from __future__ import annotations
 
 import itertools
+import subprocess
+import tempfile
+from functools import lru_cache
+from pathlib import Path
 
 import numpy as np
-from manimlib import Group, Line, Line3D, Mobject, SGroup, Sphere, Surface, SurfaceMesh, VGroup
+from manimlib import (
+    WHITE,
+    Circle,
+    DashedVMobject,
+    Group,
+    Line,
+    Line3D,
+    Mobject,
+    SGroup,
+    Sphere,
+    Surface,
+    SurfaceMesh,
+    Tex,
+    VGroup,
+)
 from manimlib.utils.color import rgb_to_hex
+from manimlib.utils.tex_file_writing import get_full_tex, get_tex_config
 
 from physics_manim.core import structure as core
 from physics_manim.core.config import SceneConfig
@@ -22,6 +41,87 @@ from physics_manim.core.style import (
 SPHERE_RESOLUTION = (24, 12)
 BOND_RESOLUTION = (12, 2)
 LINE_WIDTH_PER_UNIT = 100  # manimgl stroke width per scene unit of line thickness
+# Outline dashes around the circumference: (number of dashes, share of each period drawn).
+OUTLINE_DASHES = {"dashed": (20, 0.6), "dotted": (40, 0.18), "dashdot": (28, 0.4)}
+LABEL_MIN_HEIGHT = 0.22  # scene units
+
+
+LATEX_TIMEOUT = 60  # seconds per compiler run
+
+
+@lru_cache(maxsize=256)
+def _latex_to_svg(full_tex: str, compiler: str = "latex") -> str:
+    """LaTeX document to SVG through the template's compiler and ``dvisvgm``.
+
+    ponytail: manimgl 1.7.2 calls ``latex -no-pdf``, an option MiKTeX's latex rejects, so labels
+    are compiled here with the same preamble; ``-no-pdf`` stays for xelatex, which knows it.
+    Drop this once manimgl fixes the call. Runs in a temporary directory, without shell escape
+    and with a time limit; that is no sandbox for untrusted LaTeX.
+    """
+    if compiler == "latex":
+        command, output = ["latex"], ".dvi"
+    elif compiler == "xelatex":
+        command, output = ["xelatex", "-no-pdf"], ".xdv"
+    else:
+        raise NotImplementedError(f"LaTeX compiler {compiler!r}")
+    with tempfile.TemporaryDirectory() as tmp:
+        tex = Path(tmp, "label.tex")
+        tex.write_text(full_tex, encoding="utf-8")
+        run = subprocess.run(
+            [*command, "-no-shell-escape", "-interaction=batchmode", "-halt-on-error", tex.name],
+            cwd=tmp,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=LATEX_TIMEOUT,
+        )
+        log = tex.with_suffix(".log")
+        if run.returncode:
+            detail = log.read_text(errors="replace")[-600:] if log.exists() else run.stdout[-600:]
+            raise RuntimeError(f"LaTeX label failed:\n{detail}")
+        svg = subprocess.run(
+            ["dvisvgm", tex.with_suffix(output).name, "-n", "-v", "0", "--stdout"],
+            cwd=tmp,
+            capture_output=True,
+            check=True,
+            timeout=LATEX_TIMEOUT,
+        )
+        return svg.stdout.decode("utf-8")
+
+
+class _Label(Tex):
+    """manimgl ``Tex`` compiled through :func:`_latex_to_svg`."""
+
+    def get_svg_string_by_content(self, content: str) -> str:
+        compiler, preamble = get_tex_config(self.template)
+        full_tex = get_full_tex(content, f"{preamble}\n{self.additional_preamble}")
+        return _latex_to_svg(full_tex, compiler)
+
+
+def _flat(mob: Mobject, offset) -> Mobject:
+    """Remember ``mob``'s points (drawn in the xy plane) at ``offset`` from the site centre, in
+    camera-plane coordinates, for :func:`_face_camera`."""
+    mob.move_to(np.asarray(offset, dtype=float))
+    for part in mob.get_family():
+        part.flat_points = part.get_points().copy()
+    return mob
+
+
+def _face_camera(group: Mobject) -> None:
+    """Turn a site's outline and label to the camera, around the group's own body and at the
+    body's current scale. Works on copies too: everything comes from ``group`` itself."""
+    body = group.body
+    frame = getattr(group, "frame", None)
+    rotation = frame.get_orientation().as_matrix() if frame is not None else np.identity(3)
+    scale = body.get_width() / group.body_width if group.body_width else 1.0
+    centre = body.get_center()
+    for billboard in group.submobjects:
+        if billboard is body:
+            continue
+        for part in billboard.get_family():
+            flat = getattr(part, "flat_points", None)
+            if flat is not None and len(flat) == part.get_num_points():
+                part.set_points(flat * scale @ rotation.T + centre)
 
 
 def _hex(rgb) -> str:
@@ -81,7 +181,8 @@ class Structure(Group):
     """A structure as a ManimGL mobject: one submobject per site and per bond.
 
     ``scale`` is scene units per Å; the cell centre (or, without a cell, the centroid) sits at
-    the scene origin. Bonds that cross the cell boundary reach the image position without
+    the scene origin. Pass the scene's ``frame`` so outlines and labels keep facing the camera.
+    Bonds that cross the cell boundary reach the image position without
     drawing the image atom; ``periodic_bonds=False`` leaves them out of the picture (the model
     keeps them). ``atom(id)`` and ``bond(key)`` return the submobjects; animations in
     :mod:`physics_manim.gl.animations` change the model and the mobjects together.
@@ -95,11 +196,13 @@ class Structure(Group):
         scale: float = 0.5,
         origin=None,
         periodic_bonds: bool = True,
+        frame=None,
         **kwargs,
     ):
         super().__init__(**kwargs)
         self.model = model
         self.periodic_bonds = periodic_bonds
+        self.frame = frame  # the scene's camera frame; outlines and labels turn to face it
         self.sheet = sheet or StyleSheet((package_layer(),))
         self.rules = rules or core.BondRules()
         self.scale_factor = scale
@@ -170,7 +273,28 @@ class Structure(Group):
                 mob = _polyhedron(style.shape, radius, color)
             mob.set_opacity(opacity)
         mob.move_to(self.point(site.position))
-        return mob
+        extras = []
+        if style.outline not in (None, "none"):
+            circle = Circle(radius=radius * 1.04, stroke_color=color, stroke_width=3)
+            if style.outline in OUTLINE_DASHES:
+                count, ratio = OUTLINE_DASHES[style.outline]
+                circle = DashedVMobject(circle, num_dashes=count, positive_space_ratio=ratio)
+            extras.append(_flat(circle.set_stroke(color, opacity=1.0), (0, 0, 0)))
+        tex = self.sheet.label_tex(site)
+        if tex:
+            label = _Label(tex, color=WHITE)
+            label.set_height(max(LABEL_MIN_HEIGHT, 0.9 * radius))
+            offset = (0.9 * radius + label.get_width() / 2, 0.9 * radius, 0)
+            extras.append(_flat(label, offset))
+        if not extras:
+            return mob
+        group = Group(mob, *extras)
+        group.body = mob  # the atom itself; the rest are outline and label (billboards)
+        group.body_width = mob.get_width()
+        group.frame = self.frame
+        _face_camera(group)
+        group.add_updater(_face_camera)  # also keeps outline and label at the body's scale
+        return group
 
     def make_bond(self, model: core.Structure, bond: core.Bond) -> Mobject:
         style = self.sheet.bond(model, bond)
@@ -228,27 +352,36 @@ class Structure(Group):
     def replace_model(self, model: core.Structure) -> dict:
         """Switch to ``model``; build mobjects for changed sites and bonds without adding them.
 
-        Returns old and new mobjects keyed by site ID and bond key so an animation can move
-        between them; call :meth:`commit` with the result when the animation ends.
+        Sites may be added, removed or changed; a new cell redraws every bond to a periodic
+        image. Returns old and new mobjects keyed by site ID and bond key so an animation can
+        move between them; call :meth:`commit` with the result when the animation ends.
         """
+        old_ids = {s.id for s in self.model.sites}
+        new_ids = {s.id for s in model.sites}
+        changed = {s.id for s in model.sites if s.id not in old_ids or s != self.model.site(s.id)}
+        removed = old_ids - new_ids
         old_bonds = {b.key for b in self.all_bonds(self.model)}
         new_bonds = {b.key: b for b in self.all_bonds(model)}
-        changed_sites = [s.id for s in model.sites if s != self.model.site(s.id)]
-        touched = {k for k in old_bonds | set(new_bonds) if set(k[:2]) & set(changed_sites)}
-        change = {
+        every = old_bonds | set(new_bonds)
+        touched = {k for k in every if set(k[:2]) & (changed | removed)}
+        touched |= old_bonds ^ set(new_bonds)
+        if model.cell != self.model.cell:
+            touched |= {k for k in every if any(k[2])}
+        return {
             "model": model,
-            "old_sites": {i: self.atoms[i] for i in changed_sites},
-            "new_sites": {i: self.make_site(model.site(i)) for i in changed_sites},
+            "old_sites": {i: self.atoms[i] for i in (changed | removed) & old_ids},
+            "new_sites": {i: self.make_site(model.site(i)) for i in changed},
             "old_bonds": {k: self.bonds[k] for k in touched if k in old_bonds},
             "new_bonds": {
                 k: self.make_bond(model, new_bonds[k]) for k in touched if k in new_bonds
             },
         }
-        return change
 
     def commit(self, change: dict) -> None:
         self.model = change["model"]
         self.remove(*change["old_sites"].values(), *change["old_bonds"].values())
+        for site_id in change["old_sites"]:
+            self.atoms.pop(site_id, None)
         for key in change["old_bonds"]:
             self.bonds.pop(key, None)
         self.atoms.update(change["new_sites"])

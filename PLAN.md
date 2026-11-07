@@ -209,6 +209,32 @@ klipy GL idą w domyślnych 30 kl/s. `manim-sceneview` przypięty do `ae30c73` (
 
 **Budżet:** ~8 h, raport przy 16 h.
 
+## F1b — uwagi prelegenta do animacji i animacje budowy (2026-11-07)
+
+Po obejrzeniu dema NaCl:
+- `ShowNeighbors` wolniej (2.5 s na powłokę, atom po atomie) i tylko sąsiedzi faktycznie
+  narysowani (bez obrazów periodycznych i ukrytych site'ów); fala opcjonalna (`wave=True`).
+- Wakancja w stylu usuniętego pierwiastka, przezroczysta, z przerywanym obrysem i opcjonalną
+  etykietą LaTeX (D23).
+- `Substitute(how=...)`: `ring` (dotychczasowy), `morph` (kolor i promień), `fade` (zanik i
+  pojawienie wzdłuż `direction`, domyślnie +z).
+- Nowe: `GrowSupercell(structure, reps)` i `BuildFromBasis(structure, origins, lattice)` z
+  `core.lattice.from_lattice` (sieć + baza, opcjonalne przycięcie do skończonego klastra).
+- Animacje są właścicielem całego obiektu `Structure` (manimgl dodaje do sceny mobject animacji;
+  grupa z części rozbijała strukturę w liście sceny); pomocnicze obiekty (pierścień, sieć) są
+  tymczasowymi częściami struktury.
+- Etykiety: manimgl 1.7.2 woła `latex -no-pdf`, czego MiKTeX nie przyjmuje — etykiety
+  kompilujemy sami tym samym preambułem (`latex` → DVI → `dvisvgm`).
+
+Akceptacja:
+1. `examples/f1_nacl.py`: `NaClDefect` (budowa z bazy, sąsiedzi, wakancja, trzy warianty
+   podstawienia) i `NaClSupercell` renderują się do mp4 1080p.
+2. Po każdej animacji kryształ jest w scenie jednym obiektem (sprawdzone w renderze).
+3. Testy: `from_lattice` (podręcznikowy sześcian NaCl: 14 Na + 13 Cl, 54 wiązania; diament
+   z fcc + bazy równy ASE), zamiana modelu przy superkomórce, wakancja z obrysem i etykietą,
+   dziedziczenie stylu wakancji, etykiety `auto`.
+4. Próba prelegenta (razem z F1.4).
+
 ## F6 — Studio minimalne (D15, D6; zaraz po F1)
 
 - Okno ImGui (imgui-bundle) z widokiem manimgl (wzór: ImGui z manimgl w manim-cue).

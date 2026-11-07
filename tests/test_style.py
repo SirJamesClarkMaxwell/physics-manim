@@ -446,3 +446,51 @@ def test_pattern_segments():
     assert all((t1 - t0) * 1.545 == pytest.approx(0.12) for t0, t1, kind in dots if kind == "dot")
     kinds = [kind for _, _, kind in pattern_segments("dashdot", 1.545, 0.06)]
     assert kinds[:2] == ["dash", "dot"]
+
+
+def test_vacancy_takes_its_element_style():
+    na = Site(0, None, (0.0, 0.0, 0.0), source_species="Na")
+    package = StyleSheet((package_layer(),))
+    vacancy = package.site(na)
+    sodium = package_layer().species["Na"]
+    assert (vacancy.color, vacancy.radius) == (sodium.color, sodium.radius)
+    assert (vacancy.mode, vacancy.opacity, vacancy.outline) == ("ghost", 0.35, "dashed")
+    project = StyleLayer(species={"Na": Style(radius=0.38)}, vacancies={"Na": Style(color=RED)})
+    vacancy = StyleSheet((package_layer(), project)).site(na)
+    assert (vacancy.radius, vacancy.color) == (0.38, RED)
+
+
+def test_labels():
+    project = StyleLayer(
+        species={"Na": Style(label="auto"), "Cl": Style(label=r"\mathrm{Cl}^-")},
+        vacancies={"default": Style(label="auto")},
+    )
+    sheet = StyleSheet((package_layer(), project))
+    assert sheet.label_tex(Site(0, "Na", (0.0, 0.0, 0.0))) == r"\mathrm{Na}"
+    assert sheet.label_tex(Site(1, "Cl", (0.0, 0.0, 0.0))) == r"\mathrm{Cl}^-"
+    vacancy = Site(2, None, (0.0, 0.0, 0.0), source_species="Cl")
+    assert sheet.label_tex(vacancy) == r"V_{\mathrm{Cl}}"
+    assert StyleSheet((package_layer(),)).label_tex(vacancy) is None
+
+
+@pytest.mark.parametrize(
+    ("data", "message"),
+    [
+        ({"bonds": {"default": {"outline": "dashed"}}}, "bonds.default.outline"),
+        ({"species": {"C": {"outline": "wavy"}}}, "species.C.outline"),
+        ({"vacancy_bonds": {"default": {"label": "x"}}}, "vacancy_bonds.default.label"),
+        ({"species": {"C": {"label": 3}}}, "species.C.label"),
+    ],
+)
+def test_outline_and_label_validation(data, message):
+    with pytest.raises(ValueError, match=re.escape(message)):
+        layer_from_dict(data)
+
+
+def test_vacancy_style_follows_layer_order():  # review round 5 #7
+    vacancy = Site(0, None, (0.0, 0.0, 0.0), source_species="C")
+    user = StyleLayer(vacancies={"C": Style(color=RED)})
+    project = StyleLayer(species={"default": Style(color=BLUE, opacity=0.8)})
+    style = StyleSheet((package_layer(), user, project)).site(vacancy)
+    assert style.color == BLUE  # the project layer beats the global vacancy entry
+    assert style.opacity == 0.8  # and the package's vacancy opacity

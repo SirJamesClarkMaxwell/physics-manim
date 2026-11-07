@@ -434,3 +434,107 @@ Wszystkie 3 przyjęte.
   z wiązania, `t` po całej długości do obrazu; F1.5 sprawdza to w renderze.
 - **#3** Między równymi pierwiastkami od niższego ID (kod i D23); testy odwróconej reprezentacji
   dla C–N, C–C i atom–wakancja oraz gradientu o różnych kolorach końców.
+
+---
+
+## Runda 5 — codex, 2026-11-07: uwagi prelegenta do animacji, F1b
+
+Recenzent: `codex exec -s read-only` (codex-cli 0.160.0). Zakres: niezacommitowane zmiany po
+uwagach do dema NaCl (sąsiedzi, wakancja z obrysem i etykietą, warianty podstawienia,
+`GrowSupercell`, `BuildFromBasis`, `from_lattice`). Odpowiedź poniżej bez zmian.
+
+1. **[WAŻNE] Billboardy kopii śledzą oryginalny atom.**
+
+   **Dowód:** `src/physics_manim/gl/structure.py:258–267`: updater zamyka `anchor` i `self`. ManimGL `Mobject.copy()` kopiuje listę updaterów bez zmiany domknięć. Próba: po `atom.copy().shift([5,0,0]).update(0)` środek korpusu wynosił `[4.625,0,0]`, a obrysu `[-0.375,0,0]`.
+
+   **Konsekwencja:** kopie struktur oraz kopie startowe i docelowe używane przez animacje mają obrysy i etykiety przy niewłaściwym atomie. Dotyczy to również przesunięć w `Substitute(how="fade")`.
+
+   **Poprawka:** aktualizować billboard względem korpusu należącego do aktualizowanej grupy, zamiast przechwytywać konkretny korpus w domknięciu. Dodać test przesuniętej kopii.
+
+2. **[WAŻNE] Updater billboardu kasuje skalowanie i geometrię animacji.**
+
+   **Dowód:** `src/physics_manim/gl/structure.py:256–266` odtwarza punkty ze stałego szablonu. W próbie `atom.scale(2); atom.update(0)` szerokość obrysu wróciła do `0.364`, mimo dwukrotnego powiększenia korpusu. W zainstalowanym ManimGL `Animation` domyślnie ma `suspend_mobject_updating=False`; kod tych animacji nie zmienia tego ustawienia.
+
+   **Konsekwencja:** pulsowanie i powiększanie w `ShowNeighbors`, wzrost z punktu oraz skalowane pojawianie wakancji nie obejmują poprawnie obrysów i etykiet. Transformowane kopie również mogą tracić swoją geometrię podczas `update_mobjects()`.
+
+   **Poprawka:** rozdzielić orientację do kamery od lokalnej geometrii i skali billboardu. Updater powinien zachowywać aktualną skalę, zamiast bezwarunkowo przywracać punkty początkowe.
+
+3. **[WAŻNE] `GrowSupercell` zakłada ID równe indeksom tablicy.**
+
+   **Dowód:** `src/physics_manim/gl/animations.py:305–310` uznaje ID `< n` za oryginalne i odwołuje się do `old_sites[i]`. Tymczasem `core/structure.py:181–197` nadaje po powtórzeniu ID według pozycji site’u w krotce. Poprawny model z ID `(5,7)` powoduje przy tworzeniu animacji `KeyError: 0`.
+
+   **Konsekwencja:** animacja nie obsługuje dozwolonych struktur ze stabilnymi, nieciągłymi ID. Przy innej kolejności ID może też morfować niewłaściwe atomy; deklaracja zachowania oryginalnych ID jest nieprawdziwa.
+
+   **Poprawka:** jawnie mapować stare ID na indeksy używane przez `repeat()` i według tej mapy dobierać oryginalne mobjecty. Uzgodnić dokumentację zachowania ID z kontraktem `repeat()`.
+
+4. **[WAŻNE] Puste grupy powodują awarie poprawnych przypadków wejściowych.**
+
+   **Dowód:** w ManimGL 1.7.2 `AnimationGroup.__init__` odczytuje `args[0]` również przy braku argumentów. Próby dały `IndexError: tuple index out of range` dla:
+   
+   - `ShowNeighbors` pojedynczego, izolowanego atomu — `animations.py:133`;
+   - `BuildFromBasis` pojedynczego atomu bez wiązań — `animations.py:385`;
+   - `GrowSupercell(..., reps=(1,1,1))` — `animations.py:314`.
+
+   **Konsekwencja:** publiczne animacje zawodzą dla molekuł, pustych zbiorów sąsiadów i powtórzenia jednostkowego. Analogicznie zawiedzie grupa obrazu zawierającego wyłącznie ukryte atomy.
+
+   **Poprawka:** nie konstruować pustych grup; gdy cała operacja jest pusta, użyć jednej animacji bez efektu. Dodać powyższe przypadki do testów.
+
+5. **[WAŻNE] Fale sąsiadów są widoczne przed swoją fazą i wracają po zaniku.**
+
+   **Dowód:** `animations.py:137–139` dodaje wszystkie fale przed rozpoczęciem `Succession`, która inicjuje tylko pierwszą fazę. W próbie dwóch powłok szerokości fal na początku wynosiły `[0.0, 2.976]`: druga była już rozwinięta. Po przejściu do drugiej fazy pierwsza miała ponownie pełną szerokość i opacity `0.1`. `_vanish()` nie zmienia domyślnego `FadeOut.final_alpha_value=0`, więc `finish()` przywraca wygląd.
+
+   **Konsekwencja:** `wave=True` pokazuje przyszłe powłoki z wyprzedzeniem, a zakończone fale pozostają widoczne do końca całej animacji.
+
+   **Poprawka:** inicjalizować widoczność każdej fali przy rozpoczęciu jej fazy i pozostawiać ją niewidoczną po zaniku, np. przez odpowiednie `final_alpha_value=1`.
+
+6. **[WAŻNE] Przesunięty zakres `from_lattice` cicho usuwa periodyczność.**
+
+   **Dowód:** `src/physics_manim/core/lattice.py:42–43` zwraca strukturę bez komórki, jeśli dowolny zakres zaczyna się poza zerem. Dla `points=((1,3),2,2)`, bez `keep`, próba zwróciła osiem atomów, `cell=None` i `pbc=(False,False,False)`. Docstring obiecuje periodyczny wynik bez przycinania.
+
+   **Konsekwencja:** przesunięcie zakresu zmienia fizykę: znikają wiązania przez granice, zmieniają się powłoki sąsiadów, a `GrowSupercell` odrzuca wynik jako strukturę bez komórki.
+
+   **Poprawka:** bez `keep` wyznaczać komórkę z długości zakresów niezależnie od ich początku. Zachować zgodność pozycji atomów i `origins`; dodać test przesuniętego zakresu.
+
+7. **[WAŻNE] Dziedziczenie wakancji odwraca pierwszeństwo warstw D23.**
+
+   **Dowód:** `src/physics_manim/core/style.py:208–209` najpierw rozwiązuje wszystkie warstwy `species`, potem wszystkie `vacancies` i nakłada drugą kategorię na pierwszą. W próbie globalne `vacancies.C.color=red` wygrało z projektowym `species.default.color=blue`. Pakietowe opacity wakancji `0.35` wygrało też z projektowym opacity pierwiastka `0.8`.
+
+   **Konsekwencja:** kategoria z niższej warstwy przebija wyższą warstwę projektu, mimo reguły „warstwa ważniejsza niż szczegółowość”. Obecny test dziedziczenia nie sprawdza tego konfliktu.
+
+   **Poprawka:** rozwiązywać styl warstwa po warstwie, nakładając w każdej `species`, następnie `vacancies`. Jeśli kategoria wakancji ma zawsze wygrywać między warstwami, trzeba jawnie zmienić D23 i utrwalić wyjątek testem.
+
+8. **[WAŻNE] Kompilacja etykiet nie ma ograniczenia czasu ani izolacji katalogu roboczego.**
+
+   **Dowód:** `src/physics_manim/gl/structure.py:59–74`: oba `subprocess.run()` nie mają `timeout`; `latex` dziedziczy katalog roboczy i ustawienia środowiska. `label` przyjmuje dowolny tekst LaTeX. Etykieta zawierająca nieskończoną pętlę TeX zatrzyma konstrukcję `Structure` bez limitu.
+
+   **Konsekwencja:** błędna lub obca konfiguracja może zawiesić proces. Katalog tymczasowy wskazany przez `-output-directory` nie stanowi izolacji dostępu TeX do plików.
+
+   **Poprawka:** dodać limit czasu obu procesów, `cwd=tmp` i jawnie wyłączyć shell escape. Nie traktować tych ustawień jako pełnego sandboxa dla niezaufanego TeX; taki przypadek wymaga osobnej izolacji.
+
+9. **[WAŻNE] Obejście MiKTeX ignoruje kompilator wybranego szablonu.**
+
+   **Dowód:** `structure.py:81` odrzuca pierwszy wynik `get_tex_config()`, a `_latex_to_svg()` zawsze uruchamia `latex` i oczekuje `.dvi`. Zainstalowane szablony ManimGL zawierają również konfiguracje `xelatex`, które standardowa ścieżka ManimGL obsługuje przez `.xdv`.
+
+   **Konsekwencja:** wybór szablonu wymagającego XeLaTeX, np. z jego obsługą fontów, przestaje działać po zastosowaniu `_Label`, niezależnie od poprawności samej etykiety.
+
+   **Poprawka:** zachować wybór kompilatora i rozszerzenia wyjściowego; obejście nieobsługiwanej flagi ograniczyć do właściwego kompilatora.
+
+Weryfikacja: osiem wskazanych testów modelu, stylu i zamiany mobjectów przeszło po wywołaniu bezpośrednim; dodatkowe próby odtworzyły błędy opisane wyżej. Cache dyskowy ManimGL zastąpiłem wyłącznie w procesie testowym słownikiem.
+
+Nie zmieniałem plików. Nie uruchamiałem pełnego pytest, kompilacji TeX ani renderów GPU; wygląd końcowych klatek pozostaje niezweryfikowany.
+
+### Co weszło do kodu i planu
+
+Wszystkie 9 przyjęte, każde z testem regresji (`tests/test_gl.py`, `test_style.py`, `test_lattice.py`).
+
+- **#1, #2** Obrys i etykieta liczone od korpusu z tej samej grupy (`group.body`, kopiowane
+  przez `Mobject.copy`) i w bieżącej skali korpusu; updater zawsze aktywny (też bez kamery).
+- **#3** `Structure.repeat`: obraz 0 zachowuje ID rodzica, obraz k dostaje `k·m + id`
+  (`m` = największe ID + 1; dla ID 0…n−1 bez zmian); `GrowSupercell` liczy tak samo.
+- **#4** Puste operacje zamiast `AnimationGroup()` dostają animację bez efektu.
+- **#5** Fala: jedna animacja (wzrost i zanik), niewidoczna przed swoją fazą i po niej.
+- **#6** `from_lattice`: przesunięty zakres bez `keep` zostaje periodyczny.
+- **#7** Styl wakancji warstwa po warstwie (`species`, potem `vacancies` w każdej warstwie) —
+  zgodnie z D23 „warstwa ważniejsza niż kategoria i szczegółowość”.
+- **#8, #9** Etykiety: kompilator z szablonu (latex → DVI, xelatex `-no-pdf` → XDV),
+  `-no-shell-escape`, `cwd` w katalogu tymczasowym, limit 60 s; nie jest to piaskownica.

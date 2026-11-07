@@ -124,8 +124,8 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
   "updated": "2026-11-07",
   "branch": "dev",
   "commit": "0dd15f8",
-  "now": "F1 czeka na Twoją ocenę animacji",
-  "tests": "76 zielonych",
+  "now": "F1 + F1b czekają na Twoją ocenę; recenzja codex runda 5 w toku",
+  "tests": "86 zielonych",
   "phases": [
     {
       "id": "F0",
@@ -251,6 +251,35 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
         [
           "Style wiązań w renderze: gradienty z przezroczystością, wzory, oba kształty, obrazy periodyczne",
           true
+        ]
+      ]
+    },
+    {
+      "id": "F1b",
+      "name": "Uwagi do animacji i animacje budowy",
+      "status": "active",
+      "budget": "~4 h",
+      "goal": "Twoje uwagi do dema NaCl oraz nowe animacje: rozrost komórki i budowa z sieci Bravais i bazy atomowej.",
+      "criteria": [
+        [
+          "Sąsiedzi wolniej, tylko faktycznie widoczni",
+          true
+        ],
+        [
+          "Wakancja w kolorze atomu, przezroczysta, przerywany obrys, etykieta LaTeX",
+          true
+        ],
+        [
+          "Podstawienie w trzech wariantach: ring, morph, fade (±z)",
+          true
+        ],
+        [
+          "GrowSupercell i BuildFromBasis jako parametryzowane klasy",
+          true
+        ],
+        [
+          "Twoja ocena",
+          false
         ]
       ]
     },
@@ -454,10 +483,17 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
   "demos": [
     {
       "phase": "F1",
-      "title": "NaCl: sąsiedzi, wakancja chloru, brom",
-      "text": "Komórka regularna NaCl narysowana jak w podręczniku: jony w 0, a/2 i a na każdej osi (27 jonów, a = 5.64 Å). `ShowNeighbors` od centralnego Cl: 1. powłoka 6 Na w 2.82 Å, 2. powłoka 12 Cl w 3.99 Å. `CreateVacancy` usuwa centralny Cl (centrum F): biały duch i przerywane wiązania do 6 Na. `Substitute` zamienia Cl z 2. powłoki na Br. Kamera prawie stoi. Jony mniejsze niż domyślne (Na 0.38 Å, Cl 0.50 Å), a duch wakancji biały, bo domyślny fiolet myli się z sodem — oba nadpisania przez styl projektu.",
+      "title": "NaCl: budowa z bazy, sąsiedzi, wakancja, trzy podstawienia",
+      "text": "Podręcznikowy sześcian NaCl (27 jonów) budowany z sieci fcc i bazy Na + Cl: najpierw punkty sieci i wektory a₁, a₂, a₃, potem jony wyrastają ze swoich punktów, wiązania, sieć znika. `ShowNeighbors` wolniej, tylko widoczni sąsiedzi: 6 Na (żółte), potem 12 Cl (pomarańczowe). `CreateVacancy` usuwa centralny Cl: wakancja w kolorze chloru, przezroczysta, z przerywanym obrysem i etykietą V_Cl. Potem trzy Cl z 2. powłoki stają się Br, każdy innym wariantem `Substitute`: `ring` (pierścień), `morph` (kolor i promień), `fade` (zanik i pojawienie wzdłuż z). Czerwone kule z etykietą Br to brom.",
       "video": "demos/f1-nacl-defect.mp4",
       "poster": "posters/f1-nacl-defect.jpg"
+    },
+    {
+      "phase": "F1b",
+      "title": "NaCl: komórka rośnie do superkomórki 2×2×2",
+      "text": "`GrowSupercell(crystal, (2, 2, 2))`: kopie komórki wysuwają się z niej wzdłuż wektorów a, b, c jedna po drugiej, na końcu pojawiają się wiązania między kopiami.",
+      "video": "demos/f1-nacl-supercell.mp4",
+      "poster": "posters/f1-nacl-supercell.jpg"
     },
     {
       "phase": "F1",
@@ -475,11 +511,27 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
   ],
   "toReview": [
     {
-      "title": "Trzy animacje kryształu (kryterium F1.4)",
-      "text": "Obejrzyj film NaCl w sekcji Dema (kamera prawie stoi). Czy pokazanie sąsiadów, tworzenie wakancji i podstawienie wyglądają różnie i czytelnie? Co zmienić: tempo, kolory, wielkość jonów, kamerę?"
+      "title": "Animacje kryształu po Twoich uwagach (F1.4, F1b)",
+      "text": "Dwa pierwsze filmy w sekcji Dema. Sąsiedzi wolniej i tylko widoczni; wakancja w kolorze atomu z przerywanym obrysem i etykietą; trzy warianty podstawienia; budowa z sieci Bravais i bazy; rozrost do superkomórki. Co zmienić?"
     }
   ],
   "updates": [
+    {
+      "date": "2026-11-07",
+      "title": "F1b: Twoje uwagi do animacji i animacje budowy",
+      "items": [
+        "Sąsiedzi pokazywani wolniej (2.5 s na powłokę, atom po atomie) i tylko ci, którzy są faktycznie narysowani; wielka fala tylko na życzenie (`wave=True`).",
+        "Wakancja bierze styl usuniętego pierwiastka: ten sam kolor i rozmiar, przezroczysta, z przerywanym obrysem zwróconym do kamery; opcjonalna etykieta LaTeX (np. V_Cl).",
+        "Podstawienie w trzech wariantach: `ring`, `morph`, `fade` wzdłuż +z lub −z.",
+        "Nowe animacje: `GrowSupercell` i `BuildFromBasis` (sieć Bravais + baza atomowa), z funkcją `from_lattice` w rdzeniu.",
+        "Naprawione: animacje rozbijały obiekt kryształu w scenie manimgl; teraz kryształ zostaje jednym obiektem.",
+        "Etykiety LaTeX działają z MiKTeX-em mimo błędu w manimgl 1.7.2 (`latex -no-pdf`).",
+        "Czerwone kule na końcu poprzedniego filmu to brom (Br) w miejscu chloru."
+      ],
+      "commits": [
+        "w toku"
+      ]
+    },
     {
       "date": "2026-11-07",
       "title": "F1: kryształ w manimgl i pierwsze animacje",
@@ -639,7 +691,7 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
     ],
     [
       "D16",
-      "Każda operacja fizyczna ma własną animację"
+      "Każda operacja fizyczna ma własną animację, z wariantami i tempem jako parametrami"
     ],
     [
       "D17",
