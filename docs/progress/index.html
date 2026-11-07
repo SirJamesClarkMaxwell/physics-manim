@@ -119,24 +119,24 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
 {
   "updated": "2026-11-07",
   "branch": "dev",
-  "commit": "e85ea27",
-  "now": "F0 — rdzeń struktury",
-  "tests": "15 zielonych (smoke)",
+  "commit": "6adef96",
+  "now": "F0 zamknięta, następna F1",
+  "tests": "33 zielone",
   "phases": [
     {
-      "id": "F0", "name": "Rdzeń struktury", "status": "active", "budget": "~6 h",
+      "id": "F0", "name": "Rdzeń struktury", "status": "done", "budget": "~6 h",
       "goal": "Struktura z ID, wakancje, podstawienia, sąsiedzi, wiązania i config YAML v1. Bez Manima.",
       "criteria": [
-        ["Diament 3×3×3: 1. powłoka 4 × 1.545 Å, 2. powłoka 12 × 2.523 Å", false],
-        ["Wakancja i podstawienie nie zmieniają ID site'ów", false],
-        ["Wiązania w diamencie 3×3×3: 432, po wakancji 428", false],
-        ["Round-trip YAML po wakancji i podstawieniu C→N", false],
-        ["Rdzeń bez importu Manima (reguła ruff TID251)", false],
-        ["CH4 tym samym kodem: 4 wiązania C–H po 1.090 Å", false],
-        ["Małe komórki: prymityw diamentu, łańcuch z PBC tylko w osi x", false],
-        ["Molekuła w pudełku bez PBC: brak wiązań przez ściany", false],
-        ["`base()` i edycje po kolei dają `structure()`", false],
-        ["Rekordy orbitali: round-trip, błędne referencje dają błąd", false]
+        ["Diament 3×3×3: 1. powłoka 4 × 1.545 Å, 2. powłoka 12 × 2.523 Å", true],
+        ["Wakancja i podstawienie nie zmieniają ID site'ów", true],
+        ["Wiązania w diamencie 3×3×3: 432, po wakancji 428", true],
+        ["Round-trip YAML po wakancji i podstawieniu C→N", true],
+        ["Rdzeń bez importu Manima (reguła ruff TID251)", true],
+        ["CH4 tym samym kodem: 4 wiązania C–H po 1.090 Å", true],
+        ["Małe komórki: prymityw diamentu, łańcuch z PBC tylko w osi x", true],
+        ["Molekuła w pudełku bez PBC: brak wiązań przez ściany", true],
+        ["`base()` i edycje po kolei dają `structure()`", true],
+        ["Rekordy orbitali: round-trip, błędne referencje dają błąd", true]
       ]
     },
     {
@@ -226,6 +226,18 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
   "demos": [],
   "toReview": [],
   "updates": [
+    {
+      "date": "2026-11-07", "title": "F0 zamknięta: rdzeń struktury",
+      "items": [
+        "Jeden model dla kryształu i molekuły: site'y ze stałymi ID, komórka i PBC niezależne, wakancja jako site bez atomu.",
+        "Sąsiedzi i wiązania przez wszystkie obrazy periodyczne: prymityw diamentu ma 4 wiązania, nie 1.",
+        "Reguły wiązań przepisane z Defect-Studio (skala 1.18, nadpisania per para, ręczne, ukryte).",
+        "Config YAML v1: źródło przypięte sha256, edycje po ID oddzielone od wyniku (`base()`, `structure()`), rekordy orbitali na później.",
+        "Kolory i promienie atomów z Defect-Studio. Rdzeń nie może importować Manima ani GUI (ruff).",
+        "Wszystkie 10 kryteriów F0 spełnione, 33 testy zielone."
+      ],
+      "commits": ["6adef96"]
+    },
     {
       "date": "2026-11-07", "title": "Decyzje i start F0",
       "items": [
