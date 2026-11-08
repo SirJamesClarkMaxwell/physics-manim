@@ -7,9 +7,9 @@ the conventional lattice parameter 3.567 Å, rounded to three decimals
 """
 
 import numpy as np
-from manimlib import Group, Sphere, ThreeDScene
+from manimlib import FadeOut, Group, Sphere, ThreeDScene
 
-from physics_manim.core.quantum_chem import AtomicOrbital, Grid, Orbital, hybrid, z_eff
+from physics_manim.core.quantum_chem import AtomicOrbital, Grid, Orbital, hybrid, overlap, z_eff
 from physics_manim.gl import CombineOrbitals, Hybridize, OrbitalSurface, ShowOrbital
 
 CC_ANGSTROM = 1.545
@@ -24,16 +24,19 @@ class OrbitalDemo(ThreeDScene):
             AtomicOrbital((0, 0, 0), 2, l, m, z_eff("C", 2, l))
             for l, m in ((0, 0), (1, 1), (1, -1), (1, 0))
         ]
-        orbitals = [OrbitalSurface(Orbital(((a, 1),)), grid, 0.12, scale=1.5) for a in atoms]
+        targets = [
+            hybrid((0, 0, 0), 2, u, z_s=z_eff("C", 2, 0), z_p=z_eff("C", 2, 1)) for u in directions
+        ]
+        # Each start takes the sign of its overlap with its target: Hybridize keeps the start's
+        # phase, so every hybrid then ends with its large lobe positive.
+        starts = [Orbital(((a, np.sign(overlap(a, t))),)) for a, t in zip(atoms, targets)]
+        orbitals = [OrbitalSurface(start, grid, 0.12, scale=1.5) for start in starts]
         nucleus = Sphere(radius=0.12, color="#AAAAAA")
         self.add(nucleus)
         for mob in orbitals:
             mob.always_sort_to_camera(self.camera)
         self.play(*(ShowOrbital(mob) for mob in orbitals), run_time=1)
         self.wait(0.5)
-        targets = [
-            hybrid((0, 0, 0), 2, u, z_s=z_eff("C", 2, 0), z_p=z_eff("C", 2, 1)) for u in directions
-        ]
         self.play(*(Hybridize(mob, target) for mob, target in zip(orbitals, targets)), run_time=2)
         self.wait(1)
         self.remove(nucleus, *orbitals)
@@ -52,9 +55,8 @@ class OrbitalDemo(ThreeDScene):
         for mob in pair:
             mob.always_sort_to_camera(self.camera)
         self.play(*(ShowOrbital(mob) for mob in pair))
-        self.remove(pair[1])
-        self.play(CombineOrbitals(pair[0], hybrids[1]), run_time=2)
+        self.play(CombineOrbitals(pair[0], hybrids[1]), FadeOut(pair[1]), run_time=2)
         self.wait(1)
-        pair[0].set_orbital(hybrids[0])
-        self.play(CombineOrbitals(pair[0], hybrids[1], antibonding=True), run_time=2)
+        antibonding = Orbital(hybrids[0].terms + tuple((a, -c) for a, c in hybrids[1].terms))
+        self.play(Hybridize(pair[0], antibonding), run_time=2)
         self.wait(1)

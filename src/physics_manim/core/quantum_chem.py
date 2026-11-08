@@ -11,15 +11,19 @@ from dataclasses import dataclass
 from functools import cache
 from numbers import Integral, Number, Real
 from pathlib import Path
+from typing import NamedTuple
 
 import numpy as np
 import yaml
 from scipy.special import eval_genlaguerre, gammaln, lpmv
 
+from physics_manim.core.axes import make_axes
 from physics_manim.core.config import Combination, Hybrid, Hydrogenic, SceneConfig, Towards
 from physics_manim.core.structure import Structure, Vec3
 
 A0_ANGSTROM = 0.529177210544  # CODATA 2022.
+MAX_L = 80  # SciPy's associated Legendre functions overflow from about l = 86
+MAX_GRID_POINTS = 10**7  # automatic integration grids; larger ones must be passed in
 
 
 def _integer(value, name: str, minimum: int = 0) -> None:
@@ -78,6 +82,8 @@ def real_ylm(l: int, m: int, xyz):
     or imaginary (m < 0) part. At the origin only Y_00 is nonzero.
     """
     _integer(l, "l")
+    if l > MAX_L:
+        raise ValueError(f"l = {l} is above the supported {MAX_L} (Legendre overflow)")
     if isinstance(m, bool) or not isinstance(m, Integral) or abs(m) > l:
         raise ValueError(f"m must be an integer in [-l, l], got l={l}, m={m}")
     xyz = np.asarray(xyz, dtype=float)
@@ -249,6 +255,142 @@ def hybrid(
     )
 
 
+def _frame(axes) -> np.ndarray:
+    """Rows x, y, z of a right-handed orthonormal frame: a LocalAxes or a 3x3 array."""
+    rows = np.asarray(axes.matrix() if hasattr(axes, "matrix") else axes, dtype=float)
+    if (
+        rows.shape != (3, 3)
+        or not np.all(np.isfinite(rows))
+        or np.abs(rows @ rows.T - np.eye(3)).max() > 1e-6
+        or np.linalg.det(rows) < 0
+    ):
+        raise ValueError("axes must be a right-handed orthonormal frame, rows x, y, z")
+    u, _, vt = np.linalg.svd(rows)  # the nearest exact rotation (frames carry a tolerance)
+    return u @ vt
+
+
+def oriented(centre, n: int, l: int, m: int, z: float = 1.0, axes=None) -> Orbital:
+    """The real orbital (n, l, m) of a local frame, written in the global real harmonics.
+
+    ``axes`` is a LocalAxes or a 3x3 array of rows x, y, z (None: the global frame). A
+    rotation mixes only the 2l+1 harmonics of one l, so the coefficients are a least-squares
+    fit at sample points that the rotated harmonic matches to rounding. A frame within the
+    LocalAxes tolerance is replaced by its nearest exact rotation.
+    """
+    atom = AtomicOrbital(centre, n, l, m, z)
+    if axes is None:
+        return Orbital(((atom, 1.0),))
+    rows = _frame(axes)
+    points = np.random.default_rng(l).normal(size=(4 * l + 8, 3))
+    basis = np.column_stack([real_ylm(l, k, points) for k in range(-l, l + 1)])
+    target = real_ylm(l, m, points @ rows.T)  # local coordinates of each sample
+    coefficients = np.linalg.lstsq(basis, target, rcond=None)[0]
+    if np.abs(basis @ coefficients - target).max() > 1e-9:
+        raise ArithmeticError(f"rotated harmonic l={l} does not fit its samples")
+    return Orbital(
+        tuple(
+            (AtomicOrbital(centre, n, l, k, z), c if abs(c) > 1e-12 else 0.0)
+            for k, c in zip(range(-l, l + 1), coefficients)
+        )
+    )
+
+
+_HYBRID_DIRECTIONS = {
+    "sp": [(0, 0, 1), (0, 0, -1)],
+    "sp2": [(np.cos(t), np.sin(t), 0) for t in np.radians((0, 120, 240))],
+    "sp3": [(0, 0, 1)]
+    + [
+        (np.sqrt(8) / 3 * np.cos(t), np.sqrt(8) / 3 * np.sin(t), -1 / 3)
+        for t in np.radians((0, 120, 240))
+    ],
+}
+
+
+def hybrids(
+    centre, n: int, kind: str = "sp3", axes=None, z_s: float = 1.0, z_p: float = 1.0
+) -> tuple[Orbital, ...]:
+    """The orthonormal set of directed hybrids, in a local frame (None: global).
+
+    sp along ±z; sp2 in the xy plane at 0°, 120°, 240° from x; sp3 along +z and three at
+    arccos(-1/3) from it, at azimuths 0°, 120°, 240°. The p orbitals left over (x and y for
+    sp, z for sp2) are ``oriented(centre, n, 1, m, z_p, axes)``.
+    """
+    if kind not in _HYBRID_DIRECTIONS:
+        raise ValueError(f"unknown hybrid {kind!r}; expected sp, sp2 or sp3")
+    rows = np.eye(3) if axes is None else _frame(axes)
+    return tuple(
+        hybrid(centre, n, u @ rows, kind, z_s, z_p) for u in np.array(_HYBRID_DIRECTIONS[kind])
+    )
+
+
+class BondOrbitals(NamedTuple):
+    """``second`` carries the sign that makes first + second the bonding combination."""
+
+    first: Orbital
+    second: Orbital
+    bonding: Orbital
+    antibonding: Orbital
+
+
+def bond_orbitals(
+    first: AtomicOrbital, second: AtomicOrbital, normal=None, grid: Grid | None = None
+) -> BondOrbitals:
+    """σ, π, δ, φ… (|m| = 0, 1, 2, 3…) bonding and antibonding pair of two centres.
+
+    Each orbital's n, l, m and Z are read in the bond frame: z from the first centre to the
+    second, x along ``normal`` made perpendicular to it (None: the global axis least
+    parallel to the bond). Both share m; others do not overlap. Each takes the sign of its
+    outer lobe, (-1)**(n-l-1), as in ``hybrid``. The sign of ``second``:
+
+    - equal n, l and Z: the mid-plane mirror takes Y_lm to (-1)**(l+|m|) Y_lm; that sign
+      makes the sum mirror-symmetric, so the antibonding difference vanishes on the plane;
+    - otherwise: the sign that makes the overlap positive (the in-phase combination, the
+      lower one in the Hückel or Wolfsberg–Helmholz picture). Without overlap: no bond.
+
+    Both are normalized on ``grid`` (None: an automatic one), the grid to give
+    CombineOrbitals as well so that its last frame is ``bonding`` or ``antibonding``.
+    """
+    if first.m != second.m:
+        raise ValueError("a bond pairs orbitals of the same m in the bond frame")
+    start, end = np.array(first.centre), np.array(second.centre)
+    target = None
+    if normal is not None:
+        normal = np.array(_vector(normal, "normal"))
+        axis = end - start
+        if np.linalg.norm(normal) == 0 or np.linalg.norm(
+            np.cross(axis, normal)
+        ) <= 1e-3 * np.linalg.norm(axis) * np.linalg.norm(normal):
+            raise ValueError("normal must be nonzero and not parallel to the bond")
+        target = start + normal / np.linalg.norm(normal)
+    frame = make_axes("bond", start, end, target)
+
+    def outer(atom, centre, sign=1):
+        orbital = oriented(centre, atom.n, atom.l, atom.m, atom.z, frame)
+        sign *= (-1) ** (atom.n - atom.l - 1)
+        return Orbital(tuple((x, sign * c) for x, c in orbital.terms))
+
+    a, b = outer(first, start), outer(second, end)
+    grid = _integration_grid((a, b)) if grid is None else grid
+    S = overlap_matrix((a, b), grid).real  # real orbitals
+    if (first.n, first.l, first.z) == (second.n, second.l, second.z):
+        sign = (-1) ** (second.l + abs(second.m))
+    elif abs(S[0, 1]) > 1e-8 * np.sqrt(S[0, 0] * S[1, 1]):
+        sign = np.sign(S[0, 1])
+    else:
+        raise ValueError("the orbitals do not overlap, so they have no bonding combination")
+    b = Orbital(tuple((x, sign * c) for x, c in b.terms))
+    S[0, 1] *= sign
+    S[1, 0] *= sign
+
+    def combine(weights):
+        ca, cb = normalize(weights, S)
+        return Orbital(
+            tuple((x, ca * c) for x, c in a.terms) + tuple((x, cb * c) for x, c in b.terms)
+        )
+
+    return BondOrbitals(a, b, combine([1.0, 1.0]), combine([1.0, -1.0]))
+
+
 def directions_to_neighbours(structure: Structure, site_id: int, count: int) -> np.ndarray:
     """Unit vectors to the first ``count`` neighbours in the first shell, including images.
 
@@ -280,7 +422,10 @@ def _integration_grid(orbitals) -> Grid:
     # shortcut: uniform grids can be costly for very different orbital scales; supply a grid then.
     padding = max((atom.n + 12) * atom.n * A0_ANGSTROM / atom.z for atom in atoms)
     step = min(atom.n * A0_ANGSTROM / atom.z for atom in atoms) / 4
-    return Grid.around([atom.centre for atom in atoms], padding, step)
+    grid = Grid.around([atom.centre for atom in atoms], padding, step)
+    if (count := int(np.prod(grid.shape))) > MAX_GRID_POINTS:
+        raise ValueError(f"the automatic grid would hold {count:,} points; pass a grid")
+    return grid
 
 
 def overlap(a: AtomicOrbital | Orbital, b: AtomicOrbital | Orbital, grid: Grid | None = None):

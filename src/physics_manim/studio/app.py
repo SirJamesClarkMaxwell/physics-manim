@@ -122,6 +122,7 @@ class Studio:
         self.idling = None  # the runner's idling setting while a transition runs
         self.orbital_selection: list[str] = []  # orbital IDs, in the order clicked
         self.new_orbital = (2, 1, 0)  # n, l, m of the next hydrogen-like orbital
+        self.new_z = 0.0  # its Z; 0 takes the element's tabulated Z_eff
         self.new_hybrid = (2, 2)  # n and the index in HYBRIDS of the next hybrid
 
     # --- state -------------------------------------------------------------------------------
@@ -1475,11 +1476,14 @@ class Studio:
             l = int(np.clip(values[1], 0, n - 1))
             self.new_orbital = (n, l, int(np.clip(values[2], -l, l)))
         imgui.same_line()
+        imgui.set_next_item_width(70)
+        _, self.new_z = imgui.input_float("Z", self.new_z, 0, 0, "%.3f")
+        imgui.set_item_tooltip("0: Z_eff of the element (Clementi-Raimondi); other shells need Z.")
+        imgui.same_line()
         imgui.begin_disabled(host is None)
         if imgui.button("Add orbital"):
-            self.act(edits.add_hydrogenic, host, *self.new_orbital)
+            self.act(edits.add_hydrogenic, host, *self.new_orbital, self.new_z or None)
         imgui.end_disabled()
-        imgui.set_item_tooltip("Hydrogen-like, Z_eff of the element (Clementi-Raimondi).")
         shell, kind = self.new_hybrid
         imgui.set_next_item_width(60)
         changed, shell = imgui.input_int("n##hybrid", shell, 0)

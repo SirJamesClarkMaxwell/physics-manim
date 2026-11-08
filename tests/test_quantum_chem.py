@@ -28,12 +28,15 @@ from physics_manim.core.quantum_chem import (
     AtomicOrbital,
     Grid,
     Orbital,
+    bond_orbitals,
     directions_to_neighbours,
     evaluate,
     hybrid,
+    hybrids,
     lowdin,
     normalize,
     orbitals_from_config,
+    oriented,
     overlap,
     overlap_matrix,
     radial,
@@ -54,7 +57,7 @@ def carbon_hybrid(centre, direction, kind="sp3"):
 
 def hybrid_axis(orbital):
     coefficients = {atom.m: coefficient for atom, coefficient in orbital.terms if atom.l == 1}
-    vector = np.array([coefficients[m] for m in (1, -1, 0)])
+    vector = np.array([coefficients.get(m, 0) for m in (1, -1, 0)])
     return vector / np.linalg.norm(vector)
 
 
@@ -487,3 +490,198 @@ def test_interpolated_field_norm_on_two_centres():
         c = interpolate_coefficients([1, 0], [1, -1], t, S)
         values = evaluate(Orbital(tuple(zip(basis, c))), grid.points())
         assert grid.integrate(abs(values) ** 2) == pytest.approx(1, abs=1e-3)
+
+
+# --- F2b: the full catalogue --------------------------------------------------------------------
+
+
+def random_frame(seed):
+    from scipy.spatial.transform import Rotation
+
+    return Rotation.random(random_state=seed).as_matrix().T  # rows: local x, y, z
+
+
+@pytest.mark.parametrize("l", range(5))
+def test_oriented_orbitals_are_rotated_harmonics(l):
+    rows = random_frame(l)
+    centre = np.array((0.3, -0.2, 0.5))
+    points = np.random.default_rng(10 + l).normal(size=(50, 3)) + centre
+    for m in range(-l, l + 1):
+        orbital = oriented(centre, l + 1, l, m, 2.0, rows)
+        local = (points - centre) @ rows.T
+        expected = radial(l + 1, l, 2.0, np.linalg.norm(local, axis=1)) * real_ylm(l, m, local)
+        np.testing.assert_allclose(evaluate(orbital, points), expected, atol=1e-12)
+        assert overlap(orbital, orbital) == pytest.approx(1, abs=1e-12)
+    assert len(oriented(centre, 3, 2, 1, 2.0, np.eye(3)).terms) == 1
+    with pytest.raises(ValueError, match="right-handed"):
+        oriented(centre, 2, 1, 0, 1.0, np.diag((1, 1, -1)))
+
+
+@pytest.mark.parametrize(
+    "kind,count,expected", [("sp", 2, 180.0), ("sp2", 3, 120.0), ("sp3", 4, 109.47)]
+)
+def test_hybrid_sets_in_any_orientation(kind, count, expected):
+    rows = random_frame(42)
+    zs, zp = z_eff("C", 2, 0), z_eff("C", 2, 1)
+    orbitals = hybrids((1, 2, 3), 2, kind, rows, zs, zp)
+    assert len(orbitals) == count
+    S = np.array([[overlap(a, b) for b in orbitals] for a in orbitals])
+    np.testing.assert_allclose(S, np.eye(count), atol=1e-6)
+    axes = [hybrid_axis(orbital) for orbital in orbitals]
+    for i in range(count):
+        for j in range(i):
+            assert angle(axes[i], axes[j]) == pytest.approx(expected, abs=0.01)
+    if kind == "sp2":  # in the local xy plane, the first along local x
+        np.testing.assert_allclose(np.array(axes) @ rows[2], 0, atol=1e-12)
+        np.testing.assert_allclose(axes[0], rows[0], atol=1e-12)
+    else:  # the first along local z
+        np.testing.assert_allclose(axes[0], rows[2], atol=1e-12)
+    # The p orbitals left over are orthogonal to the set.
+    left = {"sp": (1, -1), "sp2": (0,), "sp3": ()}[kind]
+    for m in left:
+        p = oriented((1, 2, 3), 2, 1, m, zp, rows)
+        assert max(abs(overlap(p, h)) for h in orbitals) < 1e-12
+    with pytest.raises(ValueError, match="unknown hybrid"):
+        hybrids((0, 0, 0), 2, "sp4")
+
+
+A_BOND, B_BOND = np.array((0.2, -0.1, 0.3)), np.array((1.0, 0.6, 1.1))  # oblique, 1.27 Å
+BOND_GRID = Grid.around([A_BOND, B_BOND], 3.5, 0.12)
+BOND_CASES = {  # (l, m) on each side, in the bond frame; |m| = 0, 1, 2 -> sigma, pi, delta
+    "sigma s": ((0, 0), (0, 0)),
+    "sigma p": ((1, 0), (1, 0)),
+    "sigma s-p": ((0, 0), (1, 0)),
+    "sigma d": ((2, 0), (2, 0)),
+    "pi x": ((1, 1), (1, 1)),
+    "pi y": ((1, -1), (1, -1)),
+    "pi d": ((2, 1), (2, 1)),
+    "delta xy": ((2, -2), (2, -2)),
+    "delta x2-y2": ((2, 2), (2, 2)),
+}
+
+
+def bond_case(name, z_second=3.0):
+    (la, m), (lb, _) = BOND_CASES[name]
+    return bond_orbitals(
+        AtomicOrbital(A_BOND, la + 1 if la else 2, la, m, 3.0),
+        AtomicOrbital(B_BOND, lb + 1 if lb else 2, lb, m, z_second),
+        normal=(0, 0, 1),
+        grid=BOND_GRID,
+    )
+
+
+def about_bond(degrees):
+    from scipy.spatial.transform import Rotation
+
+    axis = (B_BOND - A_BOND) / np.linalg.norm(B_BOND - A_BOND)
+    rotation = Rotation.from_rotvec(np.radians(degrees) * axis).as_matrix()
+    return lambda points: A_BOND + (points - A_BOND) @ rotation.T
+
+
+@pytest.mark.parametrize("name", BOND_CASES)
+def test_bonds_under_rotation_about_the_axis(name):
+    """sigma is invariant, pi changes sign at 180°, delta at 90° (F2b acceptance 3)."""
+    order = abs(BOND_CASES[name][0][1])
+    points = BOND_GRID.points()
+    for orbital in bond_case(name)[2:]:
+        values = evaluate(orbital, points)
+        for degrees in (37.0, 90.0, 180.0):
+            turned = evaluate(orbital, about_bond(degrees)(points))
+            if order == 0:
+                np.testing.assert_allclose(turned, values, rtol=0, atol=1e-3)
+            elif degrees == 180 / order:
+                np.testing.assert_allclose(turned, -values, rtol=0, atol=1e-3)
+        assert grid_norm(orbital) == pytest.approx(1, abs=1e-9)  # normalized on this grid
+
+
+def grid_norm(orbital):
+    return BOND_GRID.integrate(evaluate(orbital, BOND_GRID.points()) ** 2)
+
+
+@pytest.mark.parametrize("name", [n for n, (a, b) in BOND_CASES.items() if a == b])
+def test_homonuclear_antibonding_vanishes_on_the_mid_plane(name):
+    bond = bond_case(name)
+    axis = (B_BOND - A_BOND) / np.linalg.norm(B_BOND - A_BOND)
+    u = np.cross(axis, (1, 0, 0))
+    u /= np.linalg.norm(u)
+    v = np.cross(axis, u)
+    s, t = np.meshgrid(np.linspace(-2, 2, 41), np.linspace(-2, 2, 41))
+    plane = (A_BOND + B_BOND) / 2 + s[..., None] * u + t[..., None] * v
+    cloud = BOND_GRID.points()
+    scale = np.abs(evaluate(bond.antibonding, cloud)).max()
+    assert np.abs(evaluate(bond.antibonding, plane)).max() <= 1e-6 * scale
+    # The bonding sum has no node there (sigma is nonzero on the axis, the others off it).
+    assert (
+        np.abs(evaluate(bond.bonding, plane)).max()
+        > 0.05 * np.abs(evaluate(bond.bonding, cloud)).max()
+    )
+
+
+@pytest.mark.parametrize(
+    "first,second",
+    [
+        ((2, 0, 0, 3.0), (2, 1, 0, 3.5)),  # 2s-2p sigma
+        ((2, 0, 0, 3.0), (3, 1, 0, 3.5)),  # 2s-3p: B's inner lobe reaches the midpoint (round 18)
+        ((2, 1, 1, 3.0), (3, 2, 1, 4.0)),  # 2p-3d pi
+        ((2, 1, 0, 3.0), (2, 1, 0, 3.5)),  # equal n, l, unequal Z: no mirror symmetry
+    ],
+)
+def test_heteronuclear_bonding_is_the_in_phase_sum(first, second):
+    bond = bond_orbitals(
+        AtomicOrbital(A_BOND, *first), AtomicOrbital(B_BOND, *second), (0, 0, 1), BOND_GRID
+    )
+    assert overlap(bond.first, bond.second, BOND_GRID) > 0.01
+    for orbital in bond[2:]:
+        assert grid_norm(orbital) == pytest.approx(1, abs=1e-9)
+
+
+def test_bond_frame_follows_the_normal_direction_only():
+    a, b = AtomicOrbital((0, 0, 0), 2, 1, 1, 3.0), AtomicOrbital((0, 0, 1.4), 2, 1, 1, 3.0)
+    grid = Grid.around([(0, 0, 0), (0, 0, 1.4)], 3, 0.15)
+    for length in (1.0, 1e-4, 1e3):
+        bond = bond_orbitals(a, b, (0, length, 0), grid)
+        assert {atom.m for atom, _ in bond.first.terms} == {-1}  # local x = global y: p_y
+    tilted = bond_orbitals(a, b, (1, 1, 0.3), grid)
+    np.testing.assert_allclose(hybrid_axis(tilted.first), np.array((1, 1, 0)) / np.sqrt(2))
+
+
+def test_frames_within_the_axes_tolerance_are_accepted():
+    from physics_manim.core.axes import LocalAxes
+
+    axes = LocalAxes("ok", (0, 0, 0), (1 + 4e-7, 0, 0), (0, 1, 0), (0, 0, 1))
+    for l in (1, 2, 4):
+        orbital = oriented((0, 0, 0), l + 1, l, 1, 2.0, axes)
+        assert {atom.m: c for atom, c in orbital.terms} == {1: pytest.approx(1, abs=1e-6)}
+
+
+def test_bonding_is_the_sum_with_signs_and_inputs_are_checked():
+    bond = bond_case("sigma s-p", z_second=3.5)
+    midpoint = (A_BOND + B_BOND) / 2
+    # Heteronuclear s-p sigma: the facing lobes agree in the bonding orbital.
+    assert evaluate(bond.first, midpoint) > 0 and evaluate(bond.second, midpoint) > 0
+    assert abs(evaluate(bond.bonding, midpoint)) > abs(evaluate(bond.antibonding, midpoint))
+    first = AtomicOrbital(A_BOND, 2, 1, 1, 3.0)
+    with pytest.raises(ValueError, match="same m"):
+        bond_orbitals(first, AtomicOrbital(B_BOND, 2, 1, 0, 3.0))
+    with pytest.raises(ValueError, match="parallel"):
+        bond_orbitals(first, AtomicOrbital(B_BOND, 2, 1, 1, 3.0), normal=B_BOND - A_BOND)
+    with pytest.raises(ValueError, match="nonzero"):
+        bond_orbitals(first, AtomicOrbital(B_BOND, 2, 1, 1, 3.0), normal=(0, 0, 0))
+    with pytest.raises(ValueError, match="two different points"):
+        bond_orbitals(first, AtomicOrbital(A_BOND, 2, 1, 1, 3.0))
+    far = Grid.around([(0, 0, 0), (30, 0, 0)], 1.5, 0.3)  # 1s and 2s 30 Å apart: no overlap
+    with pytest.raises(ValueError, match="do not overlap"):
+        bond_orbitals(
+            AtomicOrbital((0, 0, 0), 1, 0, 0, 3), AtomicOrbital((30, 0, 0), 2, 0, 0, 3), grid=far
+        )
+    # 1s with 6p of hydrogen: the automatic grid would need ~6.6e8 points.
+    with pytest.raises(ValueError, match="pass a grid"):
+        bond_orbitals(AtomicOrbital((0, 0, 0), 1, 0, 0), AtomicOrbital((0, 0, 1.4), 6, 1, 0))
+
+
+def test_the_supported_l_is_explicit():
+    assert np.isfinite(real_ylm(80, 80, (0.3, 0.4, 0.5)))
+    with pytest.raises(ValueError, match="supported 80"):
+        real_ylm(81, 0, (0, 0, 1))
+    with pytest.raises(ValueError, match="supported 80"):
+        AtomicOrbital((0, 0, 0), 87, 86, 86)

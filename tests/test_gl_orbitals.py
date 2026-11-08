@@ -15,8 +15,10 @@ from manimlib import Camera, Group, Sphere
 
 from physics_manim.core.isosurface import mesh
 from physics_manim.core.quantum_chem import (
+    AtomicOrbital,
     Grid,
     Orbital,
+    bond_orbitals,
     evaluate,
     hybrid,
     overlap_matrix,
@@ -143,6 +145,24 @@ def test_semantic_animations_remesh_normalized_fields():
         midpoint = evaluate(mob.orbital, (0, 0, 0))
         assert abs(midpoint) < 1e-10 if antibonding else abs(midpoint) > 0.01
     assert tuple(mob.submobjects) == surfaces
+
+
+@pytest.mark.parametrize("n,l,m", [(2, 1, 1), (3, 2, -2), (2, 0, 0), (2, 1, 0)])
+def test_combine_orbitals_ends_on_the_bond_constructor(n, l, m):
+    a, b = np.array((-0.7, 0, 0)), np.array((0.7, 0, 0))
+    grid = Grid.around([a, b], 2.5, 0.18)
+    bond = bond_orbitals(
+        AtomicOrbital(a, n, l, m, 3.136), AtomicOrbital(b, n, l, m, 3.136), (0, 1, 1), grid
+    )
+    points = grid.points()
+    for antibonding, target in ((False, bond.bonding), (True, bond.antibonding)):
+        mob = OrbitalSurface(bond.first, grid, 0.1)
+        animation = CombineOrbitals(mob, bond.second, antibonding=antibonding)
+        animation.begin()
+        animation.interpolate(1)
+        animation.finish()
+        field, expected = evaluate(mob.orbital, points), evaluate(target, points)
+        np.testing.assert_allclose(field, expected, rtol=0, atol=1e-9 * np.abs(expected).max())
 
 
 def test_changing_topology_uploads_to_existing_camera():

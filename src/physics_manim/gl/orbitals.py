@@ -221,6 +221,8 @@ class CombineOrbitals(Hybridize):
 
     ``antibonding=True`` chooses subtraction. Relative phases of the supplied
     orbitals define bonding/antibonding; point directed hybrids toward each other.
+    For sigma, pi, delta... pairs, show ``bond.first`` and pass ``bond.second`` from
+    core.quantum_chem.bond_orbitals, which carries the bonding sign.
     """
 
     def __init__(self, mobject: OrbitalSurface, other: Orbital, *, antibonding=False, **kwargs):

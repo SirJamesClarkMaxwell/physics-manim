@@ -1275,6 +1275,23 @@ def test_combination_of_one_centre_orbitals_is_normalised_exactly(poscar):
     assert overlap(total, total) == pytest.approx(1.0, abs=1e-12)
 
 
+def test_hydrogenic_orbitals_outside_the_table_take_an_explicit_z(poscar):
+    from physics_manim.core.quantum_chem import orbitals_from_config, overlap
+
+    config = Document.open(poscar).config
+    with pytest.raises(ValueError, match="supply Z explicitly"):
+        doc.add_hydrogenic(config, 1, 3, 2, -2)
+    for z in (0.0, -1.0):
+        with pytest.raises(ValueError, match="positive"):
+            doc.add_hydrogenic(config, 1, 3, 2, -2, z)
+    with pytest.raises(ValueError, match="l must be smaller"):
+        doc.add_hydrogenic(config, 1, 2, 2, 0, 4.0)
+    config = doc.add_hydrogenic(config, 1, 3, 2, -2, 4.0)
+    assert config.orbitals[-1].z_eff == 4.0
+    orbital = orbitals_from_config(config)[config.orbitals[-1].id]
+    assert orbital.terms[0][0].z == 4.0 and overlap(orbital, orbital) == pytest.approx(1)
+
+
 def test_a_structural_change_drops_the_orbitals_of_changed_sites(poscar):
     config = doc.add_hydrogenic(Document.open(poscar).config, 1, 2, 0, 0)
     config = doc.add_hydrogenic(config, 5, 2, 0, 0)

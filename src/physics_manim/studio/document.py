@@ -26,7 +26,7 @@ from physics_manim.core.config import (
     Towards,
     Vacancy,
 )
-from physics_manim.core.quantum_chem import z_eff
+from physics_manim.core.quantum_chem import AtomicOrbital, z_eff
 from physics_manim.core.structure import BondKey, canonical_bond_key, pair_key
 from physics_manim.core.style import OrbitalStyle, Style, StyleLayer
 from physics_manim.core.volumes import MOVING, HideVolume
@@ -467,14 +467,20 @@ def nearest_shift(config: SceneConfig, a: int, b: int) -> tuple[int, int, int]:
     return tuple(int(x) for x in best)
 
 
-def add_hydrogenic(config: SceneConfig, site: int, n: int, l: int, m: int) -> SceneConfig:
-    """A hydrogen-like orbital on an atom (Z_eff from the table)."""
+def add_hydrogenic(
+    config: SceneConfig, site: int, n: int, l: int, m: int, z: float | None = None
+) -> SceneConfig:
+    """A hydrogen-like orbital on an atom: Z_eff from the table, or an explicit ``z``."""
     species = config.structure().site(site).species
     if species is None:
         raise ValueError(f"site {site} is a vacancy")
-    z_eff(species, n, l)  # a tabulated charge, or the error that says to supply one
+    if z is None:
+        z_eff(species, n, l)  # a tabulated charge, or the error that says to supply one
+    elif not z > 0:
+        raise ValueError("Z must be positive")
+    AtomicOrbital((0, 0, 0), n, l, m, z or 1.0)  # the quantum numbers, before the record
     name = _orbital_name(config, f"{n}{ORBITAL_LETTERS[l] if l < 6 else l}{m:+d} @{site}")
-    record = Hydrogenic(name, site, n, l, m)
+    record = Hydrogenic(name, site, n, l, m, z)
     return replace(config, orbitals=config.orbitals + (record,))
 
 
