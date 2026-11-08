@@ -72,6 +72,22 @@ Decyzje D-n zmieniamy tylko z podanym powodem; zmiana → runda recenzji codex (
   (domyślnie 1). Wycinek NV⁻ czeka tylko na część potrzebną NV⁻ (PLAN F2a), reszta katalogu
   w F2b (runda 1, #14). Wzorzec danych: pliki `install/app/assets/atoms/elements/*.atom.yaml`
   w DS (32 pierwiastki, `orbital_definitions`: typ, składowe, presety izowartości, kolory płatów).
+  - Uzupełnienie z 2026-11-08 (F6e, D27):
+    - Orbital w Studio to obiekt sceny jak DS `SceneOrbital`: rekord `preset` (19 presetów DS
+      z płatkami; jedno albo dwa centra, zakotwiczone na site'cie z obrazem albo swobodne;
+      n i Z osobno dla każdego centrum; obrót; odwrócenie fazy). Orientacje płatków jak w DS,
+      znaki i normy jak w naszym `bond_orbitals`.
+    - Styl orbitalu:
+      - krycie (dla presetów domyślnie 0,75);
+      - isovalue: ułamek prawdopodobieństwa (`enclosed`, dla presetów domyślnie 0,9), ułamek
+        |ψ| jak w DS (`fraction`, odniesienie na stałej siatce) albo wartość bezwzględna;
+      - rozdzielczość (domyślnie 48 na oś).
+
+      Domyślne 20% maksimum z DS chowa fazę ujemną 2s (13,5% maksimum), dlatego nie jest
+      domyślne. Rekordy sprzed F6e zachowują swój wygląd.
+    - Tablica Z_eff obejmuje pełne tabele Clementiego–Raimondiego (1963, 1967), nie tylko
+      pierwiastki DS.
+    - Kolory płatów zostają: niebieski +, pomarańczowy − (F2c).
 - **D18 Pliki konfiguracyjne w YAML** (D15) z polem `schema_version`, jak w DS.
 - **D19 Dwa wejścia per silnik:** `physics_manim.gl` i `physics_manim.ce`, jak `manimlib` / `manim`.
   Rdzeń fizyczny wspólny, bez importu silnika.
@@ -108,13 +124,15 @@ Decyzje D-n zmieniamy tylko z podanym powodem; zmiana → runda recenzji codex (
     atomy i wakancje), przezroczystość, widoczność; wartości walidowane (RGB w [0, 1], liczby
     skończone, prawdziwe bool), także dla obiektów z Pythona.
   - Kolor wiązania (2026-11-07, prośba prelegenta o gradienty): RGB; `ends` = połówki w kolorach
-    końcowych stylów obu site'ów (także wakancji; domyślne pakietu, odrębne od dziedziczenia);
+    końcowych stylów obu site'ów (także wakancji; odrębne od dziedziczenia);
     `gradient` = płynne przejście między tymi kolorami; lista ≥ 2 kolorów = gradient przez
     punkty rozłożone równo, od atomu do wakancji, a między atomami od pierwiastka pierwszego
     w kluczu pary (`C` w `C-N`), między równymi pierwiastkami od niższego ID — wynik nie zależy
     od kolejności końców. Rdzeń daje rendererowi listę punktów (t, RGB) od `a` do `b`, `t` po
     całej długości (także do obrazu periodycznego); RGB interpolowane liniowo, powtórzone `t` =
-    skok koloru; przezroczystość zawsze z wiązania, nie z końców (runda 4).
+    skok koloru; przezroczystość zawsze z wiązania, nie z końców (runda 4). Domyślny tryb
+    pakietu dla wiązań i wiązań do wakancji: `gradient`, jak w DS (2026-11-08, F6e; wcześniej
+    `ends`).
   - Geometria wzorów (Å, wzdłuż wiązania): kreska 0.30, przerwa 0.20; kropka = kula o średnicy
     grubości wiązania, przerwa 0.12; dashdot = kreska, przerwa, kropka, przerwa. Wzór wyśrodkowany
     na wiązaniu; wiązanie krótsze od jednego okresu rysowane w całości (runda 4).
@@ -172,6 +190,25 @@ Decyzje D-n zmieniamy tylko z podanym powodem; zmiana → runda recenzji codex (
     - sceny i kod orbitali biorą z nich orientację (np. z wzdłuż osi N–V, e_x/e_y w F3/F4).
   - Widoczność osi w widoku i ich wygląd to stan widoku, nie configu. W filmie osie
     pojawiają się tylko, gdy scena sama je narysuje.
+- **D27 Studio jest portem DS (2026-11-08, druga próba prelegenta).**
+  - Wygląd, paski z ikonami, skróty, tryby i wygląd zaznaczenia, gizmo i transformacje
+    modalne, pomiary oraz orbitale jako obiekty sceny bierzemy z DS. Nie projektujemy ich sami.
+  - Ikony PNG z DS są skopiowane do pakietu na prośbę prelegenta. DS dalej nie jest
+    zależnością (D6).
+  - Odstępstwa tylko tam, gdzie rozstrzyga inna decyzja (D17: Z per atom i podpowłoka, kolory
+    płatów; D22; film z configu). Każde jest opisane w PLAN.
+  - Przed budową panelu albo interakcji czytam odpowiedni plik DS.
+- **D28 Pomiary w configu (2026-11-08, F6e).**
+  - Odległości i kąty to rekordy sekcji `measurements`: punkty jako (site, przesunięcie
+    obrazu), położenie i obrót etykiety, wyrównanie do wiązania, odwrócenie, widoczność, styl.
+  - Studio tworzy je skrótami DS (M i warianty). `Structure` rysuje je także w filmie.
+- **D29 Przesunięcia atomów jako edycje (2026-11-08, F6e).**
+  - Edycja `move` (site → pozycja w Å) obok wakancji i podstawień, tworzona gizmem
+    i klawiszem G.
+  - Wiązania oraz kotwice orbitali i obszarów liczą się od pozycji po edycji (osie D26 nie
+    mają kotwic).
+  - „Restore” zdejmuje wakancję i podstawienie, a „Reset position” zdejmuje przesunięcie. Źródłowy plik
+    struktury się nie zmienia.
 
 ## Otwarte
 

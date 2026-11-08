@@ -1051,6 +1051,348 @@ configu. Panel kliknięty w prawdziwym oknie (silnik testów ImGui): para σ/σ*
 narysowane, ok. 89 FPS. Orbitale w Studio są nadal półprzezroczyste (0,55) — ten sam problem
 głębi co w F2c; czekam na decyzję prelegenta, czy dać je nieprzezroczyste.
 
+## F6e — Studio jak DS: druga próba prelegenta (2026-11-08)
+
+Prelegent testował F2d na bloku NaCl (64 jony). Werdykt: „to co mamy absolutnie nie wygląda
+tak jak to czego się spodziewałem, wziąwszy pod uwagę, że mamy działające DS i referencję”.
+Odtąd Studio jest wiernym portem DS (D27): wygląd, skróty, obiekty i zachowanie bierzemy z DS.
+Odstępstwa tylko tam, gdzie rozstrzyga inna decyzja SPEC, i każde jest opisane niżej
+(oznaczenie **Odstępstwo**).
+
+**Uwagi prelegenta (1–10) i wnioski z ankiety:**
+1. Brak przełącznika obrazów periodycznych: wiązania przez granicę kończą się w powietrzu,
+   a na ich końcu powinny stać atomy.
+2. Panel Elements: domyślnie kolory „Category”. To życzenie prelegenta; DS domyślnie ma
+   „Style”.
+3. Wiązania: domyślnie gradient (w DS zwykłe wiązania zawsze mają gradient).
+4. Ikony z DS i skróty pomiarów: M, Alt+M, Ctrl+M, Ctrl+Alt+M (z Shift dla kątów).
+5. Pasek poziomy i pionowy jak w DS.
+6. Zaznaczanie atomów, wiązań, etykiet, płaszczyzn i strzałek jak w DS. Dotyczy wyglądu (u nas
+   płaskie kółka i linie bez zasłaniania) i trybów zaznaczania.
+7. Orbitale: brak krycia, dodawania wielu naraz oraz zmiany n l m i typu po dodaniu.
+8. Przeciąganie isovalue spada do ok. 8 FPS. Pomiar: jedna zmiana isovalue to 225 ms na
+   orbital (90 ms liczenie ψ w ok. 580 tys. punktów, 130 ms siatka z gradientem
+   z różnic skończonych). Cieniowanie już jest gładkie (normalne z gradientu, mesher z DS).
+9. Orbitali nie da się zaznaczyć w widoku.
+10. Gizmo move/rotate/scale z DS ze skrótami G/R/S, X/Y/Z i Shift+X/Y/Z.
+
+Z ankiety F2d:
+- π i δ nie dało się dodać, bo typ wybierało m w trzecim polu `n l m`.
+- Hybrydy mają osobne pole n, z domyślnym n = 2 dały błąd „Cl 2s”.
+- „Add set” jest wyszarzony przy dwóch zaznaczonych atomach.
+- „Add orbital” dodaje orbital tylko na pierwszym atomie.
+- σ 3p przy Z = 2,5 „nie ma fazy ujemnej”: węzeł radialny chowa ujemne płaty wewnętrzne
+  w kulach atomów, a zewnętrzne (|ψ| ≈ 0,09) są poniżej isovalue 0,1.
+- Na nie ma Z_eff w tablicy (`zeff.yaml` ma tylko 32 pierwiastki z DS).
+
+Wzór w DS (analizy codex: `RendererWindowState.hpp:228`, `OrbitalPresets.cpp`,
+`RendererPanelOrbitalMenu.cpp`, `ObjectPropertiesPanelOrbital.cpp`, `SceneOrbitalGeometry.cpp`,
+`SceneTransform.cpp`, `ViewportToolbars.cpp`, `ViewportVerticalToolbar.cpp`, `ViewportGizmo.cpp`,
+`ViewportModalTransform.cpp`, `ModalTransform.cpp`, `RendererLayer.cpp:2183`,
+`RendererConfig.hpp:35`, `OpenGlRendererBackend.cpp`, `CrystalStructurePreviewWindow.cpp:35`,
+`ViewportSceneOrbitalInteraction.cpp`, `install/users/default/config/keybindings.yaml`).
+
+### Kolejność i podział pracy (po rundzie 21)
+
+Prace wykonuje codex (`workspace-write`), każdy pakiet w osobnym worktree i na osobnej gałęzi.
+Scalam po kolei, z pełną suitą testów i pomiarem FPS po każdym scaleniu.
+
+1. **E0 (zrobione, 9a3d48a):** `studio/app.py` podzielony na moduły `toolbars.py`,
+   `orbital_panel.py` i `overlays.py`, bez zmiany zachowania (603 testy przechodzą).
+2. **EK — kontrakty danych, jeden właściciel, przed resztą:**
+   - rekordy, walidacja i YAML: orbital `preset`, `measurements`, edycja `move`;
+   - semantyka `restore` i przesunięć, `Structure.commit` dla przesuniętych site'ów;
+   - tablica Z_eff;
+   - styl orbitalu;
+   - zwrot trafienia z obrazem `(site, shift)`.
+
+   Bez UI. Po scaleniu EK pakiety UI nie zmieniają już `core/config.py` ani `core/style.py`.
+3. **E1 i E2 równolegle**, potem **E3 i E4 równolegle**, na końcu **E5**. E5 zaczyna się od
+   próbnej implementacji.
+4. Integrację `app.py` i `viewport.py` po każdym scaleniu prowadzę ja.
+
+### EK — kontrakty (wspólne dla E1–E4)
+
+1. **Orbital `preset` w configu** (YAML v1, `kind: preset`, D17):
+   - `preset` — jeden z 19 presetów DS: s, p, d, f, sp, sp2, sp3, sigma, sigma*, pi, pi*,
+     delta, delta*, sp-sigma, sp-sigma*, sp2-sigma, sp2-sigma*, sp3-sigma, sp3-sigma*;
+   - `member` — numer płatka według jawnej tabeli (niżej);
+   - `centers` — jedno albo dwa centra. Każde jest zakotwiczone (`site` i `shift` jak
+     `Towards`) albo swobodne (`position` w Å). Odczepienie (checkbox albo G) zamienia kotwicę
+     na pozycję, w której centrum właśnie jest;
+   - `n` i `z` osobno dla każdego centrum. Domyślne n to powłoka walencyjna pierwiastka,
+     podniesiona do minimum presetu (p ≥ 2, d ≥ 3, f ≥ 4, hybrydy ≥ 2). σ dla n = 1 składa
+     się z orbitali s, jak w DS. `z` = None oznacza tablicę Clementiego–Raimondiego dla atomu
+     i podpowłoki (D17). Centrum swobodne wymaga jawnego Z.
+
+     **Odstępstwo:** bez uśredniania Z i bez wspólnej powłoki pary (D17); DS uśrednia Z
+     i bierze większą powłokę;
+   - `rotation` — kąty Eulera XYZ w stopniach, tylko dla presetów jednoośrodkowych;
+   - `phase_flipped` — neguje całe ψ, także jako składnik `Combination`.
+
+   Zmiana presetu z jedno- na dwuośrodkowy dokłada drugie centrum swobodne w odległości
+   1,5 Å wzdłuż x, jak DS `centerB`. Zmiana z dwu- na jednoośrodkowy usuwa drugie centrum.
+
+   **Tabela płatków** (jawna, test na punktach):
+   - p: z, x, y → m = 0, +1, −1. Nasze rzeczywiste harmoniki: +1 = p_x, −1 = p_y, tak jak w DS;
+   - d: z², xz, yz, x²−y², xy → m = 0, +1, −1, +2, −2;
+   - f: m = 0, +1, −1, +2, −2, +3, −3;
+   - sp: ±z;
+   - sp²: w płaszczyźnie xz, jak w DS. Nasze `hybrids()` zostaje w xy, a preset dokłada
+     obrót;
+   - sp³: +z i trzy tetraedryczne przy azymutach 0/120/240°;
+   - π i δ: x i y (m = ±1, ±2 w ramie wiązania).
+
+   **Znaki i normy zostają nasze.** σ/π/δ biorą się z `bond_orbitals`, z normalizacją
+   w metryce overlapu. Ramę DS (z = A→B, x = norm(pomocnicza × z), pomocnicza globalne z, przy
+   równoległości y) podajemy jako `normal`. Wiązanie z hybryd składa się z dwóch hybryd
+   skierowanych do siebie, a wiążący i antywiążący to ich suma i różnica w tej samej metryce.
+   Stałych współczynników DS (`−s + p`, 1/√2) nie kopiujemy.
+2. **Istniejące rodzaje** (`hydrogenic`, `hybrid`, `bond`, `combination`) zostają z dotychczasowym
+   wyglądem: bezwzględne isovalue 0,1, krycie 0,55 i siatka 0,12 Å, chyba że styl mówi inaczej.
+   Panel właściwości edytuje ich prawdziwe pola: n, l, m i Z; kierunek i partnera tylko do
+   odczytu. Dowolne l z D17 jest nadal dostępne przez te rodzaje. Regresja: przykłady F2a–F2d
+   i sceny NV⁻ renderują się tak samo jak przed F6e (porównanie pikseli).
+3. **Styl orbitalu** (D23, tylko dokładne ID). Nowe pola:
+   - `opacity`;
+   - `iso` — tryb `enclosed` (ułamek prawdopodobieństwa jak w F2c) albo `fraction`
+     (ułamek odniesienia |ψ| jak DS `isoFraction`), bezwzględne `isovalue` zostaje;
+   - `resolution` (punkty na oś);
+   - `smooth`.
+
+   Przełączenie trybu usuwa bezwzględne `isovalue`. Domyślne dla presetów: krycie 0,75
+   i rozdzielczość 48 (jak w DS), `iso: enclosed 0.9`.
+
+   **Odstępstwo od DS 20%:**
+   - w 2s największa ujemna amplituda to 13,5% maksimum przy jądrze, więc próg 20% chowa fazę
+     ujemną, czyli dokładnie to, na co skarżył się prelegent;
+   - maksimum próbek skacze z rozdzielczością (C 2s: 48³→49³ zmienia próg 0,211→0,598);
+   - tryb `fraction` liczy więc odniesienie na stałej siatce, niezależnej od rozdzielczości
+     wyświetlania, i jest do wyboru.
+
+   Kolory płatów zostają nasze: niebieski +, pomarańczowy − (F2c).
+4. **Pełna tablica Z_eff** w `zeff.yaml`: Clementi–Raimondi 1963 (H–Kr) i 1967 (do Rn), każda
+   podpowłoka. Generuje ją skrypt `tools/zeff_table.py` przez `uvx --with mendeleev`, jawnie
+   z `method="clementi"`, bo domyślnie mendeleev daje Slatera. Źródło jest w nagłówku pliku,
+   a obecne 32 pierwiastki muszą się zgadzać do 0,001. Sprawdzone: Na 3s 2,5074, C 2p 3,1358,
+   Cl 3p 6,1161.
+5. **Edycja `move`** (D29): site → pozycja w Å.
+   - „Restore” usuwa tylko wakancję i podstawienie, a nowe „Reset position” usuwa
+     przesunięcie.
+   - Kotwice orbitali i obszarów oraz pomiary liczą się od pozycji po edycji. Maski D24 też.
+   - `Structure.commit` przy przesunięciu przelicza orbitale zakotwiczone na tym site'cie,
+     zamiast je usuwać. Usuwanie zostaje dla wakancji.
+   - `set_source` traktuje przesunięcia jak inne edycje (te same ID i pierwiastki).
+6. **Pomiary** (D28): rekordy `distance` i `angle`.
+   - Punkty jako (site, shift); kąt to [ramię, wierzchołek, ramię] z przesunięciami obrazów.
+     **Odstępstwo:** DS gubi przesunięcia kątów.
+   - Pola `offset`, `rotation_degrees`, `align_to_bond`, `flipped`, `visible` i styl etykiety
+     z wartościami domyślnymi DS (tekst (.92,.92,.85), skala 1).
+   - Zerowe ramię albo odległość site'u do siebie to błąd walidacji.
+7. **Trafienie z obrazem.** `Viewport.hit` zwraca `("site", id, shift)`. Zaznaczenie trzyma ID
+   (dla edycji) i kolejność trafień z przesunięciami (dla pomiarów i par orbitali), więc
+   pomiar site → jego obraz daje długość komórki, a nie zero.
+
+### E1 — orbitale jako obiekty sceny DS (uwagi 7, 8, 9 i ankieta)
+
+1. **Menu „Orbital” jak w DS.** Jest w menu Add (Shift+A, prawy przycisk) i pod przyciskiem
+   „add orbital” na pasku pionowym.
+   - Checkbox „Zakotwicz na N zaznaczonych atomach”.
+   - Grupy: Atomowe, Hybrydy, Wiążące, Antywiążące, Wiązania z hybryd. Każdy preset ma
+     podmenu płatków i pozycję „Wszystkie płatki (k)”.
+   - Preset jednoośrodkowy dodaje jeden orbital na każdy zaznaczony atom. Dwuośrodkowy wymaga
+     dokładnie dwóch atomów i bierze trafienie z obrazem albo najbliższy obraz.
+   - Dodane orbitale zostają zaznaczone, a zaznaczenie atomów znika (jak w DS).
+   - Bez zaznaczonych atomów i bez kotwiczenia orbital staje w środku widoku jako centrum
+     swobodne. Kursora 3D nie ma.
+   - Pole „Z dla powłok spoza tablicy” u góry menu: pozycja, której brakuje Z, jest wyłączona
+     z podpisem „(wymaga Z: C 3d)”, dopóki pole jest puste (D17).
+2. **Właściwości orbitalu jak w DS** (panel obiektu dla zaznaczonego orbitalu, każda zmiana to
+   jeden krok undo, przeciąganie też jeden):
+   - preset i płatek (combo), n i Z dla każdego centrum (checkbox „z tablicy”);
+   - kotwica każdego centrum (checkbox) albo jego pozycja;
+   - obrót (wyłączony dla dwuośrodkowych, jak w DS) i odwrócenie fazy;
+   - kolory, krycie, tryb i wartość isovalue, rozdzielczość, gładkie cieniowanie.
+
+   **Odstępstwo:** bez `scale` i `stretch` z DS. Zniekształcają ψ, a nie są fizyczne (D17).
+3. **Rysowanie.** Oba płaty orbitalu to jedna siatka sortowana od tyłu (`merged_lobes`), więc
+   półprzezroczysty orbital nie zasłania sam siebie. Między orbitalami zostaje kolejność
+   rysowania, jak w DS.
+4. **Szybkość.** Scenariusz pomiaru (rozszerzony `tools/studio_profile.py`, ten komputer):
+   - NaCl 64 jony z wiązaniami;
+   - trzy presety: para σ Cl–Na, sp³ na Cl i p na Na, rozdzielczość 48;
+   - przeciąganie isovalue przez cały zakres suwaka, a osobno krycia.
+
+   Cele:
+   - p95 ≤ 33 ms na klatkę w trakcie przeciągania;
+   - ≤ 300 ms od puszczenia suwaka do pełnej siatki;
+   - zmiana krycia i koloru bez nowej siatki.
+
+   Środki:
+   - próbki ψ i gradient siatki w pamięci podręcznej; isovalue to tylko marching tetrahedra
+     (zmierzone: 24³/32³/48³/64³ ≈ 9,5/15,4/30,9/62,9 ms);
+   - w trakcie przeciągania podgląd 24–32³ z próbek przy progu z pełnej siatki;
+   - tylko zmieniony orbital dostaje nową siatkę;
+   - z wartości suwaka liczy się ostatnia w klatce;
+   - pudełko rośnie, gdy niski próg wychodzi poza zapisane próbki.
+5. **Zaznaczanie orbitali w widoku.**
+   - Promień kontra trójkąty z pamięci podręcznej, wektoryzowane w NumPy (zmierzone 0,77 ms
+     na 9292 trójkąty, pętla jak w DS 130 ms), wstępnie kula ograniczająca.
+   - Najbliższe trafienie wygrywa z atomami i wiązaniami za nim. Węzeł i szczelina to pudło.
+   - Ctrl/Shift jak przy atomach, Delete usuwa zaznaczone orbitale.
+   - Tryby zaznaczania jak w DS: orbitale biorą tryby Ctrl+3, Ctrl+4 i Ctrl+5 (`pickLabels`).
+6. **Panel Orbitals:** zostaje lista z widocznością i „Combine”. Znikają pola `n l m`, Z,
+   „Add orbital”, „Add hybrid toward”, „Add set” i „Add bond pair”, które zastępuje menu.
+
+### E2 — paski, ikony, tryby zaznaczania, domyślne, obrazy PBC (uwagi 1, 2, 3, 5, 6)
+
+1. **Ikony DS** skopiowane do `src/physics_manim/studio/assets/icons/` jako dane pakietu
+   (prośba prelegenta; DS nadal nie jest zależnością). Lista z
+   `ViewportToolbars.cpp:293` i `ViewportVerticalToolbar.cpp:138`, w tym `tool-mode-*`.
+   Ładowanie przez `hello_imgui.add_assets_search_path` i `im_texture_id_from_asset`.
+   Font Awesome 6 z imgui_bundle doklejony do czcionki interfejsu (⅔ rozmiaru, jak w DS).
+   Test: ikony są znajdowane w zainstalowanym pakiecie.
+2. **Pasek poziomy** u góry widoku, w kolejności DS: a/b/c/a\*/b\*/c\*, orbit, rolka, krok
+   obrotu, pan, krok pana, zoom, orientacja transformacji, pivot, Overlays, Elements, eksport.
+   Pozycje bez odpowiednika u nas są pominięte. Rozmiary i kolory jak w DS (ikony 18,
+   osie 20, skalowanie DPI). Na wąskim widoku pasek się przewija.
+3. **Pasek pionowy** pod nim, po lewej, w kolejności DS: select, measure distance, measure
+   angle, move, rotate, scale, box, circle, menu trybu zaznaczania, add orbital. Pomijam kursor
+   3D, tekst, płaszczyzny, strzałki i dodawanie atomów (lista na końcu fazy).
+4. **Tryby zaznaczania** Ctrl+1…5 jak w DS, także w menu na pasku pionowym. Macierz
+   typ × tryb (klik, ramka i koło tak samo):
+
+   | tryb | atomy | wiązania | etykiety pomiarów | orbitale |
+   |---|---|---|---|---|
+   | Ctrl+1 atomy | tak | — | — | — |
+   | Ctrl+2 atomy + wiązania | tak | tak | — | — |
+   | Ctrl+3 wiązania + etykiety | — | tak | tak | tak |
+   | Ctrl+4 wszystko | tak | tak | tak | tak |
+   | Ctrl+5 etykiety | — | — | tak | tak |
+
+   Osie lokalne i krawędzie obszarów są klikalne w każdym trybie, jak dziś.
+5. **Category domyślnie** w panelu Elements (życzenie prelegenta). Tak jak w DS dotyczy to
+   kolorów tablicy okresowej, nie atomów.
+6. **Gradient domyślnie** (zmiana D23): `style.yaml` dla zwykłych wiązań i wiązań do wakancji.
+   `ends` zostaje do wyboru. Dotychczasowe przykłady bez jawnego trybu zmienią wygląd wiązań,
+   co jest celem.
+7. **Wiązania i obrazy periodyczne** to dwa osobne przełączniki w Overlays, a obrazy mają też
+   przycisk na pasku poziomym.
+   - „Periodic bonds” pochodzi z DS i domyślnie jest włączony.
+   - „Periodic images” to **świadome rozszerzenie DS**, które ma domknięcie atomami tylko
+     w podglądach tworzenia. Rysuje:
+     - domknięcie komórki jak `AddBoundaryImageAtoms`, z tolerancją z `closed_cell`: ściany,
+       krawędzie, narożniki, tylko osie z PBC, bez duplikatów;
+     - atomy na końcach wiązań przez granicę.
+
+   Obraz zachowuje (site, shift), dziedziczy styl, wakancję, ukrycie i maskę obszaru (D24)
+   swojego site'u. Klik w obraz zaznacza site źródłowy i zapamiętuje trafienie z przesunięciem
+   (EK 7). Obrazy nie trafiają do configu ani do `structure()`; to stan widoku. Film: opcja
+   sceny `periodic_images` w `Structure`, domyślnie wyłączona.
+
+### E3 — gizmo i transformacje modalne (uwaga 10)
+
+1. **Sesja modalna jak DS `ModalTransform`:**
+   - G/R/S. X/Y/Z wiąże z osią, Shift+X/Y/Z z płaszczyzną bez tej osi. Jak w DS kolejne
+     naciśnięcie tej samej osi przechodzi: orientacja wybrana na pasku → druga orientacja →
+     bez więzu;
+   - liczby z klawiatury (cyfry, minus, kropka, `/`, Backspace; błędna liczba nie zatwierdza);
+   - Ctrl przyciąga do 0,1 Å, 5° i 0,1 (Ctrl+Shift dziesięć razy drobniej);
+   - Enter albo lewy przycisk zatwierdza, puszczenie uchwytu gizma też. Esc albo prawy
+     przycisk przywraca stan;
+   - Shift+R powtarza ostatnią zatwierdzoną transformację.
+
+   Orientacja: Global, Local (aktywne osie D26), Lattice (wektory komórki, płaszczyzny skośne
+   poprawnie). Pivot: środek zaznaczenia albo każdy obiekt osobno. Jedna transformacja to
+   jeden krok undo, także dla zaznaczenia mieszanego. Podgląd zawsze liczony od stanu
+   początkowego.
+2. **Gizmo na ekranie** (tryby move/rotate/scale z paska pionowego), wymiary i kolory DS:
+   - osie 100 px, groty 16×12, trzon 3,5 px;
+   - kolory (230,70,70), (90,210,90), (90,150,240);
+   - uchwyty płaszczyzn 34 px od środka (połowa boku 7), końcówki skali 7, środek 12;
+   - pierścienie obrotu o promieniu 72 (trafienie 10 px), trackball 100;
+   - złoty kolor pod kursorem dla skali i obrotu.
+
+   Uchwyty wygrywają z wyborem obiektów. Rzuty i promienie liczy `viewport.py`.
+3. **Co da się przekształcać** (tylko obiekty, które istnieją, D22):
+   - atomy: G tworzy edycję `move` (EK 5);
+   - osie lokalne: G i R;
+   - obszary ukrywania: G, R i S;
+   - orbitale: G odczepia i przesuwa centra, R obraca preset jednoośrodkowy, a dwuośrodkowy
+     odczepia i obraca centra wokół pivota. **Odstępstwo:** brak S, bo nie ma `scale`;
+   - etykiety pomiarów: G przesuwa (`offset`), R obraca (`rotation_degrees`), S skaluje (styl).
+
+### E4 — pomiary i etykiety (uwaga 4)
+
+1. **Skróty DS:**
+   - M dodaje odległości dla zaznaczonych, Alt+M usuwa je z zaznaczonych;
+   - Ctrl+M dodaje odległości dla wszystkich narysowanych wiązań, Ctrl+Alt+M usuwa wszystkie
+     odległości;
+   - z Shift to samo dla kątów („wszystkie” = każdy kąt między wiązaniami przy każdym atomie);
+   - dwa zaznaczone atomy bez wiązania też dają odległość. Kąt z trzech atomów: wierzchołek
+     z wiązań, inaczej środkowy w kolejności klikania;
+   - M bez zaznaczenia włącza narzędzie: dwa kliknięcia to odległość, a Shift+M i trzy
+     kliknięcia to kąt;
+   - A przełącza wyrównanie do wiązania dla wszystkich etykiet, F obraca o 180° zaznaczone
+     wyrównane etykiety odległości;
+   - Ctrl+Shift+./, zmienia skalę zaznaczonych etykiet o 0,1 (w zakresie 0,2–5).
+
+   Dodawanie jest idempotentne. Przyciski „measure distance” i „measure angle” są na pasku
+   pionowym.
+2. **Etykiety:** billboard, 2 miejsca po przecinku dla Å, 1 dla stopni, rysowane na końcu bez
+   testu głębi, jak w DS. W Studio to obiekty zaznaczalne (tryby z tabeli E2).
+3. **Film:** `Structure` rysuje pomiary z configu tak samo, więc zapisane pomiary trafiają do
+   filmu. „Bond lengths” w Overlays zostaje jako podgląd edytora.
+
+### E5 — wygląd zaznaczenia jak w DS (uwaga 6), na końcu
+
+1. **Najpierw próbna implementacja** na jednej kuli, jednym wiązaniu i orbitalu z węzłem.
+   Sprawdza:
+   - powłokę rozszerzoną wzdłuż normalnych o 2 px w kolorze (.91,.52,.02);
+   - odrzucanie przednich fragmentów przez `replace_shader_code` i kierunek nawinięcia;
+   - kolejność: powłoka przed ciałem, zapis głębi wyłączony na czas powłoki i przywrócony;
+   - stałe 2 px przy zoomie.
+
+   Wynik próby trafia do PLAN, zanim powstanie reszta. Jeśli manimgl 1.7.2 na to nie pozwala,
+   przerywam i pytam prelegenta. Wariantu 2D nie przyjmuję sam: nie obrysuje wklęsłych
+   orbitali ani zasłonięć.
+2. **Zakres:** atomy, wiązania i orbitale. Etykiety dostają obrys i 45% odcień, jak w DS.
+   Ciała zachowują kolory. Bez podświetlenia pod kursorem (DS go nie ma). W filmie żadnych
+   znaczników edytora. Zastępuje płaskie kółka i linie z F6c.
+3. Sprawdzenie, czy cienka pozioma linia na zrzucie prelegenta to ramka filmu 16:9.
+
+### Akceptacja F6e
+
+1. Testy bez GUI dla każdego pakietu:
+   - EK: zapis i odczyt YAML; walidacja; tabela płatków na punktach dla każdego presetu i płatka
+     (orientacje jak w DS, znaki i normy jak u nas); `phase_flipped` w `Combination`; tablica Z;
+     move + restore + reset; kotwice po przesunięciu; pomiar site → obraz = długość komórki;
+   - E1: N atomów daje N orbitali; pozycja wymagająca Z jest wyłączona; jeden krok undo na
+     przeciągnięcie; krycie bez nowej siatki; isovalue bez nowego ψ; 2s i 3s pokazują obie
+     fazy przy `enclosed 0.9`; σ 3p z ankiety pokazuje fazę ujemną; zaznaczanie;
+   - E2: obrazy na NaCl, w komórce skośnej i przy osiach bez PBC; zaznaczenie źródła; macierz
+     trybów; Category i gradient domyślnie; ikony w pakiecie;
+   - E3: macierz więzów i orientacji, liczby, przyciąganie, Esc, powtórka, jedno undo, kamery
+     obrócone i perspektywiczne;
+   - E4: PBC, kąt, zerowe ramię, macierz modyfikatorów, trwałość, undo, zgodność Studio
+     z filmem (piksele);
+   - regresja: przykłady F2a–F2d i sceny NV⁻ bez zmian (poza gradientem wiązań).
+2. Każdy pakiet ma drugi przypadek (D22): molekuła XYZ albo komórka skośna.
+3. W prawdziwym oknie (silnik testów ImGui) na NaCl 64:
+   - scenariusz z E1.4 i przeciąganie gizma: p95 ≤ 33 ms;
+   - zrzuty pasków (także przy 150% DPI i na wąskim widoku), menu orbitali, gizma
+     i zaznaczenia obejrzane przeze mnie przed przekazaniem.
+4. Ankieta z prelegentem (pytania z oczekiwanym wynikiem, odpowiedź działa / nie działa
+   z uwagą).
+
+### Poza F6e (do decyzji prelegenta)
+
+Z DS jeszcze nie przenoszę: płaszczyzn, strzałek i krzywych (uwaga 6 wymienia ich
+zaznaczanie), narzędzia tekstu, kursora 3D, dodawania atomów, historii widoków (V, Shift+V),
+kopiowania i duplikowania (Ctrl+C/D/V, Shift+D), porównania przemieszczeń. Każde z nich może być
+osobną fazą, jeśli prelegent ich potrzebuje. Uwaga 6 jest spełniona dla obiektów, które
+istnieją.
+
 ## F3 — teoria grup, minimum (D20)
 
 - Operator rzutowy ogólny (D22): dowolna grupa punktowa podana jako operacje + tablica

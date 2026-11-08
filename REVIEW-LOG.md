@@ -2004,3 +2004,116 @@ Wszystkie 5 przyjęte, z testami regresji:
 Poza recenzją: panel sprawdzony w prawdziwym oknie Studio (silnik testów ImGui): diament,
 „Add bond pair” na dwóch sąsiadach daje σ 2p / σ* 2p, „Add set” cztery sp³, wszystkie płaty
 narysowane, ok. 89 FPS w pasku stanu.
+
+## Runda 21 — codex, 2026-11-08: plan F6e „Studio jak DS” i decyzje D27–D29
+
+Recenzent: `codex exec -s read-only`. Zakres: niezacommitowane zmiany SPEC (uzupełnienie D17,
+domyślny gradient w D23, nowe D27–D29) i nowa sekcja PLAN F6e, napisana po drugiej próbie
+Studio przez prelegenta i dwóch analizach kodu DS wykonanych przez codex. Odpowiedź poniżej
+bez zmian.
+
+Plan wymaga poprawek przed implementacją. Większość uwag ma przypisany pakiet prac, ale kontrakt orbitali nie obsługuje części obiecanych operacji, a zgodność z DS jest miejscami deklarowana zbyt szeroko.
+
+1. **[KRYTYCZNE] Rekord orbitalu nie pozwala wykonać zaplanowanego odczepienia.**  
+   **Dowód:** [PLAN:1105](/D:/Programming/Python/manim/manim-ssp/PLAN.md:1105) zapisuje wyłącznie `sites`, podczas gdy [PLAN:1223](/D:/Programming/Python/manim/manim-ssp/PLAN.md:1223) przewiduje move po odczepieniu. DS przechowuje niezależne centra oraz opcjonalne kotwice ([RendererWindowState.hpp:257](/D:/STUDIA/Fizyka/02_Master-Studies/Defect-Studio-mgr/src/Renderer/RendererWindowState.hpp:257)); G sam odczepia orbital ([SceneTransform.cpp:295](/D:/STUDIA/Fizyka/02_Master-Studies/Defect-Studio-mgr/src/Renderer/Scene/SceneTransform.cpp:295)).  
+   **Skutek:** checkbox zakotwiczenia, G oraz zmiana presetów jedno-/dwuośrodkowych nie mają pełnej reprezentacji w YAML.  
+   **Poprawka:** dodać centra swobodne i opcjonalne kotwice; określić zachowanie przy zmianie liczby centrów. Nie potrzeba całej proponowanej w analizie warstwy `model`.
+
+2. **[WAŻNE] Ponowne użycie `hybrids()` nie odtwarza orientacji DS.**  
+   **Dowód:** OURS ma sp² w xy ([quantum_chem.py:305](/D:/Programming/Python/manim/manim-ssp/src/physics_manim/core/quantum_chem.py:305)), DS w xz ([OrbitalPresets.cpp:39](/D:/STUDIA/Fizyka/02_Master-Studies/Defect-Studio-mgr/src/Domain/Electronic/OrbitalPresets.cpp:39)). Mapowanie harmonik jest zgodne: **`m=+1 → p_x`, `m=-1 → p_y`, `m=0 → p_z`** ([OURS:104](/D:/Programming/Python/manim/manim-ssp/src/physics_manim/core/quantum_chem.py:104), [DS:84](/D:/STUDIA/Fizyka/02_Master-Studies/Defect-Studio-mgr/src/Domain/Electronic/HydrogenicOrbital.cpp:84)).  
+   **Skutek:** test „zgodność z naszym API” może zatwierdzić orientację niezgodną z DS.  
+   **Poprawka:** jawna tabela member→harmonika/kierunek; dla nowych presetów sp² zastosować obrót, zachowując dotychczasowe API.
+
+3. **[WAŻNE] Znaki i normalizacja wymagają kontraktu, nie kopiowania współczynników DS.**  
+   **Dowód:** DS stosuje stałe `−s+p` i współczynniki centrów `1/√2` ([OrbitalPresets.cpp:61](/D:/STUDIA/Fizyka/02_Master-Studies/Defect-Studio-mgr/src/Domain/Electronic/OrbitalPresets.cpp:61)); OURS uwzględnia znak zewnętrznego płata zależny od n oraz normalizuje wiązania w metryce overlapu ([quantum_chem.py:257](/D:/Programming/Python/manim/manim-ssp/src/physics_manim/core/quantum_chem.py:257), [395](/D:/Programming/Python/manim/manim-ssp/src/physics_manim/core/quantum_chem.py:395)).  
+   **Skutek:** bezpośredni port może zmienić normę, kolory faz lub względne znaki przy różnych powłokach.  
+   **Poprawka:** zachować nasze znaki σ/π/δ i normalizację; hybrydy kierować ku sobie. Ramę DS przekazać jako poprzeczną oś x do `bond_orbitals(normal=...)`. `phase_flipped` ma negować całe ψ, również używane przez `Combination`, nie tylko zamieniać kolory.
+
+4. **[WAŻNE] „n = powłoka walencyjna” nadal prowadzi do błędów dodawania.**  
+   **Dowód:** [PLAN:1111](/D:/Programming/Python/manim/manim-ssp/PLAN.md:1111) nie określa minimum n dla presetu ani wyboru n dla pary H–Cl. Dla C domyślne n=2 nie dopuszcza d/f. DS podnosi minimum zależnie od presetu, a dla par bierze większą powłokę i średnie Z ([OrbitalPresets.cpp:170](/D:/STUDIA/Fizyka/02_Master-Studies/Defect-Studio-mgr/src/Domain/Electronic/OrbitalPresets.cpp:170), [SceneOrbitalGeometry.cpp:356](/D:/STUDIA/Fizyka/02_Master-Studies/Defect-Studio-mgr/src/Renderer/Scene/SceneOrbitalGeometry.cpp:356)).  
+   **Skutek:** część menu ponownie kończy się błędem zamiast dodaniem orbitalu.  
+   **Poprawka:** określić n osobno dla centrów albo jawny wspólny wybór; przed dodaniem obsłużyć brak tablicowego Z. Zachować D17: bez średniej i bez cichego fallbacku. Generator musi jawnie używać `method="clementi"` — domyślne API mendeleev używa Slatera ([źródło](https://mendeleev.readthedocs.io/en/stable/_modules/mendeleev/models.html#Element.zeff)).
+
+5. **[WAŻNE] Próg 20% maksimum może ponownie usunąć fazę.**  
+   **Dowód:** [PLAN:1143](/D:/Programming/Python/manim/manim-ssp/PLAN.md:1143) kopiuje maksimum próbek DS ([HydrogenicOrbital.cpp:269](/D:/STUDIA/Fizyka/02_Master-Studies/Defect-Studio-mgr/src/Domain/Electronic/HydrogenicOrbital.cpp:269)). Obliczenie OURS: dla 2s największa amplituda ujemna wynosi **13,53%** maksimum przy jądrze. W pudełku ±4 Å dla C 2s zmiana 48³→49³ zmienia próg 20% z **0,211 na 0,598** przez trafienie w jądro.  
+   **Skutek:** znikający płat i skoki wyglądu podczas zmiany rozdzielczości.  
+   **Poprawka:** ustalić stałe odniesienie maksimum dla podglądu; dodać test 2s/3s i dokładnego zgłoszenia σ3p. Dostępny już próg prawdopodobieństwa z F2c zachować jako świadomą alternatywę.
+
+6. **[WAŻNE] „Bez migracji” nie zachowuje wyglądu istniejących rekordów.**  
+   **Dowód:** stare wartości to próg 0,1 i krycie 0,55 ([structure.py:60](/D:/Programming/Python/manim/manim-ssp/src/physics_manim/gl/structure.py:60)); nowe to 20%, 0,75 i 48³. DS ma odmienne domyślne obiekty ([RendererWindowState.hpp:228](/D:/STUDIA/Fizyka/02_Master-Studies/Defect-Studio-mgr/src/Renderer/RendererWindowState.hpp:228)).  
+   **Skutek:** stary YAML bez jawnego stylu renderuje się inaczej; nowe presety s–f nie zastępują też całego zakresu dowolnych l z D17.  
+   **Poprawka:** określić kompatybilność starych kindów, zachować edycję ich rzeczywistych pól i dodać regresję F2a–F2d/NV. Przy przełączeniu na `iso_fraction` usuwać nadrzędny absolutny `isovalue`.
+
+7. **[WAŻNE] PBC gubi kontrakt tożsamości potrzebny pomiarom.**  
+   **Dowód:** [PLAN:1195](/D:/Programming/Python/manim/manim-ssp/PLAN.md:1195) mapuje klik obrazu na źródłowy site, ale pomiary wymagają `(site, shift)`. Obecny [Viewport.hit():241](/D:/Programming/Python/manim/manim-ssp/src/physics_manim/studio/viewport.py:241) zwraca samo ID. DS ma osobny przełącznik **Periodic bonds**, a domknięcie atomami tylko w podglądach tworzenia ([ViewportToolbars.cpp:442](/D:/STUDIA/Fizyka/02_Master-Studies/Defect-Studio-mgr/src/Presentation/Panels/ViewportToolbars.cpp:442), [CrystalStructurePreviewWindow.cpp:35](/D:/STUDIA/Fizyka/02_Master-Studies/Defect-Studio-mgr/src/Renderer/CrystalStructurePreviewWindow.cpp:35)).  
+   **Skutek:** pomiar site→jego obraz może dać zero zamiast długości komórki.  
+   **Poprawka:** zachować pełny hit niezależnie od zaznaczenia źródła; rozdzielić przełączniki wiązań i obrazów. Nowe domknięcie oznaczyć jako świadome rozszerzenie DS. Dziedziczenie maski źródła jest zgodne z D24.
+
+8. **[WAŻNE] Budżet 33 ms potrzebuje pełnego scenariusza i polityki cache.**  
+   **Dowód:** [PLAN:1152](/D:/Programming/Python/manim/manim-ssp/PLAN.md:1152). Lokalnie sam meshing zapisanych próbek 24³/32³/48³/64³ zajmował około **9,5/15,4/30,9/62,9 ms**. Port pętli DS po 9292 trójkątach kosztował **130 ms**, wersja NumPy **0,77 ms** ([DS picking:426](/D:/STUDIA/Fizyka/02_Master-Studies/Defect-Studio-mgr/src/Renderer/Scene/SceneOrbitalGeometry.cpp:426)).  
+   **Skutek:** cache sam nie zapewni 30 FPS; niski próg może wyjść poza zapamiętane pudełko ([OURS:218](/D:/Programming/Python/manim/manim-ssp/src/physics_manim/gl/structure.py:218)).  
+   **Poprawka:** wektoryzowane picking, aktualizacja tylko zmienionych orbitali, scalanie zdarzeń suwaka, rozszerzanie bounds. Zdefiniować orbital/e, zakresy suwaków, rozdzielczość, sprzęt oraz osobny limit reakcji po puszczeniu.
+
+9. **[WAŻNE] Obrys pomija zapis głębi i kolejność przebiegów.**  
+   **Dowód:** [PLAN:1250](/D:/Programming/Python/manim/manim-ssp/PLAN.md:1250) wymienia tylko test głębi; DS wyłącza zapis głębi i przywraca stan ([OpenGlRendererBackend.cpp:2583](/D:/STUDIA/Fizyka/02_Master-Studies/Defect-Studio-mgr/src/Renderer/OpenGl/OpenGlRendererBackend.cpp:2583)). `replace_shader_code` istnieje, ale nie zarządza tym stanem.  
+   **Skutek:** sama eliminacja przednich fragmentów nie gwarantuje poprawnego zasłaniania. Sylwetka 2D nie spełnia wymagań dla wklęsłych orbitali.  
+   **Poprawka:** najpierw mały PoC: kolejność shell/body, depth-write off, winding, 2 px przy zoomie i przywracanie stanu. Nie zatwierdzać automatycznie fallbacku 2D.
+
+10. **[WAŻNE] D27 obiecuje więcej niż zakres E2–E4.**  
+    **Dowód:** uwaga 6 obejmuje płaszczyzny/strzałki, ale [PLAN:1282](/D:/Programming/Python/manim/manim-ssp/PLAN.md:1282) je odkłada. Orbitale DS są wybierane także w trybach z `pickLabels`, czyli Ctrl+3/4/5 ([ViewportSceneOrbitalInteraction.cpp:30](/D:/STUDIA/Fizyka/02_Master-Studies/Defect-Studio-mgr/src/Presentation/Panels/ViewportSceneOrbitalInteraction.cpp:30)); plan wymienia tylko „Wszystko”.  
+    **Skutek:** akceptacja „uwagi 1–10 spełnione” byłaby fałszywa.  
+    **Poprawka:** jawna macierz typ×tryb×klik/ramka/koło i lista zaakceptowanych odroczeń. Nie budować adapterów nieistniejących obiektów na zapas — D22.
+
+11. **[WAŻNE] Transformacje i pomiary mają nieopisane odstępstwa od DS.**  
+    **Dowód:** [PLAN:1204](/D:/Programming/Python/manim/manim-ssp/PLAN.md:1204) zawsze zaczyna cykl od Global; DS zaczyna od wybranej orientacji ([ModalTransform.cpp:264](/D:/STUDIA/Fizyka/02_Master-Studies/Defect-Studio-mgr/src/Renderer/Scene/ModalTransform.cpp:264)). Brakuje orbitalnego scale, obrotu/skali etykiet i zatwierdzania uchwytu puszczeniem. DS A działa globalnie, F dotyczy wyrównanych etykiet odległości ([RendererLayer.cpp:2389](/D:/STUDIA/Fizyka/02_Master-Studies/Defect-Studio-mgr/src/Renderer/RendererLayer.cpp:2389)).  
+    **Skutek:** skróty wyglądają znajomo, ale zachowują się inaczej.  
+    **Poprawka:** dopisać dokładne reguły, zakres „wszystkie” pomiarów, trzy kliknięcia kąta oraz testy modyfikatorów i zerowych ramion.
+
+12. **[WAŻNE] D29 i równoległe pakiety wymagają wspólnego kontraktu wcześniej.**  
+    **Dowód:** [PLAN:1101](/D:/Programming/Python/manim/manim-ssp/PLAN.md:1101) równolegli zmiany tych samych `config/style/document/viewport/Structure`; E3 dodatkowo konsumuje etykiety E4. Obecne `restore()` usuwa wszystkie edycje site’u ([document.py:139](/D:/Programming/Python/manim/manim-ssp/src/physics_manim/studio/document.py:139)), a `Structure.commit()` usuwa orbitale zmienionych site’ów ([structure.py:759](/D:/Programming/Python/manim/manim-ssp/src/physics_manim/gl/structure.py:759)).  
+    **Skutek:** konflikty semantyczne mimo poprawnego merge; restore może cofać ruch, a film tracić orbitale.  
+    **Poprawka:** najpierw rekordy/walidacja/serializacja i właściciel integracji; potem niezależne UI. Dopisać zachowanie move+restore, zmian źródła, kotwic, masek i pomiarów. Rozszerzenie v1 samo w sobie nie przeczy D18.
+
+13. **[DROBNE] Poprawić deklaracje domyślnych i akceptację wizualną.**  
+    **Dowód:** DS domyślnie wybiera **Style**, nie Category ([ElementCatalogPanel.hpp:57](/D:/STUDIA/Fizyka/02_Master-Studies/Defect-Studio-mgr/src/Presentation/Panels/ElementCatalogPanel.hpp:57)); Category jest tu życzeniem użytkownika. [SPEC:120](/D:/Programming/Python/manim/manim-ssp/SPEC.md:120) nadal nazywa `ends` domyślnym, choć niżej ustala gradient.  
+    **Skutek:** sprzeczne kryteria portu.  
+    **Poprawka:** usunąć stare sformułowanie; dodać oczekiwane zrzuty, DPI, wąski viewport i test zainstalowanych assets. API tekstur istnieje w 1.93 ([stub:572](/D:/Programming/Python/manim/manim-ssp/.venv/Lib/site-packages/imgui_bundle/hello_imgui.pyi:572), [dokumentacja](https://pthom.github.io/hello_imgui/book/doc-api/)); własny loader jest zbędny.
+
+Zweryfikowałem: CLAUDE.md, wskazany diff i obie analizy; odpowiednie źródła OURS/DS, testy regresyjne oraz lokalne wersje bibliotek; harmoniki, progi i czasy CPU w pamięci. Gradient, Category ograniczone do tabeli, wielokrotne dodawanie i per-atom Z są zasadniczo dobrze ukierunkowane. D6 pozostaje zachowane; D19 nie wymaga teraz portowania 3D do CE — wspólna fizyka i film GL wystarczają.
+
+Nie zmieniałem plików ani nie otwierałem `examples/data/nacl.yaml`. Nie uruchamiałem testów ani GUI/GPU; wygląd obrysów, przezroczystość i pełne 33 ms pozostają niepotwierdzone.
+
+### Co weszło do kodu i planu
+
+Wszystkie 13 przyjęte; sekcja F6e przepisana, SPEC poprawiony:
+
+- **#1** Rekord `preset` ma `centers`: zakotwiczone (`site`, `shift`) albo swobodne (`position`).
+  Odczepienie checkboxem albo G; reguły zmiany liczby centrów jak DS `centerB`.
+- **#2** Jawna tabela płatków z m (nasze +1 = p_x, −1 = p_y, jak w DS); sp² presetu w xz jak
+  w DS przez obrót, `hybrids()` bez zmian.
+- **#3** Znaki i normy z `bond_orbitals` (metryka overlapu); rama DS jako `normal`; hybrydy
+  wiązania skierowane do siebie; `phase_flipped` neguje ψ także w `Combination`.
+- **#4** n i Z osobno dla każdego centrum, n podnoszone do minimum presetu; bez uśredniania
+  (D17, odstępstwo od DS opisane); pole „Z dla powłok spoza tablicy” w menu i pozycje wyłączone
+  z podpisem; generator tablicy z jawnym `method="clementi"`.
+- **#5** Domyślnie `iso: enclosed 0.9` (F2c) zamiast 20% maksimum DS; tryb `fraction` z
+  odniesieniem na stałej siatce; testy 2s/3s i σ 3p z ankiety.
+- **#6** Stare rodzaje rekordów zachowują wygląd (0,1, 0,55, 0,12 Å); panel edytuje ich
+  prawdziwe pola; regresja pikseli F2a–F2d i NV⁻; zmiana trybu usuwa bezwzględne `isovalue`.
+- **#7** Trafienie zwraca `(site, shift)`, zaznaczenie trzyma kolejność trafień z obrazami;
+  osobne przełączniki „Periodic bonds” (DS) i „Periodic images” (świadome rozszerzenie DS).
+- **#8** Scenariusz pomiaru (NaCl 64, trzy presety, rozdzielczość 48, ten komputer), cele
+  p95 ≤ 33 ms w trakcie i ≤ 300 ms po puszczeniu; wektoryzowane trafianie, tylko zmieniony
+  orbital, ostatnia wartość suwaka w klatce, rosnące pudełko.
+- **#9** E5 zaczyna się od próby (kolejność, zapis głębi, nawinięcie, 2 px przy zoomie); bez
+  automatycznego wariantu 2D — przy porażce pytam prelegenta.
+- **#10** Macierz typ × tryb zaznaczania (orbitale w Ctrl+3/4/5 jak `pickLabels`); płaszczyzny
+  i strzałki jawnie poza F6e, do decyzji prelegenta.
+- **#11** Cykl osi od orientacji z paska jak w DS; zatwierdzanie puszczeniem uchwytu; obrót
+  i skala etykiet; A globalnie, F tylko wyrównane odległości; zakres „wszystkie”; trzy
+  kliknięcia kąta; brak S dla orbitali opisany jako odstępstwo.
+- **#12** Nowy pakiet EK (kontrakty, jeden właściciel) przed UI; „Restore” zdejmuje wakancję
+  i podstawienie, „Reset position” przesunięcie; `Structure.commit` przelicza orbitale
+  przesuniętych site'ów; integracja `app.py`/`viewport.py` u mnie.
+- **#13** Category opisane jako życzenie prelegenta (DS: Style); usunięte „domyślne pakietu”
+  przy `ends` w D23; akceptacja z DPI 150%, wąskim widokiem i testem zasobów w pakiecie.
