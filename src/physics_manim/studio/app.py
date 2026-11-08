@@ -550,7 +550,8 @@ class Studio:
         self.view_focused = hovered or imgui.is_window_focused(
             imgui.FocusedFlags_.root_and_child_windows
         )
-        if hovered and imgui.is_mouse_released(1) and not imgui.is_mouse_drag_past_threshold(1):
+        released = imgui.is_mouse_released(1)
+        if hovered and released and not imgui.internal.is_mouse_drag_past_threshold(1):
             self.want_add = True  # Defect-Studio: right click > Add
         io = imgui.get_io()
         if self.view_focused and self.keys_free():

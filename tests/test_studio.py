@@ -1520,3 +1520,33 @@ def test_bond_pair_edit_checks_both_atoms_and_shells(xyz):
         doc.add_bond_pair(config, 0, 0, 2, 1, 0)
     with pytest.raises(ValueError):
         doc.add_bond_pair(config, 0, 1, 2, 1, 2, 3)
+
+
+def test_every_imgui_name_the_studio_calls_exists():
+    """Every imgui.X and imgui.internal.X the studio names exists: imgui_bundle keeps some
+    ImGui functions (IsMouseDragPastThreshold) in imgui.internal, and a wrong path fails only
+    when its control is used (a right click in the view crashed the studio)."""
+    import ast
+    from pathlib import Path
+
+    from imgui_bundle import imgui
+
+    from physics_manim import studio
+
+    missing = []
+    for path in Path(studio.__file__).parent.glob("*.py"):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            chain = []
+            while isinstance(node, ast.Attribute):
+                chain.append(node.attr)
+                node = node.value
+            if not (isinstance(node, ast.Name) and node.id == "imgui" and chain):
+                continue
+            target = imgui
+            for name in reversed(chain):
+                if not hasattr(target, name):
+                    if target is imgui or target is imgui.internal:
+                        missing.append(f"{path.name}: imgui.{'.'.join(reversed(chain))}")
+                    break
+                target = getattr(target, name)
+    assert not missing, missing
