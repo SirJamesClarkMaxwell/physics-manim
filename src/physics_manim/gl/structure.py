@@ -33,7 +33,7 @@ from manimlib.utils.tex_file_writing import get_full_tex, get_tex_config
 from physics_manim.core import structure as core
 from physics_manim.core.config import SceneConfig
 from physics_manim.core.lattice import closed_cell
-from physics_manim.core.quantum_chem import Grid, Orbital, orbitals_from_config
+from physics_manim.core.quantum_chem import Grid, Orbital, evaluate, orbitals_from_config
 from physics_manim.core.style import (
     StyleLayer,
     StyleSheet,
@@ -213,6 +213,41 @@ def _see_through(mob: Mobject) -> bool:
         isinstance(part, Surface) and part.has_points() and part.get_opacity() < 1
         for part in mob.get_family()
     )
+
+
+def _orbital_grid(orbital: Orbital, level: float) -> Grid:
+    """A grid around the orbital's centres wide enough that |psi| on its faces stays below
+    half the drawn level (so no lobe is cut open), with about 100 points across."""
+    centres = [atom.centre for atom, _ in orbital.terms]
+    margin = ORBITAL_MARGIN
+    for _ in range(6):
+        span = np.ptp(np.array(centres), axis=0).max() + 2 * margin
+        grid = Grid.around(centres, margin, max(ORBITAL_STEP, span / 100))
+        points = grid.points()
+        faces = np.concatenate(
+            [points[[0, -1]].reshape(-1, 3), points[:, [0, -1]].reshape(-1, 3)]
+            + [points[:, :, [0, -1]].reshape(-1, 3)]
+        )
+        if np.abs(evaluate(orbital, faces)).max() < level / 2:
+            break
+        margin *= 1.5
+    return grid
+
+
+def _sort_to(frame):
+    """An updater sorting a see-through surface's triangles back to front whenever the
+    camera has moved (manimgl draws them in index order)."""
+    seen = {}
+
+    def sort(surface) -> None:
+        eye = frame.get_implied_camera_location()
+        key = (eye.tobytes(), id(surface.triangle_indices), len(surface.triangle_indices))
+        if seen.get("key") != key and surface.has_points():
+            surface.sort_faces_back_to_front(eye - surface.get_center())
+            surface.note_changed_data()
+            seen["key"] = key
+
+    return sort
 
 
 _RESOLVED: dict = {}  # (orbital records, structure) -> orbitals, for editors' rebuilds
@@ -511,19 +546,21 @@ class Structure(Group):
         colors = style.colors or ORBITAL_COLORS
 
         def build() -> Mobject:
-            if style.visible is False:
+            if style.visible is False or not orbital.terms:
                 return Group()
-            centres = [atom.centre for atom, c in orbital.terms if c]
-            grid = Grid.around(centres, ORBITAL_MARGIN, ORBITAL_STEP)
-            return OrbitalSurface(
+            mob = OrbitalSurface(
                 orbital,
-                grid,
+                _orbital_grid(orbital, level),
                 level,
                 colors=tuple(_hex(c) for c in colors),
                 opacity=ORBITAL_OPACITY,
                 scale=self.scale_factor,
                 origin=self.origin,
             )
+            if self.frame is not None:
+                for lobe in mob.submobjects:
+                    lobe.add_updater(_sort_to(self.frame))
+            return mob
 
         def paint(mob) -> None:
             for surface, color in zip(mob.submobjects, colors):
@@ -682,12 +719,38 @@ class Structure(Group):
                 "new_bonds": {
                     k: self.make_bond(model, new_bonds[k]) for k in touched if k in new_bonds
                 },
+                "old_orbitals": self._orbitals_on(changed | removed),
             }
         finally:
             self.masked = before
         return change
 
+    def _orbitals_on(self, site_ids) -> dict[str, Mobject]:
+        """Orbital parts with a term centred on one of these sites (in the current model):
+        a change of those sites leaves them describing atoms that are no longer there."""
+        points = [np.asarray(self.model.site(i).position) for i in site_ids if self._has_site(i)]
+        stale = {}
+        for key, mob in self.orbitals.items():
+            orbital = getattr(mob, "orbital", None)
+            centres = [] if orbital is None else [atom.centre for atom, _ in orbital.terms]
+            if any(np.allclose(c, p, atol=1e-6) for c in centres for p in points):
+                stale[key] = mob
+        return stale
+
+    def _has_site(self, site_id: int) -> bool:
+        try:
+            self.model.site(site_id)
+        except KeyError:
+            return False
+        return True
+
     def commit(self, change: dict) -> None:
+        """End a structural change. Orbitals on changed sites are removed: the scene adds
+        them again from the new config (a structure keeps resolved orbitals, not records)."""
+        stale = change.get("old_orbitals", {})
+        self.remove(*stale.values())
+        for key in stale:
+            self.orbitals.pop(key, None)
         self.model = change["model"]
         self.volume_states = change.get("volume_states", self.volume_states)
         self.masked = change.get("masked", self.masked)

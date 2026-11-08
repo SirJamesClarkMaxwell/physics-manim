@@ -183,17 +183,23 @@ class AtomicOrbital:
 
 @dataclass(frozen=True)
 class Orbital:
-    """Flat atomic expansion, without implicit normalization or orthogonalization."""
+    """Flat atomic expansion, without implicit normalization or orthogonalization.
+
+    Terms on the same atomic orbital are merged (coefficients added, first-seen order) and
+    zero coefficients dropped, so overlaps never see one function split into cancelling parts.
+    """
 
     terms: tuple[tuple[AtomicOrbital, complex], ...]
 
     def __post_init__(self) -> None:
-        terms = tuple((atom, coefficient) for atom, coefficient in self.terms)
-        for atom, coefficient in terms:
+        merged: dict[AtomicOrbital, complex] = {}
+        for atom, coefficient in self.terms:
             if not isinstance(atom, AtomicOrbital):
                 raise TypeError("orbital terms must contain AtomicOrbital instances")
             if not isinstance(coefficient, Number) or not np.isfinite(coefficient):
                 raise ValueError("orbital coefficients must be finite numbers")
+            merged[atom] = merged.get(atom, 0) + coefficient
+        terms = tuple((atom, c) for atom, c in merged.items() if c != 0)
         object.__setattr__(self, "terms", terms)
 
 
@@ -333,7 +339,8 @@ def normalize(coeffs, S) -> np.ndarray:
     if coeffs.shape != (len(S),) or not np.all(np.isfinite(coeffs)):
         raise ValueError("coefficients must be finite and match S")
     norm = np.vdot(coeffs, S @ coeffs).real
-    if not np.isfinite(norm) or norm <= 0:
+    scale = np.vdot(np.abs(coeffs), np.abs(S) @ np.abs(coeffs)).real
+    if not np.isfinite(norm) or norm <= 1e-10 * scale:  # zero up to rounding of the terms
         raise ValueError("orbital has zero or negative norm")
     return coeffs / np.sqrt(norm)
 
@@ -355,7 +362,8 @@ def orbitals_from_config(config: SceneConfig) -> dict[str, Orbital]:
             basis = [orbitals[ref] for ref, _ in record.terms]
             if not basis:
                 raise ValueError(f"orbital {record.id!r} has zero norm (no terms)")
-            S = overlap_matrix(basis, _integration_grid(basis))
+            # analytic wherever overlap() knows it (one centre); a grid between centres
+            S = np.array([[overlap(a, b) for b in basis] for a in basis], dtype=float)
             coefficients = normalize([c for _, c in record.terms], S)
             orbital = Orbital(
                 tuple(

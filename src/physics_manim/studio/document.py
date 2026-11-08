@@ -26,6 +26,7 @@ from physics_manim.core.config import (
     Towards,
     Vacancy,
 )
+from physics_manim.core.quantum_chem import z_eff
 from physics_manim.core.structure import BondKey, canonical_bond_key, pair_key
 from physics_manim.core.style import OrbitalStyle, Style, StyleLayer
 from physics_manim.core.volumes import MOVING, HideVolume
@@ -458,11 +459,20 @@ def nearest_shift(config: SceneConfig, a: int, b: int) -> tuple[int, int, int]:
     cell = np.array(structure.cell, dtype=float)
     offset = np.subtract(structure.site(b).position, structure.site(a).position)
     fractions = np.linalg.lstsq(cell.T, offset, rcond=None)[0]
-    return tuple(int(-round(f)) if p else 0 for f, p in zip(fractions, structure.pbc))
+    periodic = np.array(structure.pbc, dtype=int)
+    base = -np.round(fractions) * periodic
+    # rounding each fraction alone misses the nearest image in a skewed cell: try neighbours
+    shifts = (base + np.array(k) * periodic for k in itertools.product((-1, 0, 1), repeat=3))
+    best = min(shifts, key=lambda s: float(np.linalg.norm(offset + s @ cell)))
+    return tuple(int(x) for x in best)
 
 
 def add_hydrogenic(config: SceneConfig, site: int, n: int, l: int, m: int) -> SceneConfig:
     """A hydrogen-like orbital on an atom (Z_eff from the table)."""
+    species = config.structure().site(site).species
+    if species is None:
+        raise ValueError(f"site {site} is a vacancy")
+    z_eff(species, n, l)  # a tabulated charge, or the error that says to supply one
     name = _orbital_name(config, f"{n}{ORBITAL_LETTERS[l] if l < 6 else l}{m:+d} @{site}")
     record = Hydrogenic(name, site, n, l, m)
     return replace(config, orbitals=config.orbitals + (record,))
@@ -473,6 +483,12 @@ def add_hybrid(config: SceneConfig, site: int, n: int, hybrid: str, target: int)
     the nearest periodic image."""
     if site == target:
         raise ValueError("a hybrid points at another site")
+    if n < 2:
+        raise ValueError("a hybrid needs a shell with s and p (n >= 2)")
+    species = config.structure().site(site).species
+    if species is None:
+        raise ValueError(f"site {site} is a vacancy")
+    z_eff(species, n, 0), z_eff(species, n, 1)
     name = _orbital_name(config, f"{hybrid} @{site}->{target}")
     record = Hybrid(name, site, n, hybrid, Towards(target, nearest_shift(config, site, target)))
     return replace(config, orbitals=config.orbitals + (record,))

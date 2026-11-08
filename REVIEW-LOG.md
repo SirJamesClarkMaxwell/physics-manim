@@ -1651,3 +1651,115 @@ padają na kodzie sprzed poprawek), a akceptacja w oknie przeszła na POSCAR (72
 - **#10** Wybór obejmuje też ujemne półosie; test z kliknięciem w środek −x.
 - **#11** Akceptacja czeka na koniec przejścia według zegara (3 s) i zgłasza przekroczenie.
 - **#12** Profil usuwa osie, które sam dodał (zapamiętana nazwa).
+
+## Runda 16 — codex, 2026-11-08: kod F2a
+
+Recenzent: `codex exec -s read-only`. Zakres: 391d50f, 3c8c82d, 880839d, 61723f8
+(`quantum_chem`, mesher, B2, orbitale w `gl.Structure` i w studiu). Odpowiedź poniżej bez
+zmian.
+
+Stan odniesienia: `61723f8`. Weryfikacja bez okien: **98 testów przeszło**, 4 wyłączono z powodu plików tymczasowych. Pomiar pełnej klatki odtworzony bez zapisu raportu: mediana **848 ms**, p95 **909 ms**; obejmuje etapy wymagane przez PLAN #8.
+
+1. **[WAŻNE] Niescalone składniki AO powodują fałszywe normy.**
+
+   **Dowód:** [quantum_chem.py:289](D:/Programming/Python/manim/manim-ssp/src/physics_manim/core/quantum_chem.py:289), `:335–364`. Dla `Orbital(((s, 1e8), (s, -99999999)))`, równoważnego pojedynczemu 2s, `overlap(o, o)` zwraca **0**, a całka na siatce **1.00034**. Odwrotnie: dokładnie zerowa kombinacja węglowych `h(+x) + h(−x) + 2s` zostaje zaakceptowana; numeryczna norma `5.55e-16` daje współczynniki około **4.24e7**.
+
+   **Konsekwencja:** poprawny orbital może zostać uznany za zerowy, a funkcja zerowa przejść normalizację. Obecny test kasowania dwóch identycznych rekordów nie wykrywa drugiego przypadku.
+
+   **Poprawka:** scalać współczynniki identycznych `AtomicOrbital` przed overlapem i normalizacją; odrzucać normę nierozróżnialną numerycznie od zera względem skali obliczenia. Dodać obie reprodukcje.
+
+2. **[WAŻNE] Animacje strukturalne pozostawiają nieaktualne orbitale.**
+
+   **Dowód:** [structure.py:650](D:/Programming/Python/manim/manim-ssp/src/physics_manim/gl/structure.py:650). `replace_model/commit` obsługują wyłącznie atomy i wiązania. Po utworzeniu orbitalu przez `Structure.from_config` i podstawieniu C→N model zawiera N, lecz orbital 2s zachowuje **Z_eff=3.217**, zamiast **3.847**. Tą ścieżką działa `Substitute`.
+
+   **Konsekwencja:** animacja pokazuje orbital innego pierwiastka. Zmiana pozycji site’u lub komórki pozostawia również stare centra i kierunki zależne od `Towards`.
+
+   **Poprawka:** zachować definicje powiązanych orbitali i uwzględnić ich przeliczenie w zmianie modelu oraz `commit`, wraz z zależnymi kombinacjami.
+
+3. **[WAŻNE] `nearest_shift` wybiera niewłaściwy obraz w komórce skośnej.**
+
+   **Dowód:** [document.py:460](D:/Programming/Python/manim/manim-ssp/src/physics_manim/studio/document.py:460). Dla `a=(2,0,0)`, `b=(1,√3,0)` i przesunięcia `0.49a+0.49b` funkcja zwraca `(0,0,0)`: odległość **1.69741 Å**. Obraz `(-1,0,0)` leży **1.00060 Å** od centrum.
+
+   **Konsekwencja:** hybryda dodana w Studio wskazuje na niewłaściwy obraz periodyczny. Zaokrąglanie niezależnych współrzędnych ułamkowych nie minimalizuje odległości kartezjańskiej.
+
+   **Poprawka:** użyć istniejącego `ase.geometry.find_mic`, z uwzględnieniem PBC, i wyznaczyć całkowity `shift` z różnicy wektorów. Dodać test komórki skośnej.
+
+4. **[WAŻNE] Stałe pudełko ucina dozwolone orbitale.**
+
+   **Dowód:** [structure.py:517](D:/Programming/Python/manim/manim-ssp/src/physics_manim/gl/structure.py:517). Margines zawsze wynosi 3 Å. Dla 2pₓ z jawnym `Z_eff=1` i izowartością `0.005`, dostępną w panelu, `ψ(3,0,0)=0.08628`. Każdy płat ma **424 otwarte krawędzie** na granicy pudełka.
+
+   **Konsekwencja:** znaczna część płata znika. Mesher zgodnie ze swoim kontraktem pozostawia powierzchnię otwartą, ale `Structure` nie zapewnia odpowiedniego zakresu próbkowania.
+
+   **Poprawka:** dobierać zakres do orbitalu i izowartości; rozszerzać go, dopóki pole na wszystkich ścianach nie spadnie poniżej poziomu z zapasem.
+
+5. **[WAŻNE] `Transform` zachowuje stare indeksy mesha.**
+
+   **Dowód:** [orbitals.py:19](D:/Programming/Python/manim/manim-ssp/src/physics_manim/gl/orbitals.py:19). Adapter dziedziczy interpolację danych `Mobject`, która nie przenosi `triangle_indices`. Reprodukcja: transformacja trójkąta w kwadrat z dwóch trójkątów kończy się czterema poprawnymi punktami, ale indeksami **`[0,1,2]`**, zamiast **`[0,1,2,0,2,3]`**.
+
+   **Konsekwencja:** po zakończeniu standardowej animacji brakuje połowy powierzchni.
+
+   **Poprawka:** obsłużyć topologię przy wyrównywaniu i interpolacji meshy. Jeśli dana zmiana topologii nie jest obsługiwana, zgłaszać jawny błąd przed animacją.
+
+6. **[WAŻNE] Częściowe odsłanianie powierzchni kończy się wyjątkiem.**
+
+   **Dowód:** [orbitals.py:34](D:/Programming/Python/manim/manim-ssp/src/physics_manim/gl/orbitals.py:34). Przy `resolution=(0,0)` odziedziczone `Surface.pointwise_become_partial` próbuje przekształcić punkty do siatki UV. Dla pojedynczego trójkąta wywołanie z przedziałem `[0,0.5]` daje **`ValueError: cannot reshape array of size 9 into shape (0,0,3)`**. Z tej metody korzysta `ShowCreation`.
+
+   **Konsekwencja:** standardowe animacje odsłaniania `MeshSurface`, również wewnątrz `OrbitalSurface`, przerywają scenę.
+
+   **Poprawka:** nadpisać operacje wymagające UV i zdefiniować odsłanianie według trójkątów albo jawnie odrzucać tę animację z informacją o obsługiwanej alternatywie.
+
+7. **[WAŻNE] Orbitale w `Structure` pomijają sortowanie zastosowane w B2.**
+
+   **Dowód:** [structure.py:518](D:/Programming/Python/manim/manim-ssp/src/physics_manim/gl/structure.py:518), `:704`. Oba płaty mają **zero updaterów**; `see_through_last` porządkuje części, nie trójkąty. W renderze pojedynczej hybrydy ręczne sortowanie zmieniło **7377 pikseli** obrazu 320×180, a po obrocie kamery **13310**.
+
+   **Konsekwencja:** Studio i `Structure.from_config` mają dodatkowe błędy przezroczystości względem sprawdzonego wariantu B2, także wewnątrz pojedynczego płata.
+
+   **Poprawka:** sortować oba płaty przy zmianie kamery i po remeshu. Dodać regresję renderującą orbital przez `Structure`, zamiast wyłącznie bezpośrednio przez adapter.
+
+8. **[WAŻNE] Studio zatwierdza orbitale, których nie potrafi odtworzyć.**
+
+   **Dowód:** [document.py:464](D:/Programming/Python/manim/manim-ssp/src/physics_manim/studio/document.py:464). Domyślne ustawienie panelu to `(2,1,0)`. Dodanie go na H przechodzi `Document.apply` i tworzy krok historii, lecz `orbitals_from_config` zgłasza **`no tabulated Z_eff for H 2p; supply Z explicitly`**. Panel hybryd dopuszcza również `n=1`.
+
+   **Konsekwencja:** zwykły przycisk dodawania tworzy zapisywalny stan, którego `Structure.from_config` nie narysuje; viewport zachowuje wcześniejszy obraz.
+
+   **Poprawka:** przed zatwierdzeniem sprawdzać dostępność wymaganych ładunków oraz warunki fizyczne orbitalu, w tym `n≥2` dla hybryd. Błąd powinien pozostawić dokument bez zmian.
+
+9. **[DROBNE] Automatyczna siatka normalizacji przekracza tolerancję używaną w testach.**
+
+   **Dowód:** [quantum_chem.py:276](D:/Programming/Python/manim/manim-ssp/src/physics_manim/core/quantum_chem.py:276), `:358`. Dla C 2s automatyczna siatka daje normę **1.00130283**. Po normalizacji kombinacji `s+s` dokładna norma wynosi **0.99869887**, czyli błąd przekracza `1e-3`.
+
+   **Konsekwencja:** kombinacja zmienia amplitudę już znormalizowanego orbitalu wyłącznie wskutek błędu kwadratury. Obecny test kombinacji tego nie obejmuje.
+
+   **Poprawka:** korzystać z analitycznych overlapów tam, gdzie są znane; dla pozostałych przypadków sprawdzać zbieżność siatki. Dodać test `s+s`.
+
+Nie sprawdzałem interakcji okienkowych ani ponownego renderu MP4. Cztery testy wymagające plików tymczasowych pozostają niezweryfikowane w tym przebiegu.
+
+### Co weszło do kodu i planu
+
+Przyjęte wszystkie, #2 w wersji uproszczonej. Każde ma test regresji w
+`tests/test_studio.py`; akceptacja w oknie (POSCAR) przechodzi:
+
+- **#1** `Orbital` scala składniki tego samego orbitalu atomowego i pomija zerowe.
+  `normalize` odrzuca normę ≤ 1e-10 · skala (|c|ᵀ|S||c|). Test: 2s zapisane jako dwie
+  znoszące się części ma normę 1; kombinacja h(+x) + h(−x) − 2a·s jest odrzucona.
+- **#2** Częściowo: `replace_model` wskazuje orbitale z członem w zmienionym albo usuniętym
+  site'cie, a `commit` je usuwa. Scena dodaje je z nowego configu, bo `Structure` trzyma
+  rozwiązane orbitale, nie rekordy. Przeliczania w miejscu nie ma (rekord, `Towards`
+  i komórka żyją w configu). Test: podstawienie C→N usuwa orbital tego site'u, a inny
+  zostaje.
+- **#3** `nearest_shift` sprawdza sąsiednie obrazy zaokrąglonego przesunięcia i wybiera
+  najbliższy kartezjańsko. Test na komórce skośnej (1,0006 Å).
+- **#4** Siatka orbitalu rośnie (×1,5, do 6 razy), dopóki |ψ| na ścianach nie spadnie
+  poniżej połowy izowartości; około 100 punktów na bok. Test: 2pₓ z Z = 1 i izowartością
+  0,005 daje zamknięte płaty.
+- **#5** `MeshSurface` odrzuca `Transform` między różnymi topologiami (jawny błąd przed
+  animacją), a `become` kopiuje trójkąty.
+- **#6** `pointwise_become_partial` odsłania kolejne trójkąty (ShowCreation przechodzi po
+  siatce meshera).
+- **#7** Płaty orbitali w `Structure` z kamerą są sortowane od tyłu do przodu, gdy kamera się
+  ruszy (`note_changed_data`, żeby indeksy trafiły do GPU). Test: obrót kamery zmienia
+  kolejność, zbiór trójkątów zostaje.
+- **#8** Studio odmawia dodania orbitalu bez tabelowanego Z_eff (np. H 2p), hybrydy z n < 2
+  i orbitalu na wakancji, zanim cokolwiek trafi do historii.
+- **#9** Macierz S kombinacji jest analityczna wszędzie, gdzie `overlap` ją zna (jedno
+  centrum); siatka tylko między centrami. Test: s + s ma normę 1 ± 1e-12.

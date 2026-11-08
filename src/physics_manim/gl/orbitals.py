@@ -37,6 +37,35 @@ class MeshSurface(Surface):
     def init_points(self):
         pass
 
+    def align_data_and_family(self, mobject):
+        """A Transform moves the vertices of one topology only: another triangle list cannot
+        be interpolated, so it is refused before the animation starts."""
+        if isinstance(mobject, MeshSurface) and not np.array_equal(
+            mobject.triangle_indices, self.triangle_indices
+        ):
+            raise NotImplementedError(
+                "Transform between meshes of different topology; remesh instead "
+                "(OrbitalSurface.set_orbital, Hybridize, CombineOrbitals) or cross-fade"
+            )
+        return super().align_data_and_family(mobject)
+
+    def become(self, mobject, match_updaters=False):
+        super().become(mobject, match_updaters)
+        if isinstance(mobject, MeshSurface):
+            self.triangle_indices = mobject.triangle_indices.copy()
+            self.mesh = mobject.mesh
+        return self
+
+    @Surface.affects_data
+    def pointwise_become_partial(self, smobject, a: float, b: float, axis=None):
+        """The triangles from fraction ``a`` to ``b`` of the mesh's list (ShowCreation sweeps
+        through the grid the mesher walked), all vertices kept."""
+        triangles = smobject.triangle_indices.reshape(-1, 3)
+        start, end = (round(len(triangles) * t) for t in (max(a, 0), min(b, 1)))
+        self.set_data(smobject.data)
+        self.triangle_indices = triangles[start:end].ravel().copy()
+        return self
+
     @Surface.affects_data
     def set_mesh(self, mesh: Mesh):
         """Replace geometry and indices, retaining the surface's style and identity."""

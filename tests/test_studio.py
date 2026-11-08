@@ -1,5 +1,6 @@
 """Studio (F6): document edits with undo, and the view built from the same config."""
 
+import itertools
 import shutil
 from dataclasses import replace
 
@@ -1225,3 +1226,132 @@ def test_a_click_on_a_negative_half_axis_selects_the_axes(view, poscar):
     name, screen = studio.axes_lines()[0]
     middle = (screen[0] + screen[4]) / 2  # half-way along -x
     assert studio.hit_at(imgui.ImVec2(*middle)) == ("axes", name)
+
+
+# --- F2a, review round 16 -------------------------------------------------------------------------
+
+
+def _closed(mesh) -> bool:
+    """Every edge of the mesh is shared by exactly two triangles (no lobe cut open)."""
+    from collections import Counter
+
+    edges = Counter()
+    for a, b, c in mesh.triangles:
+        for edge in ((a, b), (b, c), (c, a)):
+            edges[tuple(sorted(edge))] += 1
+    return bool(edges) and set(edges.values()) == {2}
+
+
+def test_split_terms_are_merged_and_a_zero_combination_is_refused():
+    from physics_manim.core.quantum_chem import (
+        AtomicOrbital,
+        Orbital,
+        hybrid,
+        normalize,
+        overlap,
+        z_eff,
+    )
+
+    s = AtomicOrbital((0, 0, 0), 2, 0, 0, z_eff("C", 2, 0))
+    split = Orbital(((s, 1e8), (s, -99999999)))  # one 2s written as two cancelling parts
+    assert split.terms == ((s, 1),) and overlap(split, split) == pytest.approx(1.0)
+    charges = (z_eff("C", 2, 0), z_eff("C", 2, 1))
+    plus, minus = (hybrid((0, 0, 0), 2, (u, 0, 0), "sp3", *charges) for u in (1, -1))
+    basis = [plus, minus, Orbital(((s, 1.0),))]
+    S = np.array([[overlap(a, b) for b in basis] for a in basis])
+    a = abs(plus.terms[0][1])
+    with pytest.raises(ValueError, match="zero"):  # h(+x) + h(-x) = 2a s: minus that is 0
+        normalize([1, 1, -2 * a * np.sign(plus.terms[0][1])], S)
+
+
+def test_combination_of_one_centre_orbitals_is_normalised_exactly(poscar):
+    from physics_manim.core.quantum_chem import orbitals_from_config, overlap
+
+    config = Document.open(poscar).config
+    config = doc.add_hydrogenic(config, 1, 2, 0, 0)
+    config = doc.add_hydrogenic(config, 1, 2, 0, 0)
+    config = doc.add_combination(config, [(o.id, 1.0) for o in config.orbitals])
+    total = orbitals_from_config(config)["combination"]
+    assert overlap(total, total) == pytest.approx(1.0, abs=1e-12)
+
+
+def test_a_structural_change_drops_the_orbitals_of_changed_sites(poscar):
+    config = doc.add_hydrogenic(Document.open(poscar).config, 1, 2, 0, 0)
+    config = doc.add_hydrogenic(config, 5, 2, 0, 0)
+    structure = Structure.from_config(config)
+    change = structure.replace_model(structure.model.with_substitution(1, "N"))
+    assert set(change["old_orbitals"]) == {config.orbitals[0].id}
+    structure.commit(change)
+    assert set(structure.orbitals) == {config.orbitals[1].id}
+    assert structure.orbitals[config.orbitals[1].id] in structure.submobjects
+
+
+def test_nearest_image_in_a_skewed_cell(tmp_path):
+    from ase import Atoms
+
+    a, b = np.array([2.0, 0, 0]), np.array([1.0, 3**0.5, 0])
+    atoms = Atoms("C2", positions=[(0, 0, 0), 0.49 * a + 0.49 * b], cell=[a, b, (0, 0, 5)])
+    atoms.pbc = True
+    path = tmp_path / "skew.vasp"
+    ase.io.write(path, atoms, format="vasp")
+    config = Document.open(path).config
+    shift = doc.nearest_shift(config, 0, 1)
+    cell = np.array([a, b, (0, 0, 5)])
+    offset = 0.49 * a + 0.49 * b
+    best = min(
+        np.linalg.norm(offset + np.array(k) @ cell)
+        for k in itertools.product(range(-2, 3), repeat=3)
+    )
+    assert np.linalg.norm(offset + np.array(shift) @ cell) == pytest.approx(best)
+    assert best == pytest.approx(1.0006, abs=1e-3)
+
+
+def test_a_wide_orbital_is_drawn_closed(poscar):
+    config = Document.open(poscar).config
+    record = configs.Hydrogenic("wide", 1, 2, 1, 1, z_eff=1.0)  # explicit Z: a big 2p_x
+    config = replace(config, orbitals=(record,))
+    config = doc.set_orbital_style(config, "wide", isovalue=0.005)
+    structure = Structure.from_config(config)
+    lobes = structure.orbitals["wide"]
+    assert _closed(lobes.positive.mesh) and _closed(lobes.negative.mesh)
+
+
+def test_mesh_surfaces_refuse_a_transform_of_topology_and_reveal_by_triangles():
+    from physics_manim.core.isosurface import Mesh
+    from physics_manim.gl.orbitals import MeshSurface
+
+    square = np.array([(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)], dtype=float)
+    up = np.tile((0.0, 0.0, 1.0), (4, 1))
+    one = MeshSurface(Mesh(square[:3], up[:3], np.array([[0, 1, 2]]), 1))
+    two = MeshSurface(Mesh(square, up, np.array([[0, 1, 2], [0, 2, 3]]), 1))
+    with pytest.raises(NotImplementedError, match="topology"):
+        one.align_data_and_family(two)
+    one.become(two)
+    assert np.array_equal(one.triangle_indices, two.triangle_indices)
+    half = two.copy()
+    half.pointwise_become_partial(two, 0, 0.5)
+    assert np.array_equal(half.triangle_indices, [0, 1, 2])
+
+
+def test_drawn_orbital_lobes_are_sorted_to_the_camera(poscar):
+    from manimlib import ThreeDScene
+
+    config = doc.add_hybrid(Document.open(poscar).config, 1, 2, "sp3", 0)
+    scene = ThreeDScene(skip_animations=True)
+    structure = Structure.from_config(config, frame=scene.frame)
+    lobe = structure.orbitals[config.orbitals[0].id].positive
+    structure.update(0)
+    first = lobe.triangle_indices.copy()
+    scene.frame.reorient(150, 40)
+    structure.update(0)
+    assert not np.array_equal(first, lobe.triangle_indices)  # re-sorted for the new eye
+    assert sorted(first) == sorted(lobe.triangle_indices)  # the same triangles
+
+
+def test_studio_refuses_orbitals_it_cannot_draw(xyz):
+    config = Document.open(xyz).config  # water: O 0, H 1, H 2
+    with pytest.raises(ValueError, match="Z_eff for H 2p"):
+        doc.add_hydrogenic(config, 1, 2, 1, 0)
+    with pytest.raises(ValueError, match="n >= 2"):
+        doc.add_hybrid(config, 0, 1, "sp3", 1)
+    doc.add_hybrid(config, 0, 2, "sp3", 1)  # O 2s, 2p are tabulated
