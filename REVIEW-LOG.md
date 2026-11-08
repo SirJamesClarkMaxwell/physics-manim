@@ -1903,3 +1903,55 @@ Wszystkie 7 przyjęte, z testami regresji:
 - **#7** `MAX_L = 80`: `real_ylm` (więc i `AtomicOrbital`, `oriented`) odrzuca l > 80
   z jawnym komunikatem. Pomiar: macierz Grama harmonik dla l = 20…80 dokładna do 3e-13;
   SciPy przepełnia się od ok. l = 86. Test: l = 80 skończone, 81 i 86 — błąd.
+
+## Runda 19 — codex, 2026-11-08: poprawki wizualizacji orbitali (F2c)
+
+Recenzent: `codex exec -s read-only`. Zakres: niezacommitowane zmiany F2c — `enclosed_level`,
+`gl/orbitals.py` (krycie, `merged_lobes`, pusty płat), `examples/f2b_gallery.py`,
+`f2b_catalog.py` (`OrbitalSheet`, `CatalogDemo`), `f2b_sections.py`, testy walidacyjne i GL,
+sekcja PLAN F2c. Testy walidacyjne napisał wcześniej codex (workspace-write) według punktów
+1–9 zgłoszenia. Odpowiedź poniżej bez zmian.
+
+1. **[WAŻNE] Niewidoczne hybrydy nadal zasłaniają orbital pokazywany pojedynczo.** Dowód: [f2b_catalog.py:224](/D:/Programming/Python/manim/manim-ssp/examples/f2b_catalog.py:224) ustawia krycie pozostałych obiektów na 0, ale pozostawia je w scenie. Shader powierzchni nie odrzuca przezroczystych fragmentów; pomiar `GL_DEPTH_WRITEMASK` dał `1`. W renderze 480×270, z geometrią i kątami katalogu, druga hybryda sp straciła **4338 z 12656** widocznych pikseli, a trzecia sp² — **5186 z 13399**. Konsekwencja: prezentacja ponownie pokazuje niekompletne płaty, mimo poprawnej funkcji falowej. Poprawka: na czas prezentacji pojedynczej hybrydy usuwać pozostałe ze sceny; dodać porównanie renderu z orbitalem rysowanym samodzielnie.
+
+2. **[WAŻNE] Dodatkowy `style` nadpisuje poprawnie ustawiony kolor pustego płata.** Dowód: [orbitals.py:113](/D:/Programming/Python/manim/manim-ssp/src/physics_manim/gl/orbitals.py:113) nadpisuje RGBA po `set_points`. Reprodukcja: pusty pomarańczowy płat z kryciem 0,8 → `set_color("#00FF00", opacity=0.25)` → `set_mesh(nonempty)` daje ponownie pomarańczowy kolor i krycie 0,8. Tymczasem natywny ManimGL 1.7.2 zachowuje styl przez `_data_defaults` w [mobject.py:240](/D:/Programming/Python/manim/manim-ssp/.venv/Lib/site-packages/manimlib/mobject/mobject.py:240). Bez dodatkowego `style` przejście pusty → niepusty zachowało RGBA `(1, 0.533333, 0.2, 0.8)`. Konsekwencja: diagnoza o zerowaniu RGBA w [PLAN.md:982](/D:/Programming/Python/manim/manim-ssp/PLAN.md:982) jest fałszywa dla zainstalowanej wersji, a jej „naprawa” wprowadza regresję. Poprawka: wykorzystać istniejące dane domyślne Manima jako jedno źródło stylu. Osobno naprawić rzeczywisty `IndexError` w odczycie krycia pustej tablicy.
+
+3. **[WAŻNE] Krycie pustego płata nie przechodzi przez animację ani `become` grupy.** Dowód: [orbitals.py:66](/D:/Programming/Python/manim/manim-ssp/src/physics_manim/gl/orbitals.py:66) odczytuje własne `style`, którego interpolacja Manima nie aktualizuje. Dla pustego płata z kryciem 0,8 pełne `animate.set_opacity(0.2)` — `begin`, `interpolate(1)`, `finish` — pozostawia **0,8**, również po ponownym utworzeniu siatki. Dla dwóch pustych `OrbitalSurface`, `a.become(b)` pozostawiło krycie płata `a` równe **1,0**, choć w `b` wynosiło **0,2**: rodzic kopiuje dane dzieci bez wywołania ich nadpisanego `become`. Konsekwencja: płat pojawiający się później może odzyskać niewłaściwe krycie. Nowy test w [test_gl_orbitals.py:64](/D:/Programming/Python/manim/manim-ssp/tests/test_gl_orbitals.py:64) jedynie konstruuje `ShowOrbital`, więc tego nie wykrywa. Poprawka: zapewnić przenoszenie stylu pustego płata podczas interpolacji i kopiowania rodziny; przetestować oba pełne przebiegi.
+
+4. **[WAŻNE] `merged_lobes` nie zachowuje wyświetlanej geometrii wejściowej.** Dowód: [orbitals.py:207](/D:/Programming/Python/manim/manim-ssp/src/physics_manim/gl/orbitals.py:207) pobiera pierwotne `mesh.vertices`, po czym stosuje wszystkim mapowanie pierwszego płata. Po `b.shift([4, 0, 0])` pierwszy punkt `b` miał pozycję `(4, 0, 0)`, a odpowiadający punkt wyniku scalenia — `(0, 0, 0)`. Różne `scale` i `origin` również zostają zastąpione parametrami pierwszego płata. Test wręcz utrwala tę zmianę geometrii w [test_gl_orbitals.py:88](/D:/Programming/Python/manim/manim-ssp/tests/test_gl_orbitals.py:88). Konsekwencja: publiczna funkcja opisana jako „snapshot” przesuwa lub deformuje poprawnie ustawione obiekty. Poprawka: scalać aktualne punkty i normalne w jednym układzie sceny albo jawnie odrzucać nieobsługiwane mapowania i transformacje.
+
+5. **[DROBNE] Scalanie usuwa kolory per wierzchołek.** Dowód: [orbitals.py:215](/D:/Programming/Python/manim/manim-ssp/src/physics_manim/gl/orbitals.py:215) powiela wyłącznie pierwszy wiersz RGBA każdego płata. Trójkąt z czerwonym, zielonym i niebieskim wierzchołkiem po scaleniu miał wszystkie trzy wierzchołki czerwone. Konsekwencja: wynik traci gradienty i inne informacje zakodowane kolorem; obecny test sprawdza tylko jednolite kolory. Poprawka: konkatenować pełne tablice RGBA, nadpisując jedynie żądane krycie.
+
+6. **[DROBNE] `enclosed_level` łamie deklarowaną niezmienniczość skali dla skończonych danych.** Dowód: bezpośrednie podnoszenie do kwadratu w [isosurface.py:198](/D:/Programming/Python/manim/manim-ssp/src/physics_manim/core/isosurface.py:198) przepełnia lub zeruje liczby. Dla `v = arange(1., 28.).reshape(3,3,3)` próg wynosi **13**; dla `1e200*v` funkcja zwraca **inf**, a dla `1e-200*v` zgłasza „values must not vanish everywhere”. Konsekwencja: poprawne wejście może dać niedopuszczalny próg albo fałszywy błąd. Poprawka: przed liczeniem gęstości podzielić amplitudy przez ich maksimum, a wynikowy próg przeskalować z powrotem; dodać jeden test skrajnych skal.
+
+7. **[DROBNE] Film nie stosuje wszędzie deklarowanego progu 90%.** Dowód: [f2b_catalog.py:234](/D:/Programming/Python/manim/manim-ssp/examples/f2b_catalog.py:234) używa progu orbitalu wiążącego również dla antywiążącego. Dla σss progi wynoszą odpowiednio **0,097585** i **0,109508**; użyty w filmie próg obejmuje **91,5091%** prawdopodobieństwa σss*. Dla σpp* obejmuje **89,4666%**. Przeczy to opisowi w [f2b_catalog.py:9](/D:/Programming/Python/manim/manim-ssp/examples/f2b_catalog.py:9). Konsekwencja: arkusz i film pokazują różne granice tego samego orbitalu pod jedną deklaracją. Poprawka: stosować indywidualne progi 90% albo opisać świadome porównanie pary przy wspólnej amplitudzie. Sama wspólna baza i norma nie oznacza jednakowego rozkładu amplitud.
+
+8. **[DROBNE] Czas ekspozycji hybryd nie spełnia akceptacji F2c.** Dowód: [f2b_catalog.py:227](/D:/Programming/Python/manim/manim-ssp/examples/f2b_catalog.py:227) utrzymuje pojedynczą hybrydę przez **1,5 s**, podczas gdy [PLAN.md:1019](/D:/Programming/Python/manim/manim-ssp/PLAN.md:1019) wymaga co najmniej **2 s** stanów końcowych. Konsekwencja: po poprawieniu zasłaniania nadal pozostaje niespełnione jawne kryterium odbioru. Poprawka: wydłużyć pauzę do 2 s i zaktualizować deklarowany czas filmu.
+
+Zweryfikowałem: **87 testów numerycznych przeszło w 11,96 s; 12 testów GL przeszło w 2,85 s, 1 pominięty**. Ze względu na ograniczenia zapisu uruchomiłem je bez `conftest`, przechwytywania i cache pytest; cache Manima zastąpiłem słownikiem w RAM. Cztery celowane mutacje — znak φB, zamiana px/py, przesunięcie centrum B i usunięcie normalizacji — zostały wykryte.
+
+Potwierdziłem zapis głębi i kolejność rysowania, poprawne offsety indeksów oraz sortowanie wspólnej listy trójkątów. Liczby składowych pozostały zgodne dla kroków 0,06–0,12 Å. Progi katalogu dają około 90% również z wagami trapezowymi. `ShowOrbital → Hybridize` i niezależność kopii przeszły. Test „ukrytego płata” potwierdza zawieranie wybranych wierzchołków poza rdzeniem, ale nie widoczność renderu. Nie znalazłem naruszeń D22, języka kodu ani nowych zależności.
+
+Nie renderowałem pełnego filmu i arkuszy ani nie weryfikowałem historycznego kolażu. Prywatnego `nacl.yaml` nie czytałem; niczego nie zmieniłem. Ryzyko blokujące akceptację: nadal błędna widoczność płatów w `CatalogDemo`.
+
+### Co weszło do kodu i planu
+
+Wszystkie 8 przyjęte:
+
+- **#1** Pojedyncze hybrydy w `CatalogDemo` podmieniane (`remove`/`add`), nie wygaszane —
+  poprawione jeszcze przed odpowiedzią po obejrzeniu klatek filmu (miska zamiast płata).
+  Uzasadnienie w komentarzu i w akceptacji PLAN F2c.
+- **#2** Diagnoza poprawiona: ManimGL 1.7.2 zachowuje styl pustego płata w `_data_defaults`.
+  Własny `style` usunięty; `MeshSurface.get_opacity` czyta `_data_defaults` dla pustego płata
+  (realny `IndexError` w `ShowOrbital`). Punkt 3 diagnozy w PLAN przepisany.
+- **#3** Znika razem z #2 (jedno źródło stylu: Manim). Test regresji: `ShowOrbital` na 1s,
+  potem 1s(A) − 1s(B) — płat ujemny w swoim kolorze i kryciu.
+- **#4, #5** `merged_lobes` bierze to, co wyświetlane: bieżące punkty, normalne z rysowanych
+  stycznych, pełne RGBA per wierzchołek, bieżące trójkąty; wynik bez mapowania (skala 1,
+  początek 0). Test: przesunięty płat, gradient kolorów, normalne, offsety, jedno sortowanie.
+- **#6** `enclosed_level` dzieli przez max|v| przed kwadratem i skaluje wynik z powrotem.
+  Test: 1e200, −1e-200, 1e-300 razy pole.
+- **#7** Wspólny próg pary w filmie zostaje (płynne przejście wiążący → antywiążący), ale jest
+  opisany w docstringu z liczbami recenzenta (91,5 % σss*, 89,5 % σpp*); arkusz używa
+  progów 90 % każdego orbitalu.
+- **#8** Pojedyncza hybryda trzymana 2 s; czas filmu 60 s.

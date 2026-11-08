@@ -6,6 +6,7 @@ from physics_manim.gl.orbitals import (
     MeshSurface,
     OrbitalSurface,
     ShowOrbital,
+    merged_lobes,
 )
 from physics_manim.gl.structure import Structure
 
@@ -16,4 +17,5 @@ __all__ = [
     "OrbitalSurface",
     "ShowOrbital",
     "Structure",
+    "merged_lobes",
 ]

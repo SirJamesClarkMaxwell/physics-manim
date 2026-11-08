@@ -963,6 +963,64 @@ Zrobione (2026-11-08; rdzeń tutaj, scenę demo napisał codex w tle):
   orbitale powłok spoza tablicy; bez Z — błąd z prośbą o Z. Zestawy w osiach lokalnych
   i pary σ/π/δ są na razie tylko w API.
 
+## F2c — poprawki wizualizacji orbitali (prośba prelegenta, 2026-11-08)
+
+Zgłoszenie (zrzut F2b): sp bez stałego duży/mały płat, dwie hybrydy sp nie do odróżnienia,
+sp² nieczytelne, jedno σ/σ* prawie znika, złe węzły, π ≈ π*, δ niejasne, przezroczystość,
+kamera i progi zakrywają geometrię. Wymagania: jawne ψ: R³ → R, osobne powierzchnie +ψ_iso
+i −ψ_iso, wspólna konwencja progu, osobne sceny σss, σss*, σpp, σpp*, π, π*, δ, δ* z osią
+wiązania z i centrami ±R/2, arkusz z trzema widokami każdego MO, przekroje 2D ze znakiem,
+testy liczbowe 1–9 niezależne od renderera.
+
+Diagnoza (sprawdzona liczbowo, nie z obrazka):
+1. **Matematyka była poprawna** i zostaje: normy 1 na siatce, sp/sp² ortonormalne
+   analitycznie, fazy `bond_orbitals` = konwencje zgłoszenia (σpp = p_z^A − p_z^B,
+   π = p_x^A + p_x^B, δ = d_xy^A + d_xy^B; antywiążące z drugim znakiem).
+2. **Głębia (główna przyczyna).** ManimGL rysuje powierzchnie w kolejności mobjectów z testem
+   i zapisem głębi. Płat dodatni (krycie 0,55) rysowany przed ujemnym zasłaniał w całości
+   ujemne płaty za nim, a te przed nim prześwitywały — wzór faz zależał od kąta kamery.
+3. **Pusty płat.** 1s nie ma płata ujemnego, a `ShowOrbital` czytał krycie pustego płata
+   i rzucał `IndexError` (σss nie było w filmie, więc błąd nie wyszedł). Kolor płata, który
+   pojawia się później, ManimGL zachowuje sam (`_data_defaults`; runda 19 poprawiła tu moją
+   pierwszą diagnozę).
+4. **Kamera.** Wiązanie wzdłuż x i jedna kamera (−25°, 65°): δ oglądane prawie z boku;
+   sp(+z) i sp² 240° skierowane prosto w kamerę wyglądały jak kule.
+5. **Zestawienie.** Kolaż był z klatek co ~2 s: „σ prawie znika” to początek `ShowOrbital`,
+   „π ≈ π*” to klatki w trakcie łączenia — nie stany końcowe.
+6. **Zbiór sp.** Mały płat każdej hybrydy (poza węzłem 2s) leży w całości wewnątrz dużego
+   płata drugiej: zakrycie geometryczne, nie brak płata.
+7. **Próg.** Stałe 0,12 Å^-3/2 wypadało blisko 90 % prawdopodobieństwa (0,10–0,14) dla
+   wszystkich tych orbitali — nie było główną przyczyną, ale było arbitralne.
+8. **Rdzeń 2s.** Wodoropodobne 2s ma węzeł radialny (0,33 Å dla C), więc hybryda ma mały
+   ujemny rdzeń przy jądrze złączony z małym płatem. Fizycznie poprawne (2s Hartree–Focka
+   węgla też ma węzeł); objaśnione, nie usunięte.
+
+Zrobione:
+- `core/isosurface.enclosed_level(values, fraction)` — próg, wewnątrz którego jest dany ułamek
+  próbkowanego prawdopodobieństwa; jeden dla obu znaków, skaluje się z |k|.
+- `gl/orbitals`: krycie domyślne 1,0 (bufor głębi dokładny); `merged_lobes(*lobes, opacity)` —
+  jedna siatka z kolorami płatów, sortowana od tyłu jako całość (zestawy hybryd: małe płaty
+  nieprzezroczyste, duże półprzezroczyste; migawka punktów, normalnych i kolorów tak, jak są
+  wyświetlane); `MeshSurface.get_opacity` działa dla pustego płata.
+- `examples/f2b_gallery.py` (bez Manima): katalog wykładowy — sp(±z), sp² 0°/120°/240°,
+  σss (H 1s, 0,741 Å), σpp i π (C 2p, 1,545 Å), δ (3d, Z = 6) z gwiazdkami; próg 90 %.
+- `examples/f2b_catalog.py`: `OrbitalSheet` — panele PNG i dwa arkusze (hybrydy pojedynczo
+  i w zestawach; każdy MO: perspektywa, wzdłuż wiązania, prostopadle); `CatalogDemo` od nowa:
+  oś z, kamera i światło dla widoku, hybrydy pokazywane też pojedynczo, σss dodane, podpisy
+  „σpp: pz(A) − pz(B)” itd., obrót kamery na stanach końcowych.
+- `examples/f2b_sections.py`: przekroje ψ ze znakiem (kontury ±poziom, węzły przerywane).
+- `tests/test_orbital_validation.py` (codex + poprawka): punkty 1–9 zgłoszenia oraz trzy
+  testy rozróżniające węzeł symetrii (δ*, z = 0), rozłączenie progiem (σss wysoko, ψ > 0 na
+  odcinku) i płat ukryty geometrycznie (sp).
+
+Akceptacja:
+1. Testy 1–9 i trzy rozróżniające przechodzą; liczby składowych {ψ > c} / {ψ < −c} przy
+   progu 90 %: σss 1/0, σss* 1/1, σpp 1/2, σpp* 2/2, π 1/1, π* 2/2, δ 2/2, δ* 4/4.
+2. Arkusze i przekroje obejrzane: σ* i π* z płaszczyzną z = 0, π jedna płaszczyzna
+   z osią, δ cztery obszary faz, sp duży/mały płat w przeciwnych kierunkach, sp² 120°.
+3. Film F2b bez uciętych płatów (hybrydy pokazywane pojedynczo są podmieniane, nie
+   wygaszane: przezroczysta powierzchnia nadal zapisuje głębię), stany końcowe ≥ 2 s.
+
 ## F3 — teoria grup, minimum (D20)
 
 - Operator rzutowy ogólny (D22): dowolna grupa punktowa podana jako operacje + tablica

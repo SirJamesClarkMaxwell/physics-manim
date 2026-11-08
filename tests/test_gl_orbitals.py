@@ -23,7 +23,14 @@ from physics_manim.core.quantum_chem import (
     hybrid,
     overlap_matrix,
 )
-from physics_manim.gl import CombineOrbitals, Hybridize, MeshSurface, OrbitalSurface, ShowOrbital
+from physics_manim.gl import (
+    CombineOrbitals,
+    Hybridize,
+    MeshSurface,
+    OrbitalSurface,
+    ShowOrbital,
+    merged_lobes,
+)
 from physics_manim.gl import orbitals as orbital_module
 
 
@@ -45,6 +52,62 @@ def test_mesh_adapter_normals_affine_and_indices():
     rgba[:, 0] = np.linspace(0, 1, len(rgba))
     surface.set_rgba_array(rgba)
     np.testing.assert_allclose(surface.data["rgba"], rgba, atol=1e-7)
+
+
+def test_a_lobe_that_appears_later_keeps_its_colour_and_opacity():
+    """1s has no negative lobe: ShowOrbital reads its opacity, and after remeshing to
+    1s(A) - 1s(B) the lobe is drawn in its own colour and opacity."""
+    a, b = AtomicOrbital((0, 0, -0.37), 1, 0, 0), AtomicOrbital((0, 0, 0.37), 1, 0, 0)
+    grid = Grid.around([a.centre, b.centre], 2.0, 0.1)
+    mob = OrbitalSurface(Orbital(((a, 1.0),)), grid, 0.1, opacity=0.8)
+    assert not len(mob.negative.get_points()) and mob.negative.get_opacity() == pytest.approx(0.8)
+    ShowOrbital(mob)  # reads the opacity of the empty lobe
+    mob.set_orbital(Orbital(((a, 1.0), (b, -1.0))))
+    assert len(mob.negative.get_points())
+    np.testing.assert_allclose(
+        mob.negative.data["rgba"],
+        np.tile((1.0, 0x88 / 255, 0x33 / 255, 0.8), (len(mob.negative.data), 1)),
+        atol=1e-6,
+    )
+
+
+def test_merged_lobes_keep_geometry_colours_and_one_sort():
+    """Lobes become one mesh as displayed: current points after mapping and shifts, normals,
+    offset triangles, per-vertex colours, one translucent alpha, one sort for all."""
+    blue = MeshSurface(sphere_mesh((-0.45, 0, 0)), color="#3399FF", scale=1.3, origin=(0.1, 0, 0))
+    orange = MeshSurface(sphere_mesh((0.45, 0, 0), sign=-1), color="#FF8833").shift((4, 0, 0))
+    gradient = blue.data["rgba"].copy()
+    gradient[:, 0] = np.linspace(0, 1, len(gradient))
+    blue.set_rgba_array(gradient)
+    empty = MeshSurface(sphere_mesh((0, 0, 0), radius=0.5, sign=-1))
+    empty.set_mesh(replace_empty(empty.mesh))
+    merged = merged_lobes(blue, empty, orange, opacity=0.3)
+    n = blue.get_num_points()
+    np.testing.assert_allclose(
+        merged.get_points(), np.vstack([blue.get_points(), orange.get_points()])
+    )
+    np.testing.assert_allclose(merged.get_unit_normals()[n:], orange.get_unit_normals(), atol=1e-4)
+    np.testing.assert_array_equal(
+        merged.triangle_indices[len(blue.triangle_indices) :] - n, orange.triangle_indices
+    )
+    np.testing.assert_allclose(merged.data["rgba"][:n, :3], gradient[:, :3], atol=1e-7)
+    assert np.allclose(merged.data["rgba"][n:, :3], orange.data["rgba"][0, :3])
+    np.testing.assert_allclose(merged.data["rgba"][:, 3], 0.3)
+    merged.sort_faces_back_to_front(np.array((1.0, 0, 0)))  # one list orders both lobes
+    first = merged.get_points()[merged.triangle_indices[::3]][:, 0]
+    assert np.all(np.diff(first) >= 0)
+    with pytest.raises(ValueError, match="non-empty"):
+        merged_lobes(empty)
+    with pytest.raises(ValueError, match="opacity"):
+        merged_lobes(blue, opacity=1.5)
+
+
+def replace_empty(source):
+    from dataclasses import replace
+
+    return replace(
+        source, vertices=np.empty((0, 3)), normals=np.empty((0, 3)), triangles=np.empty((0, 3), int)
+    )
 
 
 def test_adapter_rejects_invalid_mesh_and_mapping():

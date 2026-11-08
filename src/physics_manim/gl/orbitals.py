@@ -19,9 +19,10 @@ from physics_manim.core.quantum_chem import (
 class MeshSurface(Surface):
     """Indexed mesh in Å, mapped by ``(position - origin) * scale``.
 
-    Draw opaque objects first. Sort each translucent surface with
-    ``always_sort_to_camera(camera)``; intersecting surfaces retain Manim's
-    draw-order artefacts because sorting is local to each surface.
+    ManimGL draws surfaces in mobject order with the depth test on and depth writes on, so a
+    translucent surface drawn first hides every surface behind it instead of blending. Opaque
+    surfaces are exact in any order. For several translucent lobes use ``merged_lobes``: one
+    mesh sorted with ``always_sort_to_camera(camera)`` orders all triangles back to front.
     """
 
     def __init__(self, mesh: Mesh, *, scale=1.0, origin=(0, 0, 0), **kwargs):
@@ -55,6 +56,12 @@ class MeshSurface(Surface):
             self.triangle_indices = mobject.triangle_indices.copy()
             self.mesh = mobject.mesh
         return self
+
+    def get_opacity(self) -> float:
+        """An empty lobe (1s has no negative one) reports the opacity ManimGL keeps for it in
+        ``_data_defaults``, which its vertices take once it has some."""
+        data = self.data if len(self.data) else self._data_defaults
+        return float(data["rgba"][0, 3])
 
     @Surface.affects_data
     def pointwise_become_partial(self, smobject, a: float, b: float, axis=None):
@@ -116,7 +123,7 @@ class OrbitalSurface(Group):
         level: float,
         *,
         colors=("#3399FF", "#FF8833"),
-        opacity=0.55,
+        opacity=1.0,
         scale=1.0,
         origin=(0, 0, 0),
         **kwargs,
@@ -163,11 +170,49 @@ class OrbitalSurface(Group):
         return self
 
     def always_sort_to_camera(self, camera):
-        """Sort triangles within each lobe; intersections retain draw-order artefacts."""
-        # shortcut: sorting is per lobe; revisit if B2's intersection artefacts are rejected.
+        """Sort triangles within each lobe. Translucent lobes still hide each other through
+        the depth buffer (see MeshSurface); draw them opaque or through ``merged_lobes``."""
         for surface in (self.positive, self.negative):
             surface.always_sort_to_camera(camera)
         return self
+
+
+def merged_lobes(*lobes: MeshSurface, opacity: float = 0.4) -> MeshSurface:
+    """One translucent mesh holding ``lobes`` (e.g. ``surface.positive``) as displayed.
+
+    For lobes that overlap in space, such as the major lobes of a hybrid set, which enclose the
+    other hybrids' minor lobes: add opaque lobes first, then this mesh, and sort it with
+    ``always_sort_to_camera`` so that every triangle of every lobe is drawn back to front.
+    The result is a snapshot in scene coordinates (current points, normals from the drawn
+    tangents, per-vertex colours, current triangles) with ``opacity`` everywhere.
+    """
+    if not np.isfinite(opacity) or not 0 <= opacity <= 1:
+        raise ValueError("opacity must be in [0, 1]")
+    parts = [lobe for lobe in lobes if lobe.get_num_points() and len(lobe.triangle_indices)]
+    if not parts:
+        raise ValueError("merged_lobes needs at least one non-empty lobe")
+    offsets = np.cumsum([0] + [lobe.get_num_points() for lobe in parts])
+    mesh = Mesh(
+        np.concatenate([lobe.get_points() for lobe in parts]),
+        np.concatenate(
+            [
+                np.cross(
+                    lobe.data["du_point"] - lobe.data["point"],
+                    lobe.data["dv_point"] - lobe.data["point"],
+                )
+                for lobe in parts
+            ]
+        ),
+        np.concatenate(
+            [lobe.triangle_indices.reshape(-1, 3) + o for lobe, o in zip(parts, offsets)]
+        ),
+        1,
+    )
+    result = MeshSurface(mesh)
+    rgba = np.concatenate([lobe.data["rgba"] for lobe in parts])
+    rgba[:, 3] = opacity
+    result.set_rgba_array(rgba)
+    return result
 
 
 class ShowOrbital(UpdateFromAlphaFunc):

@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 from scipy.interpolate import RegularGridInterpolator
 
-from physics_manim.core.isosurface import Mesh, lobes, mesh, upsample
+from physics_manim.core.isosurface import Mesh, enclosed_level, lobes, mesh, upsample
 
 
 def grid(origin, step, shape):
@@ -240,3 +240,15 @@ def test_64_cubed_p_orbital_timing(record_property):
     print(f"64^3 p orbital, both lobes with grid normals: {elapsed:.4f} s")
     assert len(positive.triangles) > 0 and len(negative.triangles) > 0
     assert elapsed < 2.0
+
+
+def test_enclosed_level_scales_with_the_field_at_extreme_amplitudes():
+    values = np.arange(1.0, 28.0).reshape(3, 3, 3)
+    level = enclosed_level(values, 0.5)
+    assert level == 22.0  # 27² + ... + 22² is the first sum past half of the total
+    for k in (1e200, -1e-200, 1e-300):
+        assert enclosed_level(k * values, 0.5) == pytest.approx(abs(k) * level, rel=1e-12)
+    with pytest.raises(ValueError, match="vanish"):
+        enclosed_level(np.zeros((2, 2, 2)), 0.5)
+    with pytest.raises(ValueError, match="fraction"):
+        enclosed_level(values, 1.0)

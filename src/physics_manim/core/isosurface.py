@@ -183,6 +183,27 @@ def upsample(values, factor: int) -> np.ndarray:
     return result
 
 
+def enclosed_level(values, fraction: float) -> float:
+    """Isovalue c whose region ``|values| >= c`` holds ``fraction`` of ``sum(values**2)``.
+
+    Every sample of a uniform grid has the same volume, so for a sampled orbital this is the
+    boundary surface enclosing that share of the sampled probability (boundary samples get
+    full rather than trapezoidal weight; their density should be negligible). One c serves
+    both signs, ``enclosed_level(k * values) == abs(k) * enclosed_level(values)``, so fields
+    of different amplitude or extent are compared by enclosed probability, not by one number.
+    """
+    values = _values(values)
+    if isinstance(fraction, bool) or not 0 < fraction < 1:
+        raise ValueError("fraction must lie strictly between 0 and 1")
+    peak = np.abs(values).max(initial=0.0)
+    if peak == 0:
+        raise ValueError("values must not vanish everywhere")
+    density = np.sort((values.ravel() / peak) ** 2)[::-1]  # scaled: no overflow or underflow
+    cumulative = np.cumsum(density)
+    index = min(np.searchsorted(cumulative, fraction * cumulative[-1]), len(density) - 1)
+    return float(np.sqrt(density[index]) * peak)
+
+
 def lobes(values, origin, step, level: float, gradient=None) -> tuple[Mesh, Mesh]:
     """Return positive and negative lobe meshes, in that order."""
     return (
