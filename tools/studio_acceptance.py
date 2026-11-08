@@ -354,6 +354,7 @@ def main(out: Path, kind: str) -> int:
         ctx.yield_(2)
         expect(not document.dirty and studio.confirm_exit(), "after undo nothing is unsaved")
         f6d(ctx)
+        f2a(ctx)
         ctx.yield_(5)
         finished.append(True)
 
@@ -450,6 +451,58 @@ def main(out: Path, kind: str) -> int:
         saved = sorted(out.glob("*-view-*.png"))
         size = Image.open(saved[-1]).size if saved else None
         expect(size == (1920, 1080), f"F12 saves the film frame as PNG ({size})")
+
+    def f2a(ctx) -> None:
+        """F2a #11-12: a hybrid added in the Orbitals panel toward a vacancy is drawn; its
+        isovalue drag is one undo step; undo and redo; saved YAML draws the same orbital."""
+        from physics_manim.core.quantum_chem import evaluate
+
+        document = studio.document
+        model = document.config.structure()
+        vacancy = next((s.id for s in model.sites if s.is_vacancy), None)
+        host = next((s.id for s in model.sites if s.species in ("C", "N", "O")), None)
+        if vacancy is None or host is None:  # water after the edits: no 2s/2p atom is left
+            log.append("Orbitals: skipped, no vacancy and C/N/O atom in this structure")
+            return
+        ctx.window_focus("//Orbitals")
+        studio.selection, studio.order = {host, vacancy}, [host, vacancy]
+        ctx.yield_(2)
+        ctx.item_click("Orbitals/Add hybrid toward")
+        ctx.yield_(5)
+        record = document.config.orbitals[-1] if document.config.orbitals else None
+        expect(
+            record is not None and record.site == host and record.direction.site == vacancy,
+            f"Orbitals: sp3 on site {host} toward the vacancy {vacancy}",
+        )
+        if record is None:
+            return
+        drawn = studio.view.structure.orbitals.get(record.id)
+        expect(drawn is not None and drawn.positive.has_points(), "the view draws its lobes")
+        studio.orbital_selection = [record.id]
+        ctx.yield_(2)
+        steps = len(document.history)
+        ctx.item_drag_with_delta("Orbitals/**/isovalue", imgui.ImVec2(40, 0))
+        ctx.yield_(3)
+        expect(len(document.history) == steps + 1, "an isovalue drag is one undo step")
+        level = document.config.style.orbitals.get(record.id)
+        ctx.key_press(int(imgui.Key.z) | int(imgui.Key.mod_ctrl))
+        ctx.key_press(int(imgui.Key.z) | int(imgui.Key.mod_ctrl))
+        ctx.yield_(2)
+        expect(not document.config.orbitals or document.config.orbitals[-1] != record, "undo")
+        ctx.key_press(int(imgui.Key.y) | int(imgui.Key.mod_ctrl))
+        ctx.key_press(int(imgui.Key.y) | int(imgui.Key.mod_ctrl))
+        ctx.yield_(3)
+        expect(document.config.style.orbitals.get(record.id) == level, "redo")
+        document.save(out / "orbitals.yaml")
+        loaded = configs.load(out / "orbitals.yaml")
+        film = Structure.from_config(loaded)
+        points = np.random.default_rng(1).uniform(-2, 2, (20, 3))
+        same = np.allclose(
+            evaluate(film.orbitals[record.id].orbital, points),
+            evaluate(studio.view.structure.orbitals[record.id].orbital, points),
+            atol=1e-6,
+        )
+        expect(same, "saved YAML draws the same orbital (field at control points)")
 
     def register() -> None:
         engine = hello_imgui.get_imgui_test_engine()

@@ -16,9 +16,18 @@ import numpy as np
 
 from physics_manim.core import config as configs
 from physics_manim.core.axes import LocalAxes, crystal_axes, from_rows, make_axes
-from physics_manim.core.config import Combination, SceneConfig, Source, Substitution, Vacancy
+from physics_manim.core.config import (
+    Combination,
+    Hybrid,
+    Hydrogenic,
+    SceneConfig,
+    Source,
+    Substitution,
+    Towards,
+    Vacancy,
+)
 from physics_manim.core.structure import BondKey, canonical_bond_key, pair_key
-from physics_manim.core.style import Style, StyleLayer
+from physics_manim.core.style import OrbitalStyle, Style, StyleLayer
 from physics_manim.core.volumes import MOVING, HideVolume
 
 STYLE_TABLES = ("species", "vacancies", "bonds", "vacancy_bonds", "sites")
@@ -427,3 +436,83 @@ def orient_axes(config: SceneConfig, name: str, how: str) -> SceneConfig:
     else:
         raise ValueError(f"unknown orientation {how!r}")
     return set_axes(config, name, turned)
+
+
+# --- orbitals (F2a; records of SPEC D17 in the config) --------------------------------------------
+
+ORBITAL_LETTERS = "spdfgh"
+
+
+def _orbital_name(config: SceneConfig, stem: str) -> str:
+    taken = {o.id for o in config.orbitals}
+    names = itertools.chain([stem], (f"{stem} {k}" for k in itertools.count(2)))
+    return next(n for n in names if n not in taken)
+
+
+def nearest_shift(config: SceneConfig, a: int, b: int) -> tuple[int, int, int]:
+    """Lattice vectors to add to site ``b`` so it is the image nearest site ``a`` (a hybrid
+    pointing across the cell boundary)."""
+    structure = config.structure()
+    if structure.cell is None or not any(structure.pbc):
+        return (0, 0, 0)
+    cell = np.array(structure.cell, dtype=float)
+    offset = np.subtract(structure.site(b).position, structure.site(a).position)
+    fractions = np.linalg.lstsq(cell.T, offset, rcond=None)[0]
+    return tuple(int(-round(f)) if p else 0 for f, p in zip(fractions, structure.pbc))
+
+
+def add_hydrogenic(config: SceneConfig, site: int, n: int, l: int, m: int) -> SceneConfig:
+    """A hydrogen-like orbital on an atom (Z_eff from the table)."""
+    name = _orbital_name(config, f"{n}{ORBITAL_LETTERS[l] if l < 6 else l}{m:+d} @{site}")
+    record = Hydrogenic(name, site, n, l, m)
+    return replace(config, orbitals=config.orbitals + (record,))
+
+
+def add_hybrid(config: SceneConfig, site: int, n: int, hybrid: str, target: int) -> SceneConfig:
+    """A directed hybrid on an atom pointing at another site (an atom or a vacancy), through
+    the nearest periodic image."""
+    if site == target:
+        raise ValueError("a hybrid points at another site")
+    name = _orbital_name(config, f"{hybrid} @{site}->{target}")
+    record = Hybrid(name, site, n, hybrid, Towards(target, nearest_shift(config, site, target)))
+    return replace(config, orbitals=config.orbitals + (record,))
+
+
+def add_combination(config: SceneConfig, terms) -> SceneConfig:
+    """A linear combination of earlier orbitals, ``terms`` as (orbital ID, coefficient);
+    normalised when it is drawn (the overlaps decide the norm)."""
+    terms = tuple((str(i), float(c)) for i, c in terms)
+    if len(terms) < 2:
+        raise ValueError("combine at least two orbitals")
+    name = _orbital_name(config, "combination")
+    return replace(config, orbitals=config.orbitals + (Combination(name, terms),))
+
+
+def remove_orbital(config: SceneConfig, orbital_id: str) -> SceneConfig:
+    """Remove an orbital record and its style; not one a combination is made of."""
+    users = [
+        o.id
+        for o in config.orbitals
+        if isinstance(o, Combination) and any(ref == orbital_id for ref, _ in o.terms)
+    ]
+    if users:
+        raise ValueError(f"{orbital_id!r} is part of {', '.join(users)}; remove those first")
+    orbitals = tuple(o for o in config.orbitals if o.id != orbital_id)
+    if len(orbitals) == len(config.orbitals):
+        raise ValueError(f"no orbital {orbital_id!r}")
+    styles = {k: v for k, v in config.style.orbitals.items() if k != orbital_id}
+    return replace(config, orbitals=orbitals, style=replace(config.style, orbitals=styles))
+
+
+def set_orbital_style(config: SceneConfig, orbital_id: str, **fields) -> SceneConfig:
+    """Isovalue, lobe colours or visibility of an orbital; None goes back to the default and
+    an entry left with no fields is dropped."""
+    if orbital_id not in {o.id for o in config.orbitals}:
+        raise ValueError(f"no orbital {orbital_id!r}")
+    styles = dict(config.style.orbitals)
+    entry = replace(styles.get(orbital_id, OrbitalStyle()), **fields)
+    if entry == OrbitalStyle():
+        styles.pop(orbital_id, None)
+    else:
+        styles[orbital_id] = entry
+    return replace(config, style=replace(config.style, orbitals=styles))

@@ -33,6 +33,7 @@ from manimlib.utils.tex_file_writing import get_full_tex, get_tex_config
 from physics_manim.core import structure as core
 from physics_manim.core.config import SceneConfig
 from physics_manim.core.lattice import closed_cell
+from physics_manim.core.quantum_chem import Grid, Orbital, orbitals_from_config
 from physics_manim.core.style import (
     StyleLayer,
     StyleSheet,
@@ -54,6 +55,12 @@ LABEL_MIN_HEIGHT = 0.22  # scene units
 
 
 LATEX_TIMEOUT = 60  # seconds per compiler run
+# Orbitals of the config (F2a), as both lobes' isosurfaces. The level is |psi| in
+# Å^-3/2 where a lobe is drawn; the grid covers the orbital's centres with a margin.
+ORBITAL_LEVEL = 0.1
+ORBITAL_COLORS = ((0.2, 0.6, 1.0), (1.0, 0.533, 0.2))  # positive, negative lobe
+ORBITAL_OPACITY = 0.55
+ORBITAL_MARGIN, ORBITAL_STEP = 3.0, 0.12  # Å
 
 
 @lru_cache(maxsize=256)
@@ -208,6 +215,23 @@ def _see_through(mob: Mobject) -> bool:
     )
 
 
+_RESOLVED: dict = {}  # (orbital records, structure) -> orbitals, for editors' rebuilds
+
+
+def _config_orbitals(config: SceneConfig) -> dict[str, Orbital]:
+    """The config's orbital records resolved on its structure (a combination's norm takes a
+    grid integral): kept for the last few record sets, since an editor rebuilds the view after
+    every change and most changes leave the orbitals as they were."""
+    if not config.orbitals:
+        return {}
+    key = (config.orbitals, config.structure())
+    if key not in _RESOLVED:
+        if len(_RESOLVED) >= 8:
+            _RESOLVED.clear()
+        _RESOLVED[key] = orbitals_from_config(config)
+    return _RESOLVED[key]
+
+
 def _draw_rank(mob: Mobject, is_site: bool) -> tuple[bool, bool]:
     """Sort key of the draw order: opaque bonds, opaque sites, see-through bonds, see-through
     sites (a vacancy encloses the ends of its bonds)."""
@@ -303,6 +327,7 @@ class Structure(Group):
         volumes: tuple[HideVolume, ...] = (),
         start_volumes: bool = False,
         reuse: Structure | None = None,
+        orbitals: dict[str, Orbital] | None = None,
         **kwargs,
     ):
         super().__init__(**kwargs)
@@ -336,6 +361,9 @@ class Structure(Group):
         self.found_bonds = found
         for bond in found[1]:
             self.bonds[bond.key] = self.make_bond(model, bond)
+        self.orbitals: dict[str, Mobject] = {
+            key: self.make_orbital(key, orbital) for key, orbital in (orbitals or {}).items()
+        }
         # Built: only now change parts the old structure still shows (a build that fails
         # above leaves it as it was).
         for mob, inputs, paint in self._settle:
@@ -345,7 +373,7 @@ class Structure(Group):
         self._spare, self._settle = {}, []
         if reuse is not None:  # manimgl keeps parents: the old structure lets go of its parts
             _set_parts(reuse, [])
-        _set_parts(self, [*self.atoms.values(), *self.bonds.values()])
+        _set_parts(self, [*self.atoms.values(), *self.bonds.values(), *self.orbitals.values()])
         self.see_through_last()
 
     def _spare_parts(self, reuse: Structure | None) -> dict:
@@ -362,6 +390,7 @@ class Structure(Group):
             return {}
         spare = {("site", i): mob for i, mob in reuse.atoms.items()}
         spare.update({("bond", k): mob for k, mob in reuse.bonds.items()})
+        spare.update({("orbital", k): mob for k, mob in reuse.orbitals.items()})
         return spare
 
     def _part(self, key, inputs: tuple, build, paint, paintable=None) -> Mobject:
@@ -403,6 +432,7 @@ class Structure(Group):
             rules=config.bonds,
             volumes=config.hide_volumes,
             start_volumes=start,
+            orbitals=None if base else _config_orbitals(config),
             **kwargs,
         )
 
@@ -469,6 +499,42 @@ class Structure(Group):
             (shape, tuple(c for _, c in paint)),
             lambda: self._make_bond(model, bond, style, paint, masked),
             repaint,
+        )
+
+    def make_orbital(self, key: str, orbital: Orbital) -> Mobject:
+        """Both lobes of an orbital record, styled by the sheet's orbital entry (isovalue,
+        lobe colours, visibility). Not masked by hide volumes: those hide sites."""
+        from physics_manim.gl.orbitals import OrbitalSurface  # imports this module's package
+
+        style = self.sheet.orbital(key)
+        level = style.isovalue or ORBITAL_LEVEL
+        colors = style.colors or ORBITAL_COLORS
+
+        def build() -> Mobject:
+            if style.visible is False:
+                return Group()
+            centres = [atom.centre for atom, c in orbital.terms if c]
+            grid = Grid.around(centres, ORBITAL_MARGIN, ORBITAL_STEP)
+            return OrbitalSurface(
+                orbital,
+                grid,
+                level,
+                colors=tuple(_hex(c) for c in colors),
+                opacity=ORBITAL_OPACITY,
+                scale=self.scale_factor,
+                origin=self.origin,
+            )
+
+        def paint(mob) -> None:
+            for surface, color in zip(mob.submobjects, colors):
+                surface.set_color(_hex(color))
+
+        return self._part(
+            ("orbital", key),
+            ((orbital, level, style.visible), colors),
+            build,
+            paint,
+            lambda mob: isinstance(mob, OrbitalSurface),
         )
 
     def _make_site(self, site: core.Site, style, tex, masked: bool) -> Mobject:

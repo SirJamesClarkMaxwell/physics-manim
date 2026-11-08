@@ -23,6 +23,7 @@ from imgui_bundle import portable_file_dialogs as pfd
 from manimlib.constants import FRAME_HEIGHT, FRAME_WIDTH
 
 from physics_manim.core.axes import crystal_axes, reciprocal_axes
+from physics_manim.core.config import HYBRIDS
 from physics_manim.core.elements import CATEGORY_COLORS, category, table_position
 from physics_manim.core.structure import Site, pair_key
 from physics_manim.core.style import package_layer
@@ -97,6 +98,9 @@ class Studio:
         self.euler_draft = None  # local axes' angles while their field is dragged
         self.toolbar_box = (0.0, 0.0, 0.0, 0.0)  # the view's toolbar, window points
         self.idling = None  # the runner's idling setting while a transition runs
+        self.orbital_selection: list[str] = []  # orbital IDs, in the order clicked
+        self.new_orbital = (2, 1, 0)  # n, l, m of the next hydrogen-like orbital
+        self.new_hybrid = (2, 2)  # n and the index in HYBRIDS of the next hybrid
 
     # --- state -------------------------------------------------------------------------------
 
@@ -185,6 +189,7 @@ class Studio:
         self.dragging = self.gizmo_drag = self.box_start = None
         self.nav_drag = False
         self.axes, self.hidden_axes, self.order = None, set(), []
+        self.orbital_selection = []
 
     def save(self, ask: bool = False) -> None:
         if self.document is None:
@@ -421,6 +426,8 @@ class Studio:
         if self.axes not in names:
             self.axes = None
         self.hidden_axes &= names
+        orbitals = {o.id for o in config.orbitals}
+        self.orbital_selection = [i for i in self.orbital_selection if i in orbitals]
 
     def menus(self) -> None:
         if imgui.begin_menu("File"):
@@ -1414,6 +1421,109 @@ class Studio:
             self.act(edits.show_bonds, [s.id for s in structure.sites])
         imgui.end_disabled()
 
+    def orbitals(self) -> None:
+        """Orbital records (SPEC D17): hydrogen-like orbitals and directed hybrids on the
+        selected sites, combinations of chosen orbitals; isovalue, lobe colours, visibility."""
+        if self.document is None:
+            return
+        config = self.document.config
+        structure = self.model()[0]
+        chosen = [i for i in self.ordered_selection() if not structure.site(i).is_vacancy]
+        host = chosen[0] if chosen else None
+        imgui.separator_text("Add on the selected atom")
+        n, l, m = self.new_orbital
+        imgui.set_next_item_width(140)
+        changed, values = imgui.input_int3("n l m", [n, l, m])
+        if changed:
+            n = max(1, values[0])
+            l = int(np.clip(values[1], 0, n - 1))
+            self.new_orbital = (n, l, int(np.clip(values[2], -l, l)))
+        imgui.same_line()
+        imgui.begin_disabled(host is None)
+        if imgui.button("Add orbital"):
+            self.act(edits.add_hydrogenic, host, *self.new_orbital)
+        imgui.end_disabled()
+        imgui.set_item_tooltip("Hydrogen-like, Z_eff of the element (Clementi-Raimondi).")
+        shell, kind = self.new_hybrid
+        imgui.set_next_item_width(60)
+        changed, shell = imgui.input_int("n##hybrid", shell, 0)
+        imgui.same_line()
+        imgui.set_next_item_width(70)
+        picked, kind = imgui.combo("##kind", kind, list(HYBRIDS))
+        if changed or picked:
+            self.new_hybrid = (max(1, shell), kind)
+        imgui.same_line()
+        pair = self.ordered_selection()
+        target = pair[1] if len(pair) == 2 and host == pair[0] else None
+        imgui.begin_disabled(target is None)
+        if imgui.button("Add hybrid toward"):
+            n, kind = self.new_hybrid
+            self.act(edits.add_hybrid, host, n, HYBRIDS[kind], target)
+        imgui.end_disabled()
+        imgui.set_item_tooltip(
+            "Select the atom, then the site it points at (an atom or a vacancy)."
+        )
+        imgui.separator_text("Orbitals")
+        if not config.orbitals:
+            imgui.text_disabled("None yet.")
+        sheet = config.style_sheet()
+        for record in config.orbitals:
+            imgui.push_id(record.id)
+            visible = sheet.orbital(record.id).visible is not False
+            changed, visible = imgui.checkbox("##visible", visible)
+            if changed:
+                self.act(edits.set_orbital_style, record.id, visible=visible)
+            imgui.same_line()
+            on = record.id in self.orbital_selection
+            if imgui.selectable(record.id, on)[0]:
+                if imgui.get_io().key_ctrl:
+                    if on:
+                        self.orbital_selection.remove(record.id)
+                    else:
+                        self.orbital_selection.append(record.id)
+                else:
+                    self.orbital_selection = [record.id]
+            imgui.pop_id()
+        picked = self.orbital_selection
+        imgui.begin_disabled(len(picked) < 2)
+        if imgui.button("Combine: sum"):
+            self.act(edits.add_combination, [(i, 1.0) for i in picked])
+        imgui.same_line()
+        imgui.begin_disabled(len(picked) != 2)
+        if imgui.button("Combine: difference"):
+            self.act(edits.add_combination, [(picked[0], 1.0), (picked[1], -1.0)])
+        imgui.end_disabled()
+        imgui.end_disabled()
+        imgui.set_item_tooltip("Ctrl + click picks several orbitals; normalised when drawn.")
+        if len(picked) == 1:
+            self.orbital_editor(picked[0], sheet.orbital(picked[0]))
+
+    def orbital_editor(self, key: str, style) -> None:
+        from physics_manim.gl.structure import ORBITAL_COLORS, ORBITAL_LEVEL
+
+        imgui.push_id(f"orbital:{key}")
+        imgui.separator_text(key)
+        level = style.isovalue or ORBITAL_LEVEL
+        changed, level = imgui.drag_float("isovalue", level, 0.002, 0.005, 2.0, "%.3f")
+        imgui.set_item_tooltip("|psi| where the lobes are drawn, Å^-3/2")
+        if changed:
+            self.act(
+                edits.set_orbital_style, key, preview=f"{key} isovalue", isovalue=round(level, 4)
+            )
+        colors = style.colors or ORBITAL_COLORS
+        for index, label in enumerate(("+ lobe", "- lobe")):
+            changed, color = imgui.color_edit3(label, list(colors[index]))
+            if changed:
+                new = list(colors)
+                new[index] = tuple(round(c, 4) for c in color)
+                self.act(edits.set_orbital_style, key, preview=f"{key} colours", colors=tuple(new))
+        if imgui.button("Default look"):
+            self.act(edits.set_orbital_style, key, isovalue=None, colors=None)
+        imgui.same_line()
+        if imgui.button("Delete orbital"):
+            self.act(edits.remove_orbital, key)
+        imgui.pop_id()
+
     def source(self) -> None:
         if self.document is None:
             return
@@ -1625,6 +1735,7 @@ def runner(studio: Studio) -> hello_imgui.RunnerParams:
         hello_imgui.DockableWindow("Bonds", "RightBottom", studio.bonds),
         hello_imgui.DockableWindow("Source", "RightBottom", studio.source),
         hello_imgui.DockableWindow("Volumes", "RightBottom", studio.volumes),
+        hello_imgui.DockableWindow("Orbitals", "RightBottom", studio.orbitals),
         hello_imgui.DockableWindow("Elements", "Bottom", studio.elements),
     ]
     return params

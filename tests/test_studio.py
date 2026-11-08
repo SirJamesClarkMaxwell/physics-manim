@@ -1035,3 +1035,94 @@ def test_studio_hides_deletes_and_orders_the_selection(poscar, gui):
     studio.axes, studio.hidden_axes = "gone", {"gone", "axes"}
     studio.prune_selection()
     assert studio.axes is None and studio.hidden_axes == {"axes"}
+
+
+# --- F2a #11-12: orbitals set in the studio, saved, drawn as the film draws them -------------------
+
+
+def _orbital_edits(config):
+    """Vacancy, a hybrid toward it, a substitution, an orbital on the new N, a combination."""
+    vacancy, host, other = 0, 1, 2  # sites 1 and 2 are neighbours of site 0 in diamond
+    return [
+        lambda c: doc.make_vacancies(c, [vacancy]),
+        lambda c: doc.add_hybrid(c, host, 2, "sp3", vacancy),
+        lambda c: doc.substitute(c, [other], "N"),
+        lambda c: doc.add_hybrid(c, other, 2, "sp3", vacancy),
+        lambda c: doc.add_hydrogenic(c, host, 2, 1, 0),
+        lambda c: doc.add_combination(c, [(c.orbitals[0].id, 1.0), (c.orbitals[1].id, 1.0)]),
+        lambda c: doc.set_orbital_style(c, c.orbitals[-1].id, isovalue=0.08),
+        lambda c: doc.set_orbital_style(c, c.orbitals[1].id, colors=((1, 0, 0), (0, 0, 1))),
+        lambda c: doc.set_orbital_style(c, c.orbitals[2].id, visible=False),
+        lambda c: doc.remove_orbital(c, c.orbitals[2].id),
+    ]
+
+
+def test_orbital_edits_undo_redo_and_yaml(poscar, tmp_path):
+    document = Document.open(poscar)
+    states = [document.config]
+    for edit in _orbital_edits(document.config):
+        document.apply(edit(document.config))
+        states.append(document.config)
+    config = document.config
+    hybrid = config.orbitals[0]
+    assert isinstance(hybrid, configs.Hybrid) and hybrid.direction.site == 0
+    assert [o.id for o in config.orbitals] == [
+        "sp3 @1->0",
+        "sp3 @2->0",
+        "combination",
+    ]
+    assert config.style.orbitals[config.orbitals[-1].id].isovalue == 0.08
+    document.save(tmp_path / "scene.yaml")
+    assert configs.load(tmp_path / "scene.yaml") == config
+    for expected in reversed(states[:-1]):
+        document.undo()
+        assert document.config == expected
+    for expected in states[1:]:
+        document.redo()
+        assert document.config == expected
+    with pytest.raises(ValueError, match="part of combination"):
+        doc.remove_orbital(config, "sp3 @1->0")
+    with pytest.raises(ValueError, match="at least two"):
+        doc.add_combination(config, [("sp3 @1->0", 1.0)])
+
+
+def test_studio_orbital_draws_as_the_saved_config(poscar, tmp_path):
+    """PLAN F2a #11: an orbital set in the editor, saved and loaded, is drawn by
+    Structure.from_config with the same records and the same field at control points."""
+    from physics_manim.core.quantum_chem import evaluate
+
+    document = Document.open(poscar)
+    for edit in _orbital_edits(document.config)[:6]:
+        document.apply(edit(document.config))
+    document.save(tmp_path / "scene.yaml")
+    loaded = configs.load(tmp_path / "scene.yaml")
+    assert loaded.orbitals == document.config.orbitals
+    editor = Structure.from_config(document.config)
+    film = Structure.from_config(loaded)
+    assert set(editor.orbitals) == set(film.orbitals) == {o.id for o in loaded.orbitals}
+    points = np.random.default_rng(0).uniform(-1.0, 2.5, (50, 3))
+    for key, mob in film.orbitals.items():
+        mine = editor.orbitals[key]
+        assert np.allclose(evaluate(mine.orbital, points), evaluate(mob.orbital, points), atol=1e-6)
+        assert mob.positive.has_points() and mob.negative.has_points()
+        assert np.allclose(mob.positive.get_points(), mine.positive.get_points())
+
+
+def test_orbital_parts_are_taken_over_and_repainted(poscar):
+    config = Document.open(poscar).config
+    for edit in _orbital_edits(config)[:2]:
+        config = edit(config)
+    first = Structure.from_config(config)
+    part = first.orbitals["sp3 @1->0"]
+    points = part.positive.get_points().copy()
+    recoloured = doc.set_orbital_style(config, "sp3 @1->0", colors=((1, 0, 0), (0, 1, 0)))
+    second = Structure.from_config(recoloured, reuse=first)
+    assert second.orbitals["sp3 @1->0"] is part  # same surfaces, new colour
+    assert np.allclose(part.positive.get_points(), points)
+    assert np.allclose(part.positive.data["rgba"][0, :3], (1, 0, 0), atol=1 / 255)
+    hidden = doc.set_orbital_style(recoloured, "sp3 @1->0", visible=False)
+    third = Structure.from_config(hidden, reuse=second)
+    assert not third.orbitals["sp3 @1->0"].get_family()[1:]  # an empty group
+    other = doc.set_style(recoloured, "species", ["C"], radius=0.4)
+    fourth = Structure.from_config(other, reuse=Structure.from_config(recoloured))
+    assert fourth.orbitals["sp3 @1->0"].positive.has_points()  # a site edit keeps the orbital
