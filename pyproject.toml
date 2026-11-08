@@ -98,5 +98,8 @@ extend-select = ["I", "TID251"]
 # The studio's document model stays engine-free; only its view and window touch GL and GUI.
 "src/physics_manim/studio/viewport.py" = ["TID251"]
 "src/physics_manim/studio/app.py" = ["TID251"]
+"src/physics_manim/studio/toolbars.py" = ["TID251"]
+"src/physics_manim/studio/orbital_panel.py" = ["TID251"]
+"src/physics_manim/studio/overlays.py" = ["TID251"]
 "src/physics_manim/studio/__main__.py" = ["TID251"]
 "src/physics_manim/studio/theme.py" = ["TID251"]
