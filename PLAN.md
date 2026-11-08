@@ -1173,9 +1173,16 @@ Scalam po kolei, z pełną suitą testów i pomiarem FPS po każdym scaleniu.
    Kolory płatów zostają nasze: niebieski +, pomarańczowy − (F2c).
 4. **Pełna tablica Z_eff** w `zeff.yaml`: Clementi–Raimondi 1963 (H–Kr) i 1967 (do Rn), każda
    podpowłoka. Generuje ją skrypt `tools/zeff_table.py` przez `uvx --with mendeleev`, jawnie
-   z `method="clementi"`, bo domyślnie mendeleev daje Slatera. Źródło jest w nagłówku pliku,
-   a obecne 32 pierwiastki muszą się zgadzać do 0,001. Sprawdzone: Na 3s 2,5074, C 2p 3,1358,
-   Cl 3p 6,1161.
+   z `method="clementi"`, bo domyślnie mendeleev daje Slatera. Źródło jest w nagłówku pliku.
+   Sprawdzone: Na 3s 2,5074, C 2p 3,1358, Cl 3p 6,1161.
+
+   Wyniki generatora (86 pierwiastków, 810 podpowłok):
+   - z 32 pierwiastków z pakietów DS 13 zgadza się do 0,01 (H, B, C, N, O, F, Mg, Al, Si, P,
+     S, Cl, Ti);
+   - 19 w DS nie jest wartościami Clementiego (błąd w danych DS): przesunięte powłoki,
+     np. As 4s 7,449 to Clementi As 4p, Cu 4s 3,688 zamiast 5,842, Pb 6p 6,5 zamiast 12,39.
+     Biorę wartości Clementiego;
+   - nieobsadzone Mg 3p, Cd 5p i Mo 5p z DS znikają (D17: spoza tablicy jawne Z).
 5. **Edycja `move`** (D29): site → pozycja w Å.
    - „Restore” usuwa tylko wakancję i podstawienie, a nowe „Reset position” usuwa
      przesunięcie.
