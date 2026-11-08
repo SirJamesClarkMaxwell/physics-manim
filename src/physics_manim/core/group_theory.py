@@ -123,6 +123,9 @@ class PointGroup:
     operations: np.ndarray
     table: CharacterTable
     symbol: str = ""
+    # the table class of each operation, for groups whose classes the fingerprint cannot tell
+    # apart (C2v's two mirror classes); checked against conjugacy, sizes, det and trace
+    class_names: tuple[str, ...] | None = None
     multiplication: np.ndarray = field(init=False, repr=False)
     class_indices: np.ndarray = field(init=False, repr=False)
 
@@ -164,8 +167,19 @@ class PointGroup:
                 and np.isclose(c.det, np.linalg.det(ops[g]), atol=1e-7)
                 and np.isclose(c.trace, np.trace(ops[g]), atol=1e-7)
             ]
+            if self.class_names is not None:
+                if len(self.class_names) != len(ops):
+                    raise ValueError("class_names needs one table class per operation")
+                named = {self.class_names[h] for h in conjugates}
+                matches = [
+                    i for i in matches if len(named) == 1 and self.table.classes[i].name in named
+                ]
+                if len(matches) != 1 or matches[0] in used:
+                    raise ValueError(f"class_names {sorted(named)} do not fit a class")
             if len(matches) != 1 or matches[0] in used:
-                raise ValueError("conjugacy class fingerprint is missing or ambiguous")
+                raise ValueError(
+                    "conjugacy class fingerprint is missing or ambiguous (give class_names)"
+                )
             used.add(matches[0])
             classes[list(conjugates)] = matches[0]
         if len(used) != len(self.table.classes):
@@ -328,13 +342,13 @@ class OrbitalRepresentation:
         """
         projector = self.projector(irrep)
         columns = []
-        for seed in projector.T:
+        for j, seed in enumerate(projector.T):
             vector = seed.copy()
             for _ in range(2):
                 for column in columns:
                     vector -= column * np.vdot(column, self.metric @ vector)
             norm = np.vdot(vector, self.metric @ vector).real
-            if norm > 1e-12:
+            if norm > 1e-10 * abs(self.metric[j, j]):  # relative: any scale of the basis
                 columns.append(vector / np.sqrt(norm))
         return np.column_stack(columns) if columns else np.empty((len(self.metric), 0))
 

@@ -233,3 +233,55 @@ def test_ambiguous_class_fingerprints_are_rejected():
     operations = np.array([np.diag(v) for v in [(1, 1, 1), (1, -1, -1), (-1, 1, -1), (-1, -1, 1)]])
     with pytest.raises(ValueError, match="ambiguous"):
         PointGroup(operations, table)
+
+
+# --- review round 17 ------------------------------------------------------------------------------
+
+
+def test_e_partners_transform_as_x_and_y_in_the_nv_axes(nv):
+    """With the example's local axes (D26), e_x and e_y carry exactly the xy block of each
+    operation: O_g e_a = sum_b e_b R_ba, R in those axes; phases C1 > 0 in e_x, C2 > 0 in e_y."""
+    rep, c = nv.representation, nv.coefficients
+    axes = nv.axes.matrix()
+    e = c[:, 2:]
+    for operation, action in zip(rep.group.operations, rep.matrices):
+        local = axes @ operation @ axes.T
+        assert local[2, 2] == pytest.approx(1.0)  # the N-V axis stays
+        np.testing.assert_allclose(e.conj().T @ rep.metric @ action @ e, local[:2, :2], atol=1e-9)
+    assert c[1, 2] > 0 and c[2, 3] > 0
+
+
+def test_salcs_do_not_depend_on_the_scale_of_the_basis(nv):
+    from physics_manim.core.quantum_chem import Orbital
+
+    scaled = tuple(Orbital(tuple((a, 1e-7 * k) for a, k in o.terms)) for o in nv.orbitals)
+    centre = np.array(nv.structure.site(nv.vacancy).position)
+    rep = orbital_representation(nv.representation.group, scaled, centre, nv.grid)
+    assert rep.salcs("A1").shape == (4, 2) and rep.salcs("E").shape == (4, 2)
+
+
+def test_ambiguous_classes_can_be_named():
+    """C2v: the two mirror classes share every fingerprint; named, the group is accepted."""
+    classes = (
+        ConjugacyClass("E", 1, 1, 3, 1),
+        ConjugacyClass("C2", 2, 1, -1, 1),
+        ConjugacyClass("sigma_xz", 2, -1, 1, 1),
+        ConjugacyClass("sigma_yz", 2, -1, 1, 1),
+    )
+    irreps = tuple(
+        Irrep(name, 1, chars)
+        for name, chars in (
+            ("A1", (1, 1, 1, 1)),
+            ("A2", (1, 1, -1, -1)),
+            ("B1", (1, -1, 1, -1)),
+            ("B2", (1, -1, -1, 1)),
+        )
+    )
+    table = CharacterTable("C2v", "mm2", classes, irreps)
+    operations = np.array([np.diag(v) for v in [(1, 1, 1), (-1, -1, 1), (1, -1, 1), (-1, 1, 1)]])
+    with pytest.raises(ValueError, match="class_names"):
+        PointGroup(operations, table)
+    group = PointGroup(operations, table, class_names=("E", "C2", "sigma_xz", "sigma_yz"))
+    np.testing.assert_array_equal(group.characters("B1"), [1, -1, 1, -1])
+    with pytest.raises(ValueError, match="do not fit"):
+        PointGroup(operations, table, class_names=("E", "sigma_xz", "C2", "sigma_yz"))

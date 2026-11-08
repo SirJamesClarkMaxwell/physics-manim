@@ -1763,3 +1763,71 @@ Przyjęte wszystkie, #2 w wersji uproszczonej. Każde ma test regresji w
   i orbitalu na wakancji, zanim cokolwiek trafi do historii.
 - **#9** Macierz S kombinacji jest analityczna wszędzie, gdzie `overlap` ją zna (jedno
   centrum); siatka tylko między centrami. Test: s + s ma normę 1 ± 1e-12.
+
+## Runda 17 — codex, 2026-11-08: kod F3 i F4
+
+Recenzent: `codex exec -s read-only`. Zakres: 36c4d8a (teoria grup) i 2f7a999 (wyznaczniki,
+stany NV⁻, poziomy w CE). Odpowiedź poniżej bez zmian.
+
+1. **[WAZNE] `densities()` nie sprawdza ortonormalności orbitali.**
+
+   **Dowód:** [many_body.py:179](/D:/Programming/Python/manim/manim-ssp/src/physics_manim/core/many_body.py:179) waliduje kształt i skończoność próbek, ale nie macierz nakładania. W `.venv` znormalizowany stan jednego elektronu z orbitalem `2*f`, gdzie `∫|f|²=1`, zwrócił `∫active ≈ 4`. Zaakceptowano również dwa identyczne orbitale obsadzone elektronami o jednakowym spinie oraz identyczny orbital rdzenia.
+
+   **Konsekwencja:** API zwraca pozornie poprawne gęstości dla nieprawidłowego modelu wyznacznikowego; sama normalizacja wektora stanu nie zapewnia liczby elektronów ani respektowania zakazu Pauliego.
+
+   **Poprawka:** sprawdzać macierz Grama całej bazy aktywnej i zamrożonej względem jednostkowej. Odrzucać nieortonormalne dane; dodać testy złej normy, powtórzonego orbitalu i nakładania rdzenia z przestrzenią aktywną.
+
+2. **[WAZNE] Orientacja `e_x/e_y` nie jest powiązana z osiami lokalnymi D26.**
+
+   **Dowód:** [nv_symmetry.py:50](/D:/Programming/Python/manim/manim-ssp/examples/nv_symmetry.py:50) wybiera N i kolejność C przez sortowanie sąsiadów; współczynniki ustala w [wierszu 65](/D:/Programming/Python/manim/manim-ssp/examples/nv_symmetry.py:65). Funkcja nie przyjmuje ani nie zwraca `LocalAxes`. Dla poprawnego układu `z: N→V`, `x` ku rzutowi C1, `y=z×x`, maksymalna różnica między działaniem na E a kartezjańskim blokiem `xy` wynosi `1.7320508076`. Po zmianie znaku `e_y` spada do `3.33e-16`.
+
+   **Konsekwencja:** scena korzystająca z takich osi D26 otrzyma przeciwną orientację składowej `y`. Zgodność współczynników z formułą Doherty’ego nie ustala jeszcze związku etykiet C1–C3 z zapisanym układem przestrzennym.
+
+   **Poprawka:** jawnie powiązać przykład z nazwanym układem D26, ustalić względem niego kolejność C oraz transformację partnerów E. Testować konkretne macierze działania w tych osiach.
+
+3. **[WAZNE] Bezwzględny próg Gram–Schmidta usuwa poprawne SALC po zmianie skali bazy.**
+
+   **Dowód:** [group_theory.py:337](/D:/Programming/Python/manim/manim-ssp/src/physics_manim/core/group_theory.py:337) przyjmuje kolumnę tylko dla `norm > 1e-12`. Po pomnożeniu wszystkich hybryd NV przez `1e-7` metryka pozostaje dodatnio określona, a rozkład nadal wynosi `{'A1': 2, 'E': 1}`. Jednak `salcs("A1")` i `salcs("E")` zwracają obie macierze `(4, 0)`.
+
+   **Konsekwencja:** wynik zależy od arbitralnej normalizacji wejściowych kombinacji liniowych. Funkcja milcząco gubi wszystkie stany mimo przyjęcia niezależnej bazy.
+
+   **Poprawka:** stosować próg względny wobec norm wejściowych wektorów bazowych w metryce S. Dodać test niezmienności wymiarów SALC przy wspólnym przeskalowaniu orbitali.
+
+4. **[WAZNE] Własna tablica charakterów nie wystarcza do obsługi dowolnej grupy wymaganej przez D22/F3.**
+
+   **Dowód:** [group_theory.py:159](/D:/Programming/Python/manim/manim-ssp/src/physics_manim/core/group_theory.py:159) dopasowuje klasy wyłącznie przez odcisk. Poprawne macierze C2v i jawnie dostarczona, poprawna tablica kończą się `ValueError: conjugacy class fingerprint is missing or ambiguous`: obie klasy odbić mają odcisk `(2, -1, 1, 1)`. Nie istnieje wejście pozwalające wskazać ich przyporządkowanie. Ograniczenie jest opisane, ale przeczy wymaganiu „dowolna grupa punktowa podana jako operacje + tablica”.
+
+   **Konsekwencja:** zwykłego przypadku C2v, np. symetrii cząsteczki wody, nie da się obsłużyć przez dostarczenie danych.
+
+   **Poprawka:** dopuścić jawne przyporządkowanie wyznaczonych klas do kolumn tablicy, walidowane względem sprzężenia i liczności. Automatyczny odcisk zachować dla jednoznacznych przypadków.
+
+5. **[DROBNE] Testy nie chronią deklarowanej konwencji faz.**
+
+   **Dowód:** [test_group_theory.py:124](/D:/Programming/Python/manim/manim-ssp/tests/test_group_theory.py:124) dzieli współczynniki przez współczynnik tego samego orbitalu, usuwając jego znak. [test_many_body.py:78](/D:/Programming/Python/manim/manim-ssp/tests/test_many_body.py:78) sprawdza podpisane współczynniki tylko dla `¹E_y`. Dwie osobne mutacje wykonane w pamięci — `e_x→−e_x` oraz `³E(x,m_s=0)→−³E(x,m_s=0)` — każda pozostawiła **43/43 testy zaliczone**. Źródło definiuje konkretne współczynniki w równaniu (3) i Tabeli 1. [Doherty i in.](https://arxiv.org/html/1008.5224)
+
+   **Konsekwencja:** testy własności spinowych i podprzestrzeni mogą przejść po utracie zgodności z przyjętą konwencją faz; nie dowodzą zgodności podpisanych stanów z tabelą.
+
+   **Poprawka:** sprawdzać podpisane współczynniki względem niezależnego wzorca źródłowego oraz fazy partnerów orbitalnych w ustalonych osiach.
+
+Weryfikacja rdzenia: **43 testy zaliczone**, z `-s --noconftest -p no:cacheprovider`; standardowe uruchomienie blokował brak zapisywalnego katalogu tymczasowego.
+
+Nie wykonałem renderów CE/LaTeX — zebrałem tylko 6 testów CE; ich wynik wizualny pozostaje niezweryfikowany. Pełny tekst źródła 5.48 eV był niedostępny (HTTP 403).
+
+### Co weszło do kodu i planu
+
+Wszystkie 5 przyjęte, z testami regresji:
+
+- **#1** `densities()` sprawdza macierz Grama orbitali aktywnych i zamrożonych na siatce
+  (`tolerance`, domyślnie 1e-2). Test: norma 4, ten sam orbital dwa razy, rdzeń w przestrzeni
+  aktywnej — błąd; poprawny przypadek daje 2 elektrony.
+- **#2** `examples/nv_symmetry.py` zwraca osie lokalne D26: początek w wakancji, z od N ku
+  wakancji, x ku C1 (najniższe ID), y = z × x. C2 to węgiel o y > 0, więc e_x i e_y
+  transformują się jak x i y. Test: dla każdej operacji D_E(g) = blok xy macierzy w tych
+  osiach (±1e-9), oś N–V niezmienna, fazy C1 > 0 w e_x, C2 > 0 w e_y.
+- **#3** Próg Grama–Schmidta względny (1e-10 · S_jj). Test: baza przeskalowana o 1e-7
+  daje te same wymiary SALC.
+- **#4** `PointGroup(class_names=...)`: jawne przypisanie klas tablicy, sprawdzane
+  względem sprzężenia, liczności, det i śladu. Odcisk zostaje dla przypadków jednoznacznych.
+  Test: C2v bez nazw — błąd z podpowiedzią, z nazwami — charaktery, złe nazwy — błąd.
+- **#5** Test wszystkich 14 stanów względem tabeli 1 przepisanej osobno (znaki każdego
+  wyznacznika, także globalne) oraz fazy partnerów E (#2).

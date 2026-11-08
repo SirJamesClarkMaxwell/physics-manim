@@ -4,10 +4,12 @@ Run: uv run python examples/nv_symmetry.py --mixing-angle-rad 0.3
 
 Convention: Doherty et al., New J. Phys. 13, 025019 (2011), section 2,
 Eq. (3), https://arxiv.org/abs/1008.5224: nitrogen-first orthogonalization,
-e_x proportional to 2c1-c2-c3 and e_y to c2-c3. Carbon labels follow stable
-site IDs; this fixes the E orientation and positive phases, rather than global
-Cartesian x/y. The subsequent A1 mixing is parameterized here by an explicit
-angle: a1'=cos(theta) a1(N)+sin(theta) a1(C),
+e_x proportional to 2c1-c2-c3 and e_y to c2-c3. The local axes (SPEC D26) fix the
+orientation: origin on the vacancy, z from N toward the vacancy, x toward C1 (the
+carbon with the lowest stable ID), y = z x x; C2 is the carbon with y > 0, so e_x and
+e_y transform as x and y in these axes. Phases: C1 positive in e_x, C2 in e_y.
+The subsequent A1 mixing is parameterized here by an explicit angle:
+a1'=cos(theta) a1(N)+sin(theta) a1(C),
 a1=-sin(theta) a1(N)+cos(theta) a1(C). The paper motivates mixing and the
 lower/gap labels, but supplies no universal mixing angle. No energies are fitted.
 """
@@ -20,6 +22,7 @@ from dataclasses import dataclass
 import numpy as np
 from ase.build import bulk
 
+from physics_manim.core.axes import LocalAxes, make_axes
 from physics_manim.core.group_theory import (
     OrbitalRepresentation,
     mix_salcs,
@@ -41,6 +44,7 @@ class NVSymmetry:
     grid: Grid
     representation: OrbitalRepresentation
     coefficients: np.ndarray
+    axes: LocalAxes
 
 
 def nv_symmetry(mixing_angle_rad: float) -> NVSymmetry:
@@ -51,6 +55,14 @@ def nv_symmetry(mixing_angle_rad: float) -> NVSymmetry:
     nitrogen = neighbours[0].id
     structure = base.with_vacancy(vacancy).with_substitution(nitrogen, "N")
     centre = np.array(structure.site(vacancy).position)
+
+    def toward(neighbour) -> np.ndarray:
+        return structure.bond_vector(vacancy, neighbour.id, neighbour.shift)
+
+    carbon = neighbours[1]  # C1: the lowest stable ID among the carbons
+    axes = make_axes("nv", centre, centre - toward(neighbours[0]), centre + toward(carbon))
+    c2, c3 = sorted(neighbours[2:], key=lambda n: -float(toward(n) @ np.array(axes.y)))
+    neighbours = [neighbours[0], carbon, c2, c3]
     orbitals = []
     for neighbour in neighbours:
         vector = structure.bond_vector(vacancy, neighbour.id, neighbour.shift)
@@ -74,6 +86,7 @@ def nv_symmetry(mixing_angle_rad: float) -> NVSymmetry:
         grid,
         representation,
         coefficients,
+        axes,
     )
 
 

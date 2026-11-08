@@ -183,3 +183,59 @@ def test_invalid_operators_states_and_fields():
     for field in (lambda p: 1, lambda p: np.full(grid.shape, np.nan)):
         with pytest.raises(ValueError, match="finite samples"):
             basis.densities([1, 0], (field,), grid)
+
+
+# --- review round 17 ------------------------------------------------------------------------------
+
+# Doherty et al. 2011, Table 1, written out again as signed occupations (a = a1, x = e_x,
+# y = e_y; + up, - down) in the order |a1 a1bar ex exbar ey eybar>: a guard on every phase.
+TABLE_ONE = {
+    ("3A2", "", 1): [(+1, "a+ a- x+ y+")],
+    ("3A2", "", 0): [(+1, "a+ a- x+ y-"), (+1, "a+ a- x- y+")],
+    ("3A2", "", -1): [(+1, "a+ a- x- y-")],
+    ("1E", "x", 0): [(+1, "a+ a- x+ x-"), (-1, "a+ a- y+ y-")],
+    ("1E", "y", 0): [(+1, "a+ a- x- y+"), (-1, "a+ a- x+ y-")],
+    ("1A1", "", 0): [(+1, "a+ a- x+ x-"), (+1, "a+ a- y+ y-")],
+    ("3E", "x", 1): [(+1, "a+ x+ y+ y-")],
+    ("3E", "y", 1): [(+1, "a+ x+ x- y+")],
+    ("3E", "x", 0): [(+1, "a+ x- y+ y-"), (+1, "a- x+ y+ y-")],
+    ("3E", "y", 0): [(+1, "a+ x+ x- y-"), (+1, "a- x+ x- y+")],
+    ("3E", "x", -1): [(+1, "a- x- y+ y-")],
+    ("3E", "y", -1): [(+1, "a- x+ x- y-")],
+    ("1E'", "x", 0): [(+1, "a+ x- y+ y-"), (-1, "a- x+ y+ y-")],
+    ("1E'", "y", 0): [(+1, "a+ x+ x- y-"), (-1, "a- x+ x- y+")],
+}
+
+
+def test_every_state_has_table_one_signs():
+    index = {"a+": 0, "a-": 1, "x+": 2, "x-": 3, "y+": 4, "y-": 5}
+    assert len(NV_STATES) == len(TABLE_ONE)
+    for state in NV_STATES:
+        terms = TABLE_ONE[(state.term, state.component, state.ms)]
+        expected = NV_BASIS.vector(
+            {
+                SlaterDeterminant(tuple(sorted(index[p] for p in occupied.split()))): sign
+                / np.sqrt(len(terms))
+                for sign, occupied in terms
+            }
+        )
+        np.testing.assert_allclose(state.vector, expected, atol=1e-12)
+
+
+def test_densities_need_orthonormal_orbitals():
+    grid = Grid.around([(0, 0, 0)], 5, 0.1)  # fine enough for 1s at Z = 1.5 (0.4 %)
+    from physics_manim.core.quantum_chem import AtomicOrbital
+
+    s, p = AtomicOrbital((0, 0, 0), 1, 0, 0, 1.5), AtomicOrbital((0, 0, 0), 2, 1, 1, 1.5)
+    twice = Orbital(((s, 2.0),))
+    one = DeterminantBasis(1, 1)
+    with pytest.raises(ValueError, match="orthonormal"):  # a norm of 4
+        one.densities([1, 0], (twice,), grid)
+    two = DeterminantBasis(2, 2)
+    up_up = two.vector({SlaterDeterminant((0, 2)): 1})
+    with pytest.raises(ValueError, match="orthonormal"):  # the same orbital twice
+        two.densities(up_up, (s, s), grid)
+    with pytest.raises(ValueError, match="orthonormal"):  # a core inside the active space
+        two.densities(up_up, (s, p), grid, frozen_core=(s,))
+    density = two.densities(up_up, (s, p), grid)
+    assert grid.integrate(density.active) == pytest.approx(2, abs=1e-2)

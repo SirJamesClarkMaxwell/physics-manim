@@ -176,12 +176,16 @@ class DeterminantBasis:
             gamma[p, q] += sign * state[i].conjugate() * state[j]
         return gamma
 
-    def densities(self, state, orbitals, grid: Grid, *, frozen_core=()) -> Densities:
+    def densities(
+        self, state, orbitals, grid: Grid, *, frozen_core=(), tolerance: float = 1e-2
+    ) -> Densities:
         """Evaluate coherent total/spin densities on an endpoint-inclusive grid.
 
         Orbitals are callables accepting points (...,3), or quantum_chem
         AtomicOrbital/Orbital records. No grid renormalization or orthogonalization
-        is performed. Frozen orbitals must be orthogonal to the active orbitals.
+        is performed. Active and frozen orbitals together must be orthonormal on the
+        grid: their Gram matrix within ``tolerance`` of the identity (a determinant of
+        non-orthonormal orbitals has neither the electron count nor Pauli's principle).
         """
         orbitals = tuple(orbitals)
         if len(orbitals) != self.n_orbitals:
@@ -202,9 +206,14 @@ class DeterminantBasis:
         def contract(matrix):
             return np.einsum("pq,p...,q...->...", matrix, fields.conj(), fields).real
 
+        core = [field(orbital) for orbital in frozen_core]
+        every = np.array([*fields, *core]).reshape(-1, *grid.shape)
+        gram = np.array([[grid.integrate(a.conj() * b) for b in every] for a in every])
+        if len(every) and np.abs(gram - np.eye(len(every))).max() > tolerance:
+            raise ValueError("active and frozen orbitals must be orthonormal on the grid")
         up, down = gamma[::2, ::2], gamma[1::2, 1::2]
         active = contract(up + down)
         full = active.copy()
-        for orbital in frozen_core:
-            full += 2 * abs(field(orbital)) ** 2
+        for values in core:
+            full += 2 * abs(values) ** 2
         return Densities(active, full, contract(up - down))
