@@ -381,7 +381,7 @@ def add_axes(config: SceneConfig, how: str = "global", ids=(), point=None) -> Sc
         axes = LocalAxes(name, tuple(float(x) for x in point))
     elif how == "vacancy":
         centre = _centroid(config, ids)
-        vacancies = [s for s in structure.sites if s.is_vacancy and s.id not in ids]
+        vacancies = [s for s in structure.sites if s.is_vacancy]
         if not vacancies:
             raise ValueError("the structure has no vacancy")
         nearest = min(vacancies, key=lambda s: np.linalg.norm(np.subtract(s.position, centre)))

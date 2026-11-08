@@ -43,7 +43,8 @@ class LocalAxes:
             where = f"axes.{self.name}.{field_name}"
             object.__setattr__(self, field_name, _vector(getattr(self, field_name), where))
         rows = self.matrix()
-        if not np.allclose(rows @ rows.T, np.eye(3), atol=TOLERANCE) or np.linalg.det(rows) < 0:
+        gap = np.abs(rows @ rows.T - np.eye(3)).max()
+        if not gap <= TOLERANCE or np.linalg.det(rows) < 0:
             raise ValueError(f"axes.{self.name}: x, y, z must be right-handed and orthonormal")
 
     def matrix(self) -> np.ndarray:
@@ -124,7 +125,7 @@ def axes_from_dict(data: dict) -> LocalAxes:
         raise ValueError("axes: an entry has no name")
     defaults = LocalAxes("_")
     return LocalAxes(
-        str(data["name"]),
+        data["name"],
         data.get("origin", defaults.origin),
         data.get("x", defaults.x),
         data.get("y", defaults.y),

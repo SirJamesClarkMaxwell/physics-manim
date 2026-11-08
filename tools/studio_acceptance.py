@@ -13,6 +13,7 @@ import sys
 args = sys.argv[1:]
 sys.argv = sys.argv[:1]  # manimgl reads the command line when it is imported
 
+import time
 from pathlib import Path
 
 import ase.io
@@ -367,10 +368,10 @@ def main(out: Path, kind: str) -> int:
         ctx.yield_(2)
 
         def settled() -> None:
-            for _ in range(120):
-                if not view.moving:
-                    return
+            end = time.perf_counter() + 3.0  # a transition takes 0.2 s
+            while view.moving and time.perf_counter() < end:
                 ctx.yield_(1)
+            expect(not view.moving, "the camera transition ended")
 
         def forward() -> np.ndarray:
             return -view.frame.get_orientation().as_matrix()[:, 2]
@@ -440,6 +441,18 @@ def main(out: Path, kind: str) -> int:
         ctx.key_press(int(imgui.Key.z) | int(imgui.Key.mod_ctrl))
         ctx.yield_(2)
         expect(np.allclose(document.config.axes[0].z, toward), "Ctrl+Z: z back")
+        name = document.config.axes[0].name
+        aim = next(s.id for s in model.sites if s.id not in (first, second))
+        studio.axes, studio.selection = name, {aim}  # the axes and a site: aim at the site
+        ctx.yield_(2)
+        ctx.item_click("Properties/**/z toward selection")
+        ctx.yield_(3)
+        origin = np.asarray(document.config.axes[0].origin)
+        wanted = unit(np.subtract(model.site(aim).position, origin))
+        expect(np.allclose(document.config.axes[0].z, wanted), f"z toward site {aim}")
+        ctx.key_press(int(imgui.Key.z) | int(imgui.Key.mod_ctrl))
+        ctx.yield_(2)
+        studio.selection = set()
         ctx.mouse_move_to_pos(imgui.ImVec2(x0 + width / 2, y0 + height / 2))
         ctx.yield_(1)
         ctx.key_press(imgui.Key._3)  # with local axes: along their z

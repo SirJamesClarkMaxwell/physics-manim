@@ -42,6 +42,28 @@ HOVERED = imgui.ImVec4(1.0, 1.0, 1.0, 0.6)
 CONFIG_FILTER = ["Scene config", "*.yaml *.yml"]
 
 
+ARROWS = {  # arrow key -> (right, up) step of the camera (Defect-Studio's orbit keys)
+    imgui.Key.left_arrow: (-1, 0),
+    imgui.Key.right_arrow: (1, 0),
+    imgui.Key.up_arrow: (0, 1),
+    imgui.Key.down_arrow: (0, -1),
+}
+
+
+def _only(io, ctrl: bool = False, shift: bool = False, alt: bool = False) -> bool:
+    """The modifiers held are exactly these."""
+    return (io.key_ctrl, io.key_shift, io.key_alt) == (ctrl, shift, alt)
+
+
+def _edited(old, new, digits: int = 4) -> tuple:
+    """A three-field drag's result: the fields the user moved, rounded; the others exactly
+    as they were (ImGui hands back float32 copies of all three)."""
+    return tuple(
+        round(float(b), digits) if abs(float(b) - a) > 1e-5 * max(1.0, abs(a)) else a
+        for a, b in zip(old, new)
+    )
+
+
 def _u32(color: imgui.ImVec4) -> int:
     return imgui.color_convert_float4_to_u32(color)
 
@@ -229,44 +251,53 @@ class Studio:
         if io.want_text_input or self.pending is not None:
             return
         key, K = imgui.is_key_pressed, imgui.Key
-        if io.key_ctrl and key(K.z):
+        if io.key_ctrl and not io.key_alt and key(K.z):
             document.commit()
             document.redo() if io.key_shift else document.undo()
-        elif io.key_ctrl and key(K.y):
+        elif _only(io, ctrl=True) and key(K.y):
             document.commit()
             document.redo()
-        elif io.key_ctrl and key(K.s):
+        elif _only(io, ctrl=True) and key(K.s):
             self.save()
-        elif io.key_ctrl and key(K.a, False):
+        elif _only(io) and key(K.f12, False):
+            self.export_png()
+
+    def keys_free(self) -> bool:
+        """No text being typed, no question pending, no widget in use, no popup open."""
+        return not imgui.get_io().want_text_input and self.pending is None and self.view_free()
+
+    def scene_keys(self, in_view: bool) -> None:
+        """Defect-Studio's selection and tool keys, with exactly these modifiers; called by
+        the view (and its navigation keys) or the outliner while it has the focus:
+        Ctrl+A all, H hide, Alt+H show all, Delete, I invert, Shift+A add, T/B/C tools, Esc."""
+        io, K = imgui.get_io(), imgui.Key
+
+        def key(name) -> bool:
+            return imgui.is_key_pressed(name, False)
+
+        if _only(io, ctrl=True) and key(K.a):
             self.selection = self.drawn_sites()
-        elif io.key_ctrl:
-            pass  # no other Ctrl shortcut here; Ctrl + click and drag modes stay free
-        elif key(K.h, False) and io.key_alt:
+        elif _only(io, alt=True) and key(K.h):
             self.act(edits.set_visible, [s.id for s in self.model()[0].sites], True)
             self.hidden_axes = set()
-        elif key(K.h, False) and not io.key_shift:
+        elif _only(io) and key(K.h):
             self.hide_selected()
-        elif key(K.delete, False):
+        elif _only(io) and key(K.delete):
             self.delete_selected()
-        elif key(K.i, False):
+        elif _only(io) and key(K.i):
             self.selection = self.drawn_sites() - self.selection
-        elif key(K.a, False) and io.key_shift and not io.key_alt:
+        elif _only(io, shift=True) and key(K.a):
             self.want_add = True
-        elif io.key_shift or io.key_alt:
-            if self.view is not None and self.view_focused and self.view_free():
-                self.view_keys(io)
-        elif key(K.t, False) or key(K.b, False) or key(K.c, False):
-            self.tool = "select" if key(K.t, False) else "box" if key(K.b, False) else "circle"
+        elif _only(io) and (key(K.t) or key(K.b) or key(K.c)):
+            self.tool = "select" if key(K.t) else "box" if key(K.b) else "circle"
             self.box_start = None
-        elif key(K.escape):
+        elif _only(io) and key(K.escape):
             if self.tool != "select":
                 self.tool, self.box_start = "select", None
             else:
                 self.selection, self.bond_selection, self.volume = set(), set(), None
                 self.axes = None
-        elif key(K.f12, False):
-            self.export_png()
-        elif self.view is not None and self.view_focused and self.view_free():
+        elif in_view and self.view is not None:
             self.view_keys(io)
 
     def view_free(self) -> bool:
@@ -286,45 +317,41 @@ class Studio:
     def view_keys(self, io) -> None:
         """Defect-Studio's view keys: 1/2/3 look along a/b/c (along local x/y/z when there are
         local axes; Shift: a/b/c always), Alt + 1/2/3 along a*/b*/c*; arrows orbit by the step
-        (Alt: while held), Home/End/PageUp/PageDown by 90°; Q/E roll; Shift + arrows pan;
-        = and - zoom; the full stop centres on the selection."""
+        (Alt: while held), Home/End/PageUp/PageDown by 90°; Q/E roll (Alt: while held);
+        Shift + arrows pan; = and - zoom; the full stop centres on the selection."""
         view, K = self.view, imgui.Key
 
         def key(name) -> bool:
             return imgui.is_key_pressed(name, False)
 
+        plain, shift, alt = _only(io), _only(io, shift=True), _only(io, alt=True)
         for n, number in enumerate((K._1, K._2, K._3)):
-            if key(number) and not (io.key_shift and io.key_alt):
-                local = self.local_axes() is not None and not (io.key_shift or io.key_alt)
-                which = "xyz"[n] if local else "abc"[n] + ("*" if io.key_alt else "")
-                self.look_along(which)
+            if key(number) and (plain or shift or alt):
+                local = plain and self.local_axes() is not None
+                self.look_along("xyz"[n] if local else "abc"[n] + ("*" if alt else ""))
                 return
         step = self.rotation_step
-        arrows = {K.left_arrow: (-1, 0), K.right_arrow: (1, 0), K.up_arrow: (0, 1),
-                  K.down_arrow: (0, -1)}  # fmt: skip
-        for arrow, (right, up) in arrows.items():
-            if io.key_shift and not io.key_alt and key(arrow):
-                _, _, width, height = self.view_box
-                view.pan_by(-right * self.pan_step / width, up * self.pan_step / height)
-            elif io.key_alt and not io.key_shift and imgui.is_key_down(arrow):
+        for arrow, (right, up) in ARROWS.items():
+            if alt and imgui.is_key_down(arrow):
                 view.settle()
                 turn(view.frame, right * step, up * step)
-            elif not (io.key_shift or io.key_alt) and key(arrow):
+            elif shift and key(arrow):
+                _, _, width, height = self.view_box
+                view.pan_by(-right * self.pan_step / width, up * self.pan_step / height)
+            elif plain and key(arrow):
                 view.orbit_by(right * step, up * step)
-        if io.key_shift or (io.key_alt and not any(map(imgui.is_key_down, (K.q, K.e)))):
+        for name, sign in ((K.q, 1), (K.e, -1)):
+            if alt and imgui.is_key_down(name):
+                view.settle()
+                turn(view.frame, roll_degrees=sign * step)
+            elif plain and key(name):
+                view.roll_by(sign * step)
+        if not plain:
             return
         quarter = {K.home: (-90, 0), K.end: (90, 0), K.page_up: (0, 90), K.page_down: (0, -90)}
         for name, (right, up) in quarter.items():
             if key(name):
                 view.orbit_by(right, up)
-        for name, sign in ((K.q, 1), (K.e, -1)):
-            if io.key_alt and imgui.is_key_down(name):
-                view.settle()
-                turn(view.frame, roll_degrees=sign * step)
-            elif not io.key_alt and key(name):
-                view.roll_by(sign * step)
-        if io.key_alt:
-            return
         if key(K.equal) or key(K.keypad_add):
             view.zoom_by(1)
         elif key(K.minus) or key(K.keypad_subtract):
@@ -523,7 +550,12 @@ class Studio:
         )
         if hovered and imgui.is_mouse_released(1) and not imgui.is_mouse_drag_past_threshold(1):
             self.want_add = True  # Defect-Studio: right click > Add
-        self.keep_awake(view.moving)
+        io = imgui.get_io()
+        if self.view_focused and self.keys_free():
+            self.scene_keys(in_view=True)
+        held = io.key_alt and self.view_focused
+        held = held and any(map(imgui.is_key_down, (*ARROWS, imgui.Key.q, imgui.Key.e)))
+        self.keep_awake(view.moving or held)
         draw = imgui.get_window_draw_list()
         end = imgui.ImVec2(corner.x + width, corner.y + height)
         tint = _u32(imgui.ImVec4(0.45, 0.45, 0.45, 1) if stale else imgui.ImVec4(1, 1, 1, 1))
@@ -615,7 +647,7 @@ class Studio:
         point = np.array([mouse.x, mouse.y])
         for name, screen in self.axes_lines():
             if np.linalg.norm(point - screen[0]) <= 8.0 or any(
-                _polyline_distance(point, screen[[0, k]]) <= OUTLINE_PICK for k in (1, 2, 3)
+                _polyline_distance(point, screen[[0, k]]) <= OUTLINE_PICK for k in range(1, 7)
             ):
                 return ("axes", name)
         for name, polylines in self.outlines():
@@ -1120,6 +1152,9 @@ class Studio:
     def outliner(self) -> None:
         if self.document is None:
             return
+        focused = imgui.is_window_focused(imgui.FocusedFlags_.root_and_child_windows)
+        if focused and self.keys_free():
+            self.scene_keys(in_view=False)
         structure, sheet = self.model()
         groups: dict[str, list] = {}
         for site in structure.sites:
@@ -1198,6 +1233,11 @@ class Studio:
         structure, sheet = self.model()
         ids = {s.id for s in structure.sites}
         chosen = sorted(self.selection & ids)
+        axes = [a for a in self.document.config.axes if a.name == self.axes]
+        if axes:  # first: aiming the axes at the selected sites needs both
+            self.axes_editor(axes[0])
+            if not chosen:
+                return
         if not chosen:
             if self.bond_selection:
                 self.bond_properties()
@@ -1207,10 +1247,6 @@ class Studio:
                 )
                 if volume is not None:
                     self.volume_editor(volume)
-            elif self.axes is not None:
-                found = [a for a in self.document.config.axes if a.name == self.axes]
-                if found:
-                    self.axes_editor(found[0])
             else:
                 imgui.text_disabled(
                     "Click an atom, a bond, a volume's edge or local axes in the view."
@@ -1273,7 +1309,7 @@ class Studio:
             "origin (Å)", list(axes.origin), 0.01, -1e4, 1e4, "%.3f"
         )
         if changed:
-            moved = replace(axes, origin=tuple(round(x, 4) for x in origin))
+            moved = replace(axes, origin=_edited(axes.origin, origin))
             self.act(edits.set_axes, name, moved, preview=f"{name} origin")
         degrees = self.euler_draft if self.euler_draft is not None else list(axes.euler())
         changed, degrees = imgui.drag_float3("rotation (deg)", degrees, 0.5, -360, 360, "%.1f")

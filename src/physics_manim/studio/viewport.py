@@ -431,8 +431,8 @@ class Viewport:
         self.go(lambda frame: turn(frame, right_degrees, up_degrees))
 
     def roll_by(self, degrees: float) -> None:
-        """Turn the camera about its line of sight (Defect-Studio's Q/E; positive: the camera
-        turns counter-clockwise, the picture clockwise)."""
+        """Turn the camera about its line of sight (Defect-Studio's Q/E): positive degrees
+        about the forward direction, as DS's ``Roll`` (screen up leans toward screen right)."""
         self.go(lambda frame: turn(frame, roll_degrees=degrees))
 
     def pan_by(self, dx: float, dy: float) -> None:
@@ -463,9 +463,10 @@ class Viewport:
 def turn(frame, right_degrees: float = 0.0, up_degrees: float = 0.0, roll_degrees=0.0):
     """Orbit the camera ``frame`` about its centre, relative to the screen (Defect-Studio's
     ``RendererViewCamera::Orbit`` and ``Roll``, without its pitch limit): right about the screen's
-    vertical, then up about its horizontal, then a roll about the line of sight."""
+    vertical, then up about its horizontal, then a roll about the line of sight looking forward
+    (into the screen), the sense of Defect-Studio's Q."""
     matrix = frame.get_orientation().as_matrix()  # columns: screen right, up, out in the scene
-    for axis, degrees in ((1, right_degrees), (0, -up_degrees), (2, roll_degrees)):
+    for axis, degrees in ((1, right_degrees), (0, -up_degrees), (2, -roll_degrees)):
         if degrees:
             step = Rotation.from_rotvec(np.radians(degrees) * matrix[:, axis])
             matrix = step.as_matrix() @ matrix

@@ -1126,3 +1126,102 @@ def test_orbital_parts_are_taken_over_and_repainted(poscar):
     other = doc.set_style(recoloured, "species", ["C"], radius=0.4)
     fourth = Structure.from_config(other, reuse=Structure.from_config(recoloured))
     assert fourth.orbitals["sp3 @1->0"].positive.has_points()  # a site edit keeps the orbital
+
+
+# --- F6d, review round 15 -------------------------------------------------------------------------
+
+
+def test_q_rolls_as_defect_studio(view):
+    """DS Roll(+): about the forward direction; looking along +y with z up, screen up leans
+    toward screen right (+x)."""
+    view.look_toward((0.0, 1.0, 0.0), animate=False)
+    assert np.allclose(view.frame.get_orientation().as_matrix()[:, 0], (1, 0, 0))
+    view.roll_by(10.0)
+    view.settle()
+    turned = np.radians(10.0)
+    assert np.allclose(_up(view), (np.sin(turned), 0, np.cos(turned)), atol=1e-9)
+    view.roll_by(-10.0)
+    view.settle()
+    assert np.allclose(_up(view), (0, 0, 1), atol=1e-9)
+
+
+def test_axes_from_a_selection_holding_the_vacancy(xyz):
+    document = Document.open(xyz)  # water: O 0, H 1, H 2
+    config = doc.make_vacancies(document.config, [1, 2])
+    model = config.structure()
+    axes = doc.add_axes(config, "vacancy", [1, 0]).axes[0]  # the selection holds vacancy 1
+    centre = np.mean([model.site(i).position for i in (1, 0)], axis=0)
+    nearest = min((1, 2), key=lambda i: np.linalg.norm(np.subtract(model.site(i).position, centre)))
+    assert np.allclose(axes.origin, model.site(nearest).position)
+    with pytest.raises(ValueError, match="two different points"):
+        doc.add_axes(config, "vacancy", [1])  # the vacancy itself: no direction
+
+
+def test_axes_tolerance_is_absolute_and_names_are_strings():
+    LocalAxes("ok", x=(1.0 + 4e-7, 0, 0))
+    with pytest.raises(ValueError, match="orthonormal"):
+        LocalAxes("off", x=(1.000003, 0, 0))  # R R^T - I = 6e-6
+    from physics_manim.core.axes import axes_from_dict
+
+    for name in (None, False, 42):
+        with pytest.raises(ValueError, match="name"):
+            axes_from_dict({"name": name})
+
+
+def test_edited_drag_keeps_the_untouched_fields():
+    from physics_manim.studio.app import _edited
+
+    old = (0.123456789, 1.234567891, 2.345678912)
+    dragged = np.float32([0.2, 1.234567891, 2.345678912])  # ImGui's float copies
+    assert _edited(old, dragged) == (0.2, old[1], old[2])
+
+
+def test_png_export_ends_the_transition_and_restores_the_camera(poscar, tmp_path, monkeypatch):
+    from PIL import Image
+
+    from physics_manim.studio import viewport as module
+    from physics_manim.studio.app import FILM_SIZE, Studio
+
+    clock = [10.0]
+    monkeypatch.setattr(module.time, "perf_counter", lambda: clock[0])
+    studio = Studio()
+    studio.open(str(poscar))
+    folder = tmp_path / "project"
+    folder.mkdir()
+    studio.document.path = folder / "scene.yaml"  # the config elsewhere than its source
+    camera = Camera(**film_camera())
+    sizes = []
+    camera.resize = lambda w, h: sizes.append((w, h))  # SharedCamera's: the FBO's size
+    studio.view = Viewport(camera)
+    studio.view.show(studio.document.config)
+    studio.view.look_toward((1.0, 0.0, 0.0), animate=False)
+    studio.view.look_toward((0.0, 1.0, 0.0))  # mid-way when F12 comes
+    clock[0] += module.TRANSITION / 2
+    studio.view.advance()
+    centre, height = studio.view.frame.get_center().copy(), studio.view.frame.get_height()
+    studio.export_png()
+    assert not studio.view.moving and np.allclose(_out(studio.view), (0, -1, 0))  # the target
+    assert sizes == [FILM_SIZE, tuple(camera.default_pixel_shape)]  # film size, then back
+    assert np.allclose(studio.view.frame.get_center(), centre)
+    assert studio.view.frame.get_height() == pytest.approx(height)
+    saved = list(folder.glob("*.png"))
+    assert [p.name for p in saved] == ["scene-view-1.png"] and not list(poscar.parent.glob("*.png"))
+    assert np.asarray(Image.open(saved[0])).shape[:2] == FILM_SIZE[::-1]
+
+
+def test_a_click_on_a_negative_half_axis_selects_the_axes(view, poscar):
+    from imgui_bundle import imgui
+
+    from physics_manim.studio.app import Studio
+
+    studio = Studio()
+    studio.open(str(poscar))
+    studio.act(doc.add_axes, "global", [0])
+    studio.view = view
+    view.show(studio.document.config)
+    view.home()
+    width, height = view.camera.get_pixel_shape()
+    studio.view_box = (0.0, 0.0, float(width), float(height))
+    name, screen = studio.axes_lines()[0]
+    middle = (screen[0] + screen[4]) / 2  # half-way along -x
+    assert studio.hit_at(imgui.ImVec2(*middle)) == ("axes", name)

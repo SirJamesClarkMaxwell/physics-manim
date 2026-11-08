@@ -1512,3 +1512,142 @@ już według poprawionego planu, a testy w `tests/test_studio.py` sprawdzają ka
 - **#13** PNG to obraz manimgl 1920×1080 bez nakładek, zapisany po zakończeniu przejścia,
   pod nazwą `<config>-view-<n>.png`, bez nadpisywania. Test: wymiary, treść, brak
   nadpisania, kamera bez zmian.
+
+## Runda 15 — codex, 2026-11-08: kod F6d
+
+Recenzent: `codex exec -s read-only`. Zakres: commit becd4e7 (nawigacja DS, osie kryształu
+i lokalne, skróty, pasek, PNG; testy, akceptacja, profil). Odpowiedź poniżej bez zmian.
+
+Numery linii odnoszą się do **becd4e7**, bez późniejszych zmian w katalogu roboczym.
+
+1. **[KRYTYCZNE] Profiler może skasować istniejący config.**
+
+   **Dowód:** `tools/studio_profile.py:65–66,244–248` zapisuje pod przewidywalną nazwą `<stem>-big.yaml`, a następnie bezwarunkowo ją usuwa. Próba z zamockowanym startem runnera potwierdziła sekwencję `save → wyjątek → unlink`.
+   
+   **Konsekwencja:** istniejący plik użytkownika zostaje nadpisany i usunięty, również po nieudanym uruchomieniu okna. Samo nadpisywanie istniało wcześniej; commit dodaje usuwanie.
+   
+   **Poprawka:** tworzyć plik tymczasowy o unikalnej nazwie obok źródła i usuwać wyłącznie ten utworzony przez daną próbę.
+
+2. **[WAZNE] Q/E obracają w przeciwną stronę niż DS; test tego nie wykrywa.**
+
+   **Dowód:** `studio/app.py:315–320` przekazuje dla Q dodatni kąt, a `studio/viewport.py:467–470` obraca wokół `out`. DS przekazuje dla Q dodatni kąt (`RendererLayer.cpp:1539–1541`), lecz obraca wokół `forward = -out` (`RendererViewCamera.cpp:327–338`). Dla 10° otrzymałem górę ekranu `(-0.173648,0.984808,0)` zamiast `(0.173648,0.984808,0)`. Odwrócenie wyłącznie znaku rolki nadal przechodzi `test_steps_turn_about_the_screen_axes`.
+   
+   **Konsekwencja:** Q/E, Alt+Q/E i przyciski rolki mają odwrotną semantykę względem wzorca.
+   
+   **Poprawka:** uzgodnić znak wspólnej operacji rolki z DS. Testować pełną oczekiwaną macierz dla obu znaków, również po wcześniejszym obrocie kamery.
+
+3. **[WAZNE] Celowanie osi w zaznaczenie jest niedostępne z interfejsu.**
+
+   **Dowód:** `studio/app.py:1193–1206` wywołuje `axes_editor` tylko bez zaznaczonych site’ów. Wtedy `:1281–1288` wyłącza oba przyciski celowania. Próba wywołania panelu potwierdziła: puste zaznaczenie pokazuje wyłączony edytor; `{1}` całkowicie go pomija.
+   
+   **Konsekwencja:** „z toward selection” i „x toward selection” nie dają się użyć. Dodanie site’ów przez Ctrl/Shift nie pomaga.
+   
+   **Poprawka:** udostępnić edytor aktywnych osi także przy zaznaczeniu site’ów. Dodać test rzeczywistej ścieżki panelu i wykonania celowania.
+
+4. **[WAZNE] Blokada fokusu i popupów obejmuje tylko część skrótów.**
+
+   **Dowód:** `studio/app.py:235–263` obsługuje Ctrl+A, H, Delete, I, Shift+A i narzędzia przed sprawdzeniem `view_focused`/`view_free`. Próby potwierdziły H przy braku fokusu, Shift+A przy zablokowanym widoku, Shift+I odwracające zaznaczenie oraz Alt+Shift+H pokazujące wszystko. Alt+Delete wykonuje usuwanie; Shift+Esc zostaje przechwycony przez wcześniejszą gałąź modyfikatorów.
+   
+   **Konsekwencja:** operacje dokumentu i zaznaczenia uruchamiają się podczas pracy w innych panelach lub popupach. Dokładne kombinacje z planu nie są egzekwowane.
+   
+   **Poprawka:** objąć skróty widoku wspólną bramką i jawnie sprawdzać komplet modyfikatorów. Routing wykonywać na aktualnym stanie widoku, zamiast polegać wyłącznie na `view_focused` zapisanym poprzednią klatkę (`:514–516`).
+
+5. **[WAZNE] Dodawanie osi pomija najbliższą wakancję, jeżeli jest zaznaczona.**
+
+   **Dowód:** `studio/document.py:383–387` filtruje wakancje przez `s.id not in ids`. Na `water.xyz`, po utworzeniu wakancji 0, zaznaczenie `[0,1]` daje „the structure has no vacancy”, mimo poprawnego, niezerowego kierunku. Przy dodatkowej wakancji 2 wybiera ją w odległości **1.183 Å**, pomijając wakancję 0 odległą o **0.484 Å**.
+   
+   **Konsekwencja:** polecenie odmawia działania albo zapisuje początek na niewłaściwej wakancji.
+   
+   **Poprawka:** wybierać spośród wszystkich wakancji zgodnie z planem. Zbieżność początku i celu pozostawić walidacji `make_axes`. Dodać przypadek mieszanego zaznaczenia oraz remis.
+
+6. **[WAZNE] Walidacja nie dotrzymuje kontraktu D26.**
+
+   **Dowód:** `core/axes.py:46` pozostawia domyślne `rtol` w `np.allclose`. `LocalAxes("a", x=(1.000003,0,0))` zostaje przyjęte przy błędzie `R·Rᵀ−I ≈ 6.000009e-6`, przekraczającym ustalone `1e-6`. Ponadto `:127` zamienia YAML-owe `null`, `false` i liczby na nazwy `"None"`, `"False"` i `"42"`, choć konstruktor odrzuca te same wartości.
+   
+   **Konsekwencja:** biblioteka przyjmuje niepoprawne układy, a YAML i Python mają różne zasady walidacji.
+   
+   **Poprawka:** ustawić `rtol=0` i przekazywać nazwę bez `str()`. Dodać test granicy tolerancji oraz nazw o niewłaściwym typie.
+
+7. **[WAZNE] Ciągły obrót nie utrzymuje aktywnego renderowania.**
+
+   **Dowód:** `studio/app.py:304–306,316–318` wykonuje ciągły obrót bez przejścia, więc `view.moving` pozostaje `False`. Do `keep_awake` trafia wyłącznie ta flaga (`:519`). Próba Alt+Right pozostawiła `enable_idling=True`. Profiler wyłącza idling globalnie (`tools/studio_profile.py:70`), więc tego przypadku nie bada.
+   
+   **Konsekwencja:** przy trzymanym klawiszu bez kolejnych zdarzeń wejściowych runner może przejść do idle; obrót zwalnia i przestaje być płynny.
+   
+   **Poprawka:** uwzględnić trzymany skrót ciągłego ruchu w warunku podtrzymania renderowania. Sprawdzić przywrócenie ustawienia po puszczeniu klawisza i utracie fokusu, z idlingiem włączonym.
+
+8. **[WAZNE] Test eksportu przepuszcza usunięcie `settle()` i pomija ścieżkę `SharedCamera.resize`.**
+
+   **Dowód:** `tests/test_studio.py:969–980` eksportuje po `home()`, bez aktywnego przejścia, używa zwykłej `Camera` i sprawdza tylko orientację. Acceptance również czeka na zakończenie ruchu przed F12 (`tools/studio_acceptance.py:444–448`), a potem akceptuje dowolny istniejący PNG o właściwym rozmiarze.
+   
+   **Konsekwencja:** regresje kończenia przejścia, przywracania FBO, środka lub skali kamery mogą przejść oba sprawdzenia.
+   
+   **Poprawka:** eksportować w połowie przejścia z kamery o innym rozmiarze niż film. Sprawdzać cel przejścia, pełny stan kamery, przywrócony rozmiar FBO oraz dokładnie jeden nowy plik w folderze configu innym niż folder źródła.
+
+9. **[DROBNE] Edycja jednej współrzędnej początku zmienia pozostałe.**
+
+   **Dowód:** `studio/app.py:1265–1270` zaokrągla wszystkie trzy wartości przez `round(x,4)`. Dla początku `(0.123456789,1.234567891,2.345678912)` zmiana wyłącznie x zmienia również y o `3.2109e-5 Å` i z o `2.1088e-5 Å`.
+   
+   **Konsekwencja:** panel zapisuje niezamówioną zmianę położenia, także dla początku wyznaczonego dokładnie z pozycji site’u.
+   
+   **Poprawka:** zachowywać oryginalne wartości nieedytowanych składowych; formatowanie ograniczyć do wyświetlania.
+
+10. **[DROBNE] Narysowane ujemne półosie nie są wybieralne.**
+
+    **Dowód:** `studio/app.py:609–611` sprawdza tylko odcinki do punktów 1–3, podczas gdy `draw_axes` rysuje też punkty 4–6. Próba kliknięcia w środek ujemnej półosi x zwróciła site znajdujący się pod nią.
+    
+    **Konsekwencja:** kliknięcie widocznej osi może zaznaczyć atom lub obszar, wbrew ustalonemu pierwszeństwu osi.
+    
+    **Poprawka:** uwzględnić wszystkie sześć odcinków w `hit_at`.
+
+11. **[DROBNE] Oczekiwanie acceptance zależy od szybkości maszyny.**
+
+    **Dowód:** `tools/studio_acceptance.py:368–372` czeka maksymalnie 120 klatek, podczas gdy przejście trwa 0,2 sekundy zegara rzeczywistego. Przy kontrolowanym kroku 1 ms po 120 klatkach przejście nadal trwało; helper kończy oczekiwanie bez zgłoszenia przekroczenia limitu.
+    
+    **Konsekwencja:** szybsza maszyna może oblać poprawną implementację.
+    
+    **Poprawka:** czekać na warunek z limitem czasu rzeczywistego i jawnie zgłaszać jego przekroczenie.
+
+12. **[DROBNE] Profiler usuwa niewłaściwe osie, gdy config już je zawiera.**
+
+    **Dowód:** `tools/studio_profile.py:155,168` dodaje układ z automatyczną nazwą, ale usuwa zawsze `"axes"`. Przy istniejącym `"axes"` nowy układ otrzyma nazwę `"axes 2"`.
+    
+    **Konsekwencja:** dalsze fazy mierzą zmienioną scenę: oryginalny układ znika, a pomiarowy pozostaje.
+    
+    **Poprawka:** zapamiętać nazwę rzeczywiście dodanego układu i usunąć właśnie jego.
+
+Uruchomiłem 3 testy pytest oraz próby bez okna obejmujące geometrię, mutacje znaków, Slerp, cache przejścia, YAML i eksport przez kamerę z mechanizmem `SharedCamera.resize`. Cache dyskowy ManimGL zastąpiłem w tych procesach pamięciowym.
+
+Nie uruchamiałem okien, acceptance ani profilu GPU; pełny pytest blokuje brak możliwości zapisu plików tymczasowych. Nie zmieniałem plików projektu.
+
+### Co weszło do kodu i planu
+
+Wszystkie 12 przyjęte. Testy regresji są w `tests/test_studio.py` (#2, #5, #6, #8, #9, #10
+padają na kodzie sprzed poprawek), a akceptacja w oknie przeszła na POSCAR (72 kroki) i XYZ
+(67):
+
+- **#1** Profil `--big` zapisuje config do własnego pliku tymczasowego obok źródła
+  (`mkstemp`) i usuwa tylko ten plik. Nazwa użytkownika `*-big.yaml` nie jest już używana.
+- **#2** Rolka jak w DS: dodatni kąt wokół kierunku patrzenia (−out). Test sprawdza pełny
+  kierunek góry ekranu w obie strony.
+- **#3** Edytor osi jest widoczny także przy zaznaczonych site'ach (najpierw osie, potem
+  site'y), więc „z/x toward selection” działa. Akceptacja: osie i jeden site, klik, z
+  wskazuje site.
+- **#4** Skróty sceny (Ctrl+A, H, Alt+H, Delete, I, Shift+A, T/B/C, Esc) i widoku działają
+  tylko w ramce widoku albo outlinera, które mają fokus w tej klatce, bez aktywnego widżetu
+  i popupu, z dokładnie wymaganymi modyfikatorami (`_only`). Globalne zostają tylko
+  Ctrl+Z/Y/S i F12.
+- **#5** Osie „wakancja → zaznaczenie” wybierają spośród wszystkich wakancji, także
+  zaznaczonych; sama wakancja daje błąd `make_axes`. Test na wodzie z dwiema wakancjami.
+- **#6** Tolerancja D26 bez `rtol` (‖R·Rᵀ − I‖max ≤ 1e-6); nazwa z YAML przekazywana bez
+  `str()`, więc `null`, `false` i liczby są odrzucane jak w konstruktorze.
+- **#7** Trzymany Alt + strzałka albo Q/E przy fokusie widoku wyłącza usypianie (jak
+  przejście); po puszczeniu wraca ustawienie runnera.
+- **#8** Test eksportu: F12 w połowie przejścia (cel osiągnięty), kamera z `resize` (FBO
+  w rozmiarze filmu, potem z powrotem), środek i wysokość bez zmian, dokładnie jeden plik
+  w folderze configu innym niż folder źródła.
+- **#9** Przeciągnięcie trzech pól zmienia tylko pola ruszone (`_edited`); pozostałe zostają
+  dokładnie, bez kopii float32 z ImGui.
+- **#10** Wybór obejmuje też ujemne półosie; test z kliknięciem w środek −x.
+- **#11** Akceptacja czeka na koniec przejścia według zegara (3 s) i zgłasza przekroczenie.
+- **#12** Profil usuwa osie, które sam dodał (zapamiętana nazwa).

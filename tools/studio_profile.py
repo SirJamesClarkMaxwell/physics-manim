@@ -23,7 +23,9 @@ flags = [a for a in sys.argv[1:] if a.startswith("--")]
 sys.argv = sys.argv[:1]  # manimgl reads the command line when it is imported
 
 import cProfile
+import os
 import pstats
+import tempfile
 import time
 from collections import defaultdict
 from dataclasses import replace
@@ -62,7 +64,9 @@ def main(path: str) -> int:
     if big:  # the same scene repeated 2x2x2 (8 times the sites)
         config = configs.load(path)
         config = replace(config, supercell=tuple(2 * n for n in config.supercell))
-        path = str(Path(path).with_name(Path(path).stem + "-big.yaml"))
+        source = Path(path)  # a file of its own next to the source: never a user's file
+        handle, path = tempfile.mkstemp(".yaml", source.stem + "-big-", source.parent)
+        os.close(handle)
         configs.save(config, path)
     size = next((f[7:] for f in flags if f.startswith("--size=")), "1600x960")
     studio = Studio(path)
@@ -153,6 +157,7 @@ def main(path: str) -> int:
         expect(not np.allclose(turned, keyed), "keys: the view turned")
         phase[0] = "between"
         studio.act(edits.add_axes, "global", [])
+        added = studio.document.config.axes[-1].name
         studio.show_cell = studio.show_lengths = True
         ctx.yield_(3)
         phase[0] = "overlays"  # cell edges, local axes and every bond length drawn
@@ -165,7 +170,7 @@ def main(path: str) -> int:
         wander(40)
         phase[0] = "between"
         studio.show_cell = studio.show_lengths = False
-        studio.act(edits.remove_axes, "axes")  # not undo: a redo branch would skew the checks
+        studio.act(edits.remove_axes, added)  # not undo: a redo branch would skew the checks
         ctx.yield_(3)
         phase[0] = "selected"
         drawn = studio.view.structure
