@@ -971,7 +971,8 @@ Zrobione (2026-11-08; codex w tle, przejrzane tutaj):
     niezmienniczości), redukcja, projektory, SALC ortonormalne w metryce S;
   - mieszanie dwóch A1 z jawnym kątem.
 - NV⁻ w `examples/nv_symmetry.py` (konwencje Doherty 2011: e_x ∝ 2C1 − C2 − C3,
-  e_y ∝ C2 − C3).
+  e_y ∝ C2 − C3). Przykład zwraca osie lokalne D26: z od N ku wakancji, x ku C1, C2 po
+  stronie y > 0. Dzięki temu e_x i e_y transformują się jak x i y (runda 17).
 - Akceptacja:
   1. Γσ = 2A1 ⊕ E;
   2. podprzestrzenie, tablica mnożenia, ślady;
