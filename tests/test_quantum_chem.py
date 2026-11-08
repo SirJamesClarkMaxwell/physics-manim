@@ -233,9 +233,11 @@ def test_tetrahedral_hybrids_analytic_and_numeric():
             assert angle(hybrid_axis(orbital), hybrid_axis(orbitals[j])) == pytest.approx(
                 109.47, abs=0.01
             )
-        # At a radius inside the 2s node, the maximum on this sphere is along +u.
+        # Where carbon bonds (outside the 2s node), the large positive lobe points along +u.
         directions = np.vstack((TETRAHEDRON, -TETRAHEDRON, np.eye(3), -np.eye(3)))
-        assert np.argmax(evaluate(orbital, 0.1 * directions)) == i
+        for radius in (0.5, 0.77, 1.2):
+            values = evaluate(orbital, radius * directions)
+            assert np.argmax(values) == i and values[i] > abs(values[i + 4])
     grid = Grid.around([(0, 0, 0)], 4, 0.1)
     np.testing.assert_allclose(overlap_matrix(orbitals, grid), np.eye(4), atol=1e-3)
 

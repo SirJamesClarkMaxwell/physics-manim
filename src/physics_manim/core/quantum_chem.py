@@ -224,6 +224,10 @@ def hybrid(
 
     For sp, sp2, sp3, a**2 = 1/2, 1/3, 1/4 respectively, and b**2 = 1-a**2.
     The direction is normalized, with no change to other hybrids on this centre.
+    R_nl is positive at the nucleus (PLAN conventions), so its outermost lobe has the
+    sign (-1)**(n-l-1): 2s is negative where carbon bonds. Each term takes that sign, so
+    both outer lobes are positive and the hybrid's large lobe points along +u (as the
+    chemists' hybrid does); the Gram matrix a**2 + b**2 u_i.u_j is unchanged.
     """
     if kind not in ("sp", "sp2", "sp3"):
         raise ValueError(f"unknown hybrid {kind!r}; expected sp, sp2 or sp3")
@@ -231,8 +235,8 @@ def hybrid(
     length = np.linalg.norm(direction)
     if length == 0:
         raise ValueError("hybrid direction must be nonzero")
-    a = 1 / np.sqrt({"sp": 2, "sp2": 3, "sp3": 4}[kind])
-    p = np.sqrt(1 - a * a) * direction / length
+    a = 1 / np.sqrt({"sp": 2, "sp2": 3, "sp3": 4}[kind]) * (-1) ** (n - 1)
+    p = np.sqrt(1 - a * a) * direction / length * (-1) ** (n - 2)
     return Orbital(
         ((AtomicOrbital(centre, n, 0, 0, z_s), a),)
         + tuple((AtomicOrbital(centre, n, 1, m, z_p), c) for m, c in zip((1, -1, 0), p))
