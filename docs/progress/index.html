@@ -142,9 +142,9 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
 {
   "updated": "2026-11-08",
   "branch": "dev",
-  "commit": "b59e354",
-  "now": "F2c (poprawki wizualizacji orbitali) i F2d (zestawy hybryd i pary σ/π/δ w panelu Orbitals Studio) zrobione; czekają na Twoją ocenę razem z F6d, F2a, F3, F4; następna F5 (film NV⁻) po akceptacji",
-  "tests": "602 zielonych",
+  "commit": "8cc6560",
+  "now": "F6e w toku: Studio jako wierny port Defect-Studio po Twojej drugiej próbie (orbitale jak obiekty DS, paski z ikonami DS, tryby i wygląd zaznaczenia, gizmo G/R/S, pomiary M, obrazy periodyczne). Plan po recenzji codex (runda 21); codex pisze kontrakty danych (EK) i paski z ikonami (E2a).",
+  "tests": "603 zielonych",
   "phases": [
     {
       "id": "F0",
@@ -809,6 +809,51 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
           false
         ]
       ]
+    },
+    {
+      "id": "F6e",
+      "name": "Studio jak DS (druga próba)",
+      "status": "doing",
+      "budget": "—",
+      "goal": "Twoje 10 uwag i wnioski z ankiety F2d: Studio ma wyglądać i działać jak Defect-Studio.",
+      "criteria": [
+        [
+          "Orbitale jak obiekty DS: menu presetów (atomowe, hybrydy, σ/π/δ, wiązania z hybryd), na każdym zaznaczonym atomie, właściwości po dodaniu (typ, n, Z, krycie, isovalue)",
+          false
+        ],
+        [
+          "Przeciąganie isovalue i krycia: p95 ≤ 33 ms na NaCl z trzema orbitalami",
+          false
+        ],
+        [
+          "Orbitale zaznaczalne w widoku",
+          false
+        ],
+        [
+          "Paski poziomy i pionowy z ikonami DS, tryby zaznaczania Ctrl+1…5",
+          false
+        ],
+        [
+          "Category i gradient wiązań domyślnie; przełączniki obrazów i wiązań periodycznych",
+          false
+        ],
+        [
+          "Gizmo i G/R/S z X/Y/Z i Shift jak w DS",
+          false
+        ],
+        [
+          "Pomiary M / Alt+M / Ctrl+M / Ctrl+Alt+M (z Shift: kąty), zapisane w configu i w filmie",
+          false
+        ],
+        [
+          "Obrys zaznaczenia jak w DS (2 px, zasłaniany)",
+          false
+        ],
+        [
+          "Ankieta z Tobą",
+          false
+        ]
+      ]
     }
   ],
   "demos": [
@@ -999,6 +1044,10 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
   ],
   "toReview": [
     {
+      "title": "Płaszczyzny, strzałki i inne narzędzia DS",
+      "text": "W F6e nie przenoszę płaszczyzn, strzałek i krzywych, narzędzia tekstu, kursora 3D, dodawania atomów, historii widoków i kopiowania/duplikowania. Które z nich są Ci potrzebne (i kiedy)?"
+    },
+    {
       "title": "Orbitale po F2c",
       "text": "Film F2b i trzy obrazki F2c w Demach. Czy kształty i fazy są teraz takie, jak oczekiwałeś (sp: duży/mały płat; sp² co 120°; π ≠ π*; δ cztery płaty)? Rdzeń 2s przy jądrze zostawiłem (wodoropodobne 2s, tak jak HF 2s węgla, ma węzeł radialny) — zostawić czy pokazywać 2s bez węzła (Slater)? W Studio orbitale są nadal półprzezroczyste (0.55) i mają ten sam problem głębi — dać je nieprzezroczyste?"
     },
@@ -1028,6 +1077,22 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
     }
   ],
   "updates": [
+    {
+      "date": "2026-11-08",
+      "title": "Druga próba Studio → plan F6e",
+      "items": [
+        "Twoje uwagi 1–10 zapisane; ankieta F2d przerwana po 8 testach: panel Orbitals źle pomyślany (π/δ przez m, osobne n hybryd, jeden atom).",
+        "σ 3p bez fazy ujemnej: węzeł radialny chowa ujemne płaty w kulach atomów, zewnętrzne poniżej progu 0,1. Domyślny próg dla nowych orbitali: 90% prawdopodobieństwa (pokazuje obie fazy).",
+        "Naprawione: prawy klik w widoku wywracał Studio (bba4829), test sprawdza każdą funkcję ImGui.",
+        "E0: `app.py` podzielony na moduły bez zmiany działania (9a3d48a).",
+        "PLAN F6e, SPEC D27 (Studio = port DS), D28 (pomiary w configu), D29 (przesunięcia atomów), recenzja codex runda 21: 13 uwag, wszystkie przyjęte."
+      ],
+      "commits": [
+        "bba4829",
+        "9a3d48a",
+        "8cc6560"
+      ]
+    },
     {
       "date": "2026-11-08",
       "title": "F2d: zestawy hybryd i pary σ/π/δ w Studio",
@@ -1278,6 +1343,10 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
   "reviews": [
     [
       "2026-11-08",
+      "Runda 21: plan F6e i D27–D29. 13 uwag, wszystkie przyjęte: centra orbitali zakotwiczone albo swobodne, jawna tabela płatków (sp² jak w DS), nasze znaki i normy, n i Z per centrum (D17), próg 90% prawdopodobieństwa zamiast 20% maksimum (2s), wygląd starych rekordów bez zmian, trafienia z obrazem (site, shift), budżet FPS ze scenariuszem, próba obrysu przed wdrożeniem, macierz trybów zaznaczania, reguły DS dla G/R/S i M, najpierw kontrakty danych."
+    ],
+    [
+      "2026-11-08",
       "Runda 20: zestawy i pary σ/π/δ w Studio (F2d). 5 uwag, przyjęte z testami: obraz partnera przez minimum image ASE, nieaktualne orbitale przez obrazy PBC, przesunięcia `Towards` tylko w osiach z PBC, ID i Z bez `bool`, test kilku par w jednym configu."
     ],
     [
@@ -1457,6 +1526,18 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
     [
       "D26",
       "Osie lokalne („empty” z DS): nazwany początek i prawoskrętna trójka w configu (`axes`), pozycje bez powiązań z atomami; Studio patrzy wzdłuż nich, sceny biorą je po nazwie"
+    ],
+    [
+      "D27",
+      "Studio jest portem Defect-Studio: wygląd, ikony, skróty, zaznaczanie, gizmo, pomiary i orbitale bierzemy z DS; odstępstwa tylko z innych decyzji i opisane w PLAN"
+    ],
+    [
+      "D28",
+      "Pomiary (odległości, kąty) jako rekordy configu z obrazami periodycznymi; trafiają do filmu"
+    ],
+    [
+      "D29",
+      "Przesunięcia atomów jako edycje configu (`move`), obok wakancji i podstawień"
     ]
   ]
 }
