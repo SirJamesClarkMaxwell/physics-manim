@@ -31,7 +31,14 @@ from manimlib.utils.space_ops import z_to_vector
 from manimlib.utils.tex_file_writing import get_full_tex, get_tex_config
 
 from physics_manim.core import structure as core
-from physics_manim.core.config import SceneConfig
+from physics_manim.core.config import (
+    BondOrbital,
+    Combination,
+    Hybrid,
+    PresetOrbital,
+    SceneConfig,
+    Towards,
+)
 from physics_manim.core.lattice import closed_cell
 from physics_manim.core.quantum_chem import Grid, Orbital, evaluate, orbitals_from_config
 from physics_manim.core.style import (
@@ -461,7 +468,7 @@ class Structure(Group):
         """Mobject for ``config.structure()`` (or ``config.base()``) with the config's style and
         hide volumes; ``start=True`` puts each volume in the state it animates from."""
         model = config.base() if base else config.structure()
-        return cls(
+        mob = cls(
             model,
             sheet=config.style_sheet(),
             rules=config.bonds,
@@ -470,6 +477,8 @@ class Structure(Group):
             orbitals=None if base else _config_orbitals(config),
             **kwargs,
         )
+        mob.orbital_config = config
+        return mob
 
     # --- model ↔ scene ---------------------------------------------------------------------
 
@@ -757,12 +766,66 @@ class Structure(Group):
         return True
 
     def commit(self, change: dict) -> None:
-        """End a structural change. Orbitals on changed sites are removed: the scene adds
-        them again from the new config (a structure keeps resolved orbitals, not records)."""
+        """End a structural change; resolve anchored records again after position edits."""
         stale = change.get("old_orbitals", {})
+        config = getattr(self, "orbital_config", None)
+        rebuilt = {}
+        if config is not None:
+            model = change["model"]
+            invalid = {
+                s.id
+                for s in self.model.sites
+                if s.id not in model._index
+                or (s.species, s.source_species)
+                != (model.site(s.id).species, model.site(s.id).source_species)
+            }
+            records, dropped = [], set()
+            for record in config.orbitals:
+                if record.id not in self.orbitals:
+                    dropped.add(record.id)
+                    continue
+                if isinstance(record, Combination):
+                    bad = any(ref in dropped for ref, _ in record.terms)
+                else:
+                    ids = (
+                        {c.site for c in record.centers if c.site is not None}
+                        if isinstance(record, PresetOrbital)
+                        else {record.site}
+                    )
+                    if isinstance(record, BondOrbital):
+                        ids.add(record.partner.site)
+                    if isinstance(record, Hybrid) and isinstance(record.direction, Towards):
+                        ids.add(record.direction.site)
+                    bad = bool(ids & invalid)
+                if bad:
+                    dropped.add(record.id)
+                else:
+                    records.append(record)
+            config = replace(
+                config,
+                orbitals=tuple(records),
+                style=replace(
+                    config.style,
+                    orbitals={k: v for k, v in config.style.orbitals.items() if k not in dropped},
+                ),
+            )
+            resolved = orbitals_from_config(config, model)
+            stale = {
+                key: mob
+                for key, mob in self.orbitals.items()
+                if key in dropped
+                or (key in resolved and getattr(mob, "orbital", None) != resolved[key])
+            }
+            rebuilt = {
+                key: self.make_orbital(key, resolved[key]) for key in stale if key in resolved
+            }
         self.remove(*stale.values())
         for key in stale:
             self.orbitals.pop(key, None)
+        self.orbitals.update(rebuilt)
+        self.add(*rebuilt.values())
+        if config is not None:
+            self.orbital_config = config
         self.model = change["model"]
         self.volume_states = change.get("volume_states", self.volume_states)
         self.masked = change.get("masked", self.masked)

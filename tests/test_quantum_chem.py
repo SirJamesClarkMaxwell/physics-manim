@@ -125,34 +125,54 @@ def test_ds_radial_samples(symbol, l):
     )
     ds_to_angstrom = 1.0  # Explicit unit conversion: DS already uses Å^-3/2.
     reference = -ds_samples * ds_to_angstrom  # DS's global radial phase is reversed.
-    values = radial(2, l, z_eff(symbol, 2, l), radii_angstrom)
+    values = radial(2, l, sample["zeff"], radii_angstrom)
     assert np.max(np.abs(values - reference)) <= 1e-4 * np.max(np.abs(reference))
 
 
 def test_charge_table_and_unknown_shell():
-    assert z_eff("C", 2, 0) == 3.217
-    assert z_eff("C", 2, 1) == 3.136
-    assert z_eff("N", 2, 0) == 3.847
+    assert z_eff("C", 2, 0) == 3.2166
+    assert z_eff("C", 2, 1) == 3.1358
+    assert z_eff("N", 2, 0) == 3.8474
     assert z_eff("N", 2, 1) == 3.834
-    for symbol, n, l in [("C", 3, 0), ("He", 1, 0), ("C", 30, 25)]:
+    for symbol, n, l in [("C", 3, 0), ("Mg", 3, 1), ("C", 30, 25)]:
         with pytest.raises(ValueError, match="no tabulated Z_eff.*supply Z explicitly"):
             z_eff(symbol, n, l)
 
 
-def test_charge_table_contains_all_ds_shells():
-    if not DS_ELEMENTS.exists():
-        pytest.skip("Defect-Studio element bundles are not available")
+@pytest.mark.parametrize(
+    "symbol,n,l,value",
+    [
+        ("C", 2, 0, 3.2166),
+        ("C", 2, 1, 3.1358),
+        ("N", 2, 1, 3.8340),
+        ("Na", 3, 0, 2.5074),
+        ("Cl", 3, 1, 6.1161),
+        ("Cu", 4, 0, 5.8424),
+        ("Rn", 6, 1, 16.0758),
+    ],
+)
+def test_published_clementi_charges(symbol, n, l, value):
+    assert z_eff(symbol, n, l) == value
+
+
+def test_charge_table_contains_h_through_rn():
+    from ase.data import chemical_symbols
+
     bundled = Path(__file__).parents[1] / "src/physics_manim/core/data/zeff.yaml"
     table = yaml.safe_load(bundled.read_text(encoding="utf-8"))
-    expected = {}
-    for path in DS_ELEMENTS.glob("*.atom.yaml"):
-        bundle = yaml.safe_load(path.read_text(encoding="utf-8"))
-        expected[bundle["element"]] = {
-            row["orbital"]: row["zeff"] for row in bundle["radial_orbitals"]
-        }
+    assert set(table) == set(chemical_symbols[1:87])
+    assert sum(map(len, table.values())) == 810
+
+
+def test_matching_ds_elements_charges():
+    if not DS_ELEMENTS.exists():
+        pytest.skip("Defect-Studio element bundles are not available")
+    for symbol in ("H", "B", "C", "N", "O", "F", "Mg", "Al", "Si", "P", "S", "Cl", "Ti"):
+        bundle = yaml.safe_load((DS_ELEMENTS / f"{symbol}.atom.yaml").read_text(encoding="utf-8"))
         for row in bundle["radial_orbitals"]:
-            assert z_eff(bundle["element"], row["n"], row["l"]) == row["zeff"]
-    assert table == expected
+            if (symbol, row["orbital"]) == ("Mg", "3p"):
+                continue  # DS includes an unoccupied shell outside Clementi's table.
+            assert z_eff(symbol, row["n"], row["l"]) == pytest.approx(row["zeff"], abs=0.01)
 
 
 def test_real_harmonics_orthonormal():
@@ -367,8 +387,8 @@ def test_config_combination_normalization_and_roundtrip(tmp_path):
         ),
     )
     orbitals = orbitals_from_config(config)
-    assert orbitals["s"].terms[0][0].z == 3.217
-    assert orbitals["px"].terms[0][0].z == 3.136
+    assert orbitals["s"].terms[0][0].z == 3.2166
+    assert orbitals["px"].terms[0][0].z == 3.1358
     assert orbitals["explicit"].terms[0][0].centre == config.structure().site(1).position
     assert orbitals["explicit"].terms[0][0].z == 2.5
     for name in ("mix", "nested"):

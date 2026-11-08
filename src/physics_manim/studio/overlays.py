@@ -103,7 +103,7 @@ class OverlaysMixin:
         marks = [(self.hover, HOVERED)] if hovered and self.tool == "select" else []
         marks += [(("site", i), SELECTED) for i in self.selection]
         marks += [(("bond", k), SELECTED) for k in self.bond_selection]
-        sites = [(i, c) for (kind, i), c in (m for m in marks if m[0]) if kind == "site"]
+        sites = [(hit[1], c) for hit, c in marks if hit and hit[0] == "site"]
         sites = [(i, c) for i, c in sites if i in structure.atoms]
         if sites:
             projected = view.project_all([structure.site_point(i) for i, _ in sites])
@@ -114,7 +114,8 @@ class OverlaysMixin:
                 draw.add_circle(
                     imgui.ImVec2(x, y), radius * row[3] * width / 2 + 3, _u32(color), 0, 2
                 )
-        for (kind, key), color in (m for m in marks if m[0]):
+        for hit, color in (m for m in marks if m[0]):
+            kind, key = hit[:2]
             if kind == "bond" and key in structure.bonds:
                 for piece in structure.bonds[key].submobjects:
                     if hasattr(piece, "ends"):

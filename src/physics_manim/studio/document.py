@@ -22,6 +22,7 @@ from physics_manim.core.config import (
     Combination,
     Hybrid,
     Hydrogenic,
+    Move,
     SceneConfig,
     Source,
     Substitution,
@@ -137,9 +138,27 @@ def substitute(config: SceneConfig, ids, species: str) -> SceneConfig:
 
 
 def restore(config: SceneConfig, ids) -> SceneConfig:
-    """Drop every edit of the sites ``ids``: they hold their original atoms again."""
+    """Restore original occupancy, keeping position edits (D29)."""
     ids = set(ids)
-    return replace(config, edits=tuple(e for e in config.edits if e.site not in ids))
+    return replace(
+        config, edits=tuple(e for e in config.edits if e.site not in ids or isinstance(e, Move))
+    )
+
+
+def move_sites(config: SceneConfig, positions) -> SceneConfig:
+    """Set absolute positions in Å, replacing previous moves for those site IDs."""
+    for site_id in positions:
+        config.structure().site(site_id)
+    edits = tuple(e for e in config.edits if not isinstance(e, Move) or e.site not in positions)
+    return replace(config, edits=edits + tuple(Move(i, p) for i, p in positions.items()))
+
+
+def reset_positions(config: SceneConfig, ids) -> SceneConfig:
+    """Drop only moves, leaving vacancies and substitutions in place."""
+    ids = set(ids)
+    return replace(
+        config, edits=tuple(e for e in config.edits if not (isinstance(e, Move) and e.site in ids))
+    )
 
 
 def _styled(layer: StyleLayer, table: str, key, **fields) -> StyleLayer:
@@ -233,6 +252,7 @@ def _refers_to_sites(config: SceneConfig) -> bool:
         any((config.edits, config.style.sites, config.selections, rules.manual, rules.hidden))
         or any(not isinstance(o, Combination) for o in config.orbitals)
         or any(volume.anchor for volume in config.hide_volumes)
+        or bool(config.measurements)
     )
 
 
@@ -581,6 +601,8 @@ def set_orbital_style(config: SceneConfig, orbital_id: str, **fields) -> SceneCo
     if orbital_id not in {o.id for o in config.orbitals}:
         raise ValueError(f"no orbital {orbital_id!r}")
     styles = dict(config.style.orbitals)
+    if fields.get("iso") is not None:
+        fields.setdefault("isovalue", None)
     entry = replace(styles.get(orbital_id, OrbitalStyle()), **fields)
     if entry == OrbitalStyle():
         styles.pop(orbital_id, None)

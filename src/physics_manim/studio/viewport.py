@@ -246,8 +246,8 @@ class Viewport:
 
     def hit(
         self, x: float, y: float, bonds: bool = True, *, atoms: bool = True
-    ) -> tuple[str, object] | None:
-        """``("site", id)`` or ``("bond", key)`` of what is drawn nearest the camera under the
+    ) -> tuple | None:
+        """``("site", id, shift)`` or ``("bond", key)`` nearest the camera under the
         picture point ``(x, y)``; None for empty space.
 
         The ray from the camera through the point is clipped against the convex hull of each
@@ -274,7 +274,9 @@ class Viewport:
             reach = radius * structure.scale_factor * near[:, 3]  # circumradius on the picture
             gap = np.hypot(x - near[:, 0], (y - near[:, 1]) * up / across)
             candidates += [
-                (("site", i), [body]) for (i, body), ok in zip(sites, gap <= 1.05 * reach) if ok
+                (("site", i, (0, 0, 0)), [body])
+                for (i, body), ok in zip(sites, gap <= 1.05 * reach)
+                if ok
             ]
         spans = _bond_spans(structure) if bonds else None
         if spans is not None:  # bonds near the point on the picture, all at once

@@ -193,6 +193,10 @@ class Structure:
             replace(site, species=None, source_species=site.species, label=label)
         )
 
+    def with_position(self, site_id: int, position: Vec3) -> Structure:
+        """Move a site without changing its identity or occupancy."""
+        return self._replace_site(replace(self.site(site_id), position=tuple(position)))
+
     def with_substitution(self, site_id: int, species: str, label: str | None = None) -> Structure:
         site = self.site(site_id)
         if site.is_vacancy:

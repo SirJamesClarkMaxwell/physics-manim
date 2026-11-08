@@ -73,6 +73,78 @@ class OrbitalStyle:
     isovalue: float | None = None
     colors: tuple[Rgb, Rgb] | None = None  # (positive lobe, negative lobe)
     visible: bool = True
+    opacity: float | None = None
+    iso: Iso | None = None
+    resolution: int | None = None
+    smooth: bool | None = None
+
+    def __post_init__(self) -> None:
+        if self.isovalue is not None:
+            _check_number(self.isovalue, "orbital isovalue", 0)
+        if self.colors is not None:
+            if len(self.colors) != 2:
+                raise ValueError("orbital colors: give (positive lobe, negative lobe)")
+            for color in self.colors:
+                _check_rgb(color, "orbital colors")
+        _check_bool(self.visible, "orbital visible")
+        if self.opacity is not None:
+            _check_number(self.opacity, "orbital opacity", 0, 1)
+        if self.iso is not None and not isinstance(self.iso, Iso):
+            raise ValueError("orbital iso must be Iso(mode, value)")
+        if self.resolution is not None and (
+            isinstance(self.resolution, bool)
+            or not isinstance(self.resolution, int)
+            or self.resolution < 2
+        ):
+            raise ValueError("orbital resolution must be an integer >= 2")
+        if self.smooth is not None:
+            _check_bool(self.smooth, "orbital smooth")
+
+
+@dataclass(frozen=True)
+class Iso:
+    mode: str
+    value: float
+
+    def __post_init__(self) -> None:
+        if self.mode not in ("enclosed", "fraction"):
+            raise ValueError("iso mode must be enclosed or fraction")
+        _check_number(self.value, "iso value", 0, 1)
+        if not 0 < self.value < 1:
+            raise ValueError("iso value must be in (0, 1)")
+
+
+@dataclass(frozen=True)
+class OrbitalDrawing:
+    """Effective sampling and appearance; absolute isovalue takes precedence over iso."""
+
+    isovalue: float | None
+    iso: Iso | None
+    opacity: float
+    resolution: int | None
+    step: float | None  # Å; legacy spacing instead of points per axis
+    smooth: bool
+
+
+def orbital_drawing(kind: str, style: OrbitalStyle | None = None) -> OrbitalDrawing:
+    """Preset defaults: enclosed 0.9, opacity .75, 48 points/axis, smooth.
+
+    Older kinds retain absolute .1, opacity .55 and spacing .12 Å. Explicit iso replaces
+    that legacy threshold; explicit isovalue always wins, even when iso is also stored.
+    """
+    style = style if style is not None else OrbitalStyle()
+    preset = kind == "preset"
+    iso = style.iso if style.iso is not None else Iso("enclosed", 0.9) if preset else None
+    level = style.isovalue if style.isovalue is not None else None if iso is not None else 0.1
+    resolution = style.resolution if style.resolution is not None else 48 if preset else None
+    return OrbitalDrawing(
+        level,
+        iso if level is None else None,
+        style.opacity if style.opacity is not None else 0.75 if preset else 0.55,
+        resolution,
+        None if resolution is not None else 0.12,
+        style.smooth if style.smooth is not None else True,
+    )
 
 
 def _check_rgb(value, path: str) -> None:
@@ -369,20 +441,32 @@ def _style_in(data: dict, where: str) -> Style:
 
 
 def _orbital_style_out(style: OrbitalStyle) -> dict:
-    out = {"isovalue": style.isovalue, "visible": style.visible}
+    out = {f.name: getattr(style, f.name) for f in fields(OrbitalStyle)}
+    if style.iso is not None:
+        out["iso"] = {"mode": style.iso.mode, "value": style.iso.value}
     if style.colors is not None:
         out["colors"] = [list(c) for c in style.colors]
     return {key: value for key, value in out.items() if value is not None}
 
 
 def _orbital_style_in(data: dict, where: str) -> OrbitalStyle:
-    _check_keys(data, {"isovalue", "colors", "visible"}, where)
+    _check_keys(data, {f.name for f in fields(OrbitalStyle)}, where)
     colors = data.get("colors")
-    return OrbitalStyle(
-        data.get("isovalue"),
-        tuple(tuple(c) for c in colors) if colors is not None else None,
-        data.get("visible", True),
-    )
+    iso = data.get("iso")
+    if iso is not None:
+        _check_keys(iso, {"mode", "value"}, f"{where}.iso")
+    try:
+        return OrbitalStyle(
+            data.get("isovalue"),
+            tuple(tuple(c) for c in colors) if colors is not None else None,
+            data.get("visible", True),
+            data.get("opacity"),
+            Iso(**iso) if iso is not None else None,
+            data.get("resolution"),
+            data.get("smooth"),
+        )
+    except ValueError as error:
+        raise ValueError(str(error).replace("orbital ", f"{where}.")) from None
 
 
 def layer_to_dict(layer: StyleLayer) -> dict:

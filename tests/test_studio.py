@@ -546,7 +546,7 @@ def test_click_on_a_bond_selects_it(view, tmp_path):
     assert view.hit(x, y) == ("bond", key)
     assert view.pick(x, y) is None  # sites only
     x, y, _, _ = view.project(view.structure.site_point(0))
-    assert view.hit(x, y) == ("site", 0)
+    assert view.hit(x, y) == ("site", 0, (0, 0, 0))
 
 
 def test_unchanged_view_is_not_drawn_again(view, poscar):

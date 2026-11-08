@@ -100,6 +100,7 @@ class Studio(ToolbarMixin, OrbitalPanelMixin, OverlaysMixin):
         self.rotation_step = 1.0  # degrees per arrow key (Defect-Studio's default)
         self.pan_step = 10.0  # pixels per Shift + arrow key
         self.order: list[int] = []  # selected sites in the order they were clicked
+        self.hits: list[tuple[int, tuple[int, int, int]]] = []  # ordered site images
         self.view_focused = False  # the view panel had focus or the mouse last frame
         self.want_add = False  # Shift+A or a right click: open the Add menu
         self.euler_draft = None  # local axes' angles while their field is dragged
@@ -200,6 +201,7 @@ class Studio(ToolbarMixin, OrbitalPanelMixin, OverlaysMixin):
         self.nav_drag = False
         self.axes, self.hidden_axes, self.order = None, set(), []
         self.orbital_selection = []
+        self.hits = []
 
     def save(self, ask: bool = False) -> None:
         if self.document is None:
@@ -669,9 +671,11 @@ class Studio(ToolbarMixin, OrbitalPanelMixin, OverlaysMixin):
         io = imgui.get_io()
         if hit is not None and not self.can_select(hit[0]):
             hit = None
-        kind, key = hit if hit is not None else (None, None)
+        kind, key = hit[:2] if hit is not None else (None, None)
+        shift = hit[2] if kind == "site" and len(hit) == 3 else (0, 0, 0)
         if not (io.key_ctrl or io.key_shift):
             self.selection, self.bond_selection = set(), set()
+            self.hits = []
             if kind != "volume":
                 self.volume = None
             if kind != "axes":
@@ -689,6 +693,16 @@ class Studio(ToolbarMixin, OrbitalPanelMixin, OverlaysMixin):
         self.order = [i for i in self.order if i in self.selection and i != key]
         if kind == "site" and key in self.selection:
             self.order.append(key)
+        self.hits = [(i, s) for i, s in self.hits if i in self.selection and (i, s) != (key, shift)]
+        if kind == "site" and key in self.selection:
+            self.hits.append((key, shift))
+
+    def ordered_hits(self) -> list[tuple[int, tuple[int, int, int]]]:
+        """Selected images in click order, with zero shifts for bulk selections."""
+        self.hits = [(i, s) for i, s in self.hits if i in self.selection]
+        seen = {i for i, _ in self.hits}
+        self.hits += [(i, (0, 0, 0)) for i in self.ordered_selection() if i not in seen]
+        return list(self.hits)
 
     def ordered_selection(self) -> list[int]:
         """Selected sites, those clicked first in click order."""
@@ -697,7 +711,7 @@ class Studio(ToolbarMixin, OrbitalPanelMixin, OverlaysMixin):
 
     def select(self, site_id: int | None) -> None:
         """Click on a site in the outliner (or on nothing): as :meth:`select_hit`."""
-        self.select_hit(None if site_id is None else ("site", site_id))
+        self.select_hit(None if site_id is None else ("site", site_id, (0, 0, 0)))
 
     def outliner(self) -> None:
         if self.document is None:

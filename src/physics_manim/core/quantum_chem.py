@@ -15,14 +15,17 @@ from typing import NamedTuple
 
 import numpy as np
 import yaml
+from scipy.spatial.transform import Rotation
 from scipy.special import eval_genlaguerre, gammaln, lpmv
 
 from physics_manim.core.axes import make_axes
 from physics_manim.core.config import (
+    PRESET_MEMBERS,
     BondOrbital,
     Combination,
     Hybrid,
     Hydrogenic,
+    PresetOrbital,
     SceneConfig,
     Towards,
 )
@@ -508,9 +511,11 @@ def lowdin(S) -> np.ndarray:
     return (vectors * values**-0.5) @ vectors.conj().T
 
 
-def orbitals_from_config(config: SceneConfig) -> dict[str, Orbital]:
+def orbitals_from_config(
+    config: SceneConfig, structure: Structure | None = None
+) -> dict[str, Orbital]:
     """Resolve records on config.structure(), normalizing combinations on a covering grid."""
-    structure = config.validate()
+    structure = config.validate(structure)
     orbitals = {}
     bond_pairs = {}  # the two records of a pair share one integration
     for record in config.orbitals:
@@ -528,6 +533,8 @@ def orbitals_from_config(config: SceneConfig) -> dict[str, Orbital]:
                     for atom, coefficient in item.terms
                 )
             )
+        elif isinstance(record, PresetOrbital):
+            orbital = preset_orbital(record, structure)
         else:
             site = structure.site(record.site)
             if isinstance(record, Hydrogenic):
@@ -577,6 +584,81 @@ def orbitals_from_config(config: SceneConfig) -> dict[str, Orbital]:
                 raise TypeError(f"unsupported orbital record {record!r}")
         orbitals[record.id] = orbital
     return orbitals
+
+
+def preset_orbital(record: PresetOrbital, structure: Structure) -> Orbital:
+    """DS member orientations, with our radial phases and overlap normalization."""
+    centers = record.centers
+    positions = [c.resolve_position(structure) for c in centers]
+    shells = [c.shell(structure, record.preset) for c in centers]
+    preset = record.preset.rstrip("*")
+
+    def charge(i, l):
+        c = centers[i]
+        if isinstance(c.z, tuple):
+            try:
+                return dict(c.z)["spdf"[l]]
+            except KeyError:
+                raise ValueError(f"centre needs explicit Z for {'spdf'[l]}") from None
+        return c.z if c.z is not None else z_eff(structure.site(c.site).species, shells[i], l)
+
+    def atom(i, l, m):
+        return AtomicOrbital(positions[i], shells[i], l, m, charge(i, l))
+
+    def directed(i, kind, direction):
+        return hybrid(positions[i], shells[i], direction, kind, charge(i, 0), charge(i, 1))
+
+    if len(centers) == 1:
+        rows = Rotation.from_euler("xyz", record.rotation, degrees=True).as_matrix().T
+        if preset in ("sp", "sp2", "sp3"):
+            if preset == "sp2":
+                # xy -> xz, with the first hybrid along +z, exactly as in DS.
+                rows = np.array([(0, 0, 1), (1, 0, 0), (0, 1, 0)]) @ rows
+            orbital = hybrids(positions[0], shells[0], preset, rows, charge(0, 0), charge(0, 1))[
+                record.member
+            ]
+        else:
+            l = ("s", "p", "d", "f").index(preset)
+            orbital = oriented(
+                positions[0],
+                shells[0],
+                l,
+                PRESET_MEMBERS[preset][record.member],
+                charge(0, l),
+                rows,
+            )
+    else:
+        direction = np.subtract(positions[1], positions[0])
+        direction = direction / np.linalg.norm(direction)
+        if "-" in preset:
+            kind = preset.split("-")[0]
+            basis = (directed(0, kind, direction), directed(1, kind, -direction))
+            coefficients = normalize(
+                [1.0, -1.0 if record.preset.endswith("*") else 1.0],
+                overlap_matrix(basis, _integration_grid(basis)),
+            )
+            orbital = Orbital(
+                tuple(
+                    (a, weight * c)
+                    for item, weight in zip(basis, coefficients)
+                    for a, c in item.terms
+                )
+            )
+        else:
+            helper = (0, 1, 0) if abs(direction[2]) > 0.999 else (0, 0, 1)
+            normal = np.cross(helper, direction)
+            normal /= np.linalg.norm(normal)
+            m = PRESET_MEMBERS[record.preset][record.member]
+            angular = (
+                [0 if n == 1 else 1 for n in shells]
+                if preset == "sigma"
+                else [1 if preset == "pi" else 2] * 2
+            )
+            pair = bond_orbitals(*(atom(i, l, m) for i, l in enumerate(angular)), normal=normal)
+            orbital = pair.antibonding if record.preset.endswith("*") else pair.bonding
+    if record.phase_flipped:
+        orbital = Orbital(tuple((a, -c) for a, c in orbital.terms))
+    return orbital
 
 
 def align_phases(start, end, S) -> tuple[np.ndarray, np.ndarray]:
