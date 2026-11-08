@@ -1550,3 +1550,190 @@ def test_every_imgui_name_the_studio_calls_exists():
                     break
                 target = getattr(target, name)
     assert not missing, missing
+
+
+@pytest.mark.parametrize(
+    "mode,atoms,bonds", [(0, 1, 0), (1, 1, 1), (2, 0, 1), (3, 1, 1), (4, 0, 0)]
+)
+def test_viewport_selection_mode_matrix(mode, atoms, bonds, xyz, view, gui):
+    from imgui_bundle import imgui
+
+    from physics_manim.studio.app import Studio
+
+    studio = Studio()
+    studio.open(str(xyz))
+    studio.view = view
+    view.show(studio.document.config)
+    view.home()
+    studio.selection_mode = mode
+    studio.view_box = (0, 0, 800, 600)
+    site = next(iter(view.structure.atoms))
+    bond = next(iter(view.structure.bonds))
+    for hit, allowed in ((("site", site), atoms), (("bond", bond), bonds)):
+        studio.select_hit(hit)
+        assert bool(studio.selection or studio.bond_selection) == bool(allowed)
+    # Both box and circle enter select_region with their geometry predicate.
+    for tool in ("box", "circle"):
+        studio.tool = tool
+        for operation in ("replace", "add", "subtract"):
+            studio.selection, studio.bond_selection = set(), set()
+            studio.select_region(lambda p: np.ones(len(p), dtype=bool), "replace")
+            assert bool(studio.selection) == bool(atoms)
+            assert bool(studio.bond_selection) == bool(bonds)
+            studio.select_region(lambda p: np.ones(len(p), dtype=bool), operation)
+            assert bool(studio.selection) == bool(atoms and operation != "subtract")
+            assert bool(studio.bond_selection) == bool(bonds and operation != "subtract")
+    # The picking mask is applied before nearest-hit resolution, including occlusion.
+    point = studio.screen_point(site)
+    expected = view.hit(*studio.to_view(point), atoms=bool(atoms), bonds=bool(bonds))
+    assert studio.hit_at(point) == expected
+    for kind in ("axes", "volume"):
+        studio.select_hit((kind, "guide"))
+        assert getattr(studio, kind) == "guide"
+    assert studio.can_select("label") == (mode in (2, 3, 4))
+    assert studio.can_select("orbital") == (mode in (2, 3, 4))
+    imgui.get_io().key_ctrl = True
+    studio.select_hit(("site", site))
+    assert bool(studio.selection) == bool(atoms)
+
+
+@pytest.mark.parametrize("mode", range(5))
+def test_selection_mode_shortcuts(mode, gui, monkeypatch):
+    from imgui_bundle import imgui
+
+    from physics_manim.studio.app import Studio
+
+    studio = Studio()
+    imgui.get_io().key_ctrl = True
+    key = (imgui.Key._1, imgui.Key._2, imgui.Key._3, imgui.Key._4, imgui.Key._5)[mode]
+    monkeypatch.setattr(imgui, "is_key_pressed", lambda pressed, repeat=False: pressed == key)
+    studio.scene_keys(in_view=True)
+    assert studio.selection_mode == mode
+    imgui.get_io().key_shift = True
+    studio.selection_mode = 3
+    studio.scene_keys(in_view=True)
+    assert studio.selection_mode == 3
+
+
+def test_studio_defaults_and_packaged_icons(xyz):
+    from importlib.resources import files
+
+    from imgui_bundle import hello_imgui
+
+    from physics_manim.studio.app import Studio
+    from physics_manim.studio.theme import ASSETS
+    from physics_manim.studio.toolbars import SELECTION_MODES
+
+    studio = Studio()
+    studio.open(str(xyz))
+    before = studio.document.config.style_sheet()
+    assert studio.category_colors
+    studio.category_colors = False
+    assert studio.document.config.style_sheet() == before
+    icons = files("physics_manim.studio").joinpath("assets", "icons")
+    hello_imgui.add_assets_search_path(str(ASSETS))
+    assert len(list(icons.iterdir())) == 37
+    for asset in icons.iterdir():
+        assert asset.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+        assert hello_imgui.asset_exists(f"icons/{asset.name}")
+    for _, suffix, *_ in SELECTION_MODES:
+        assert icons.joinpath(f"tool-mode-{suffix}.png").is_file()
+
+
+def test_periodic_bonds_are_editor_view_state(view, poscar):
+    config = Document.open(poscar).config
+    assert view.periodic_bonds
+    view.show(config)
+    assert any(any(key[2]) for key in view.structure.bonds)
+    view.periodic_bonds = False
+    view.show(config)
+    assert not view.structure.periodic_bonds
+    assert all(not any(key[2]) for key in view.structure.bonds)
+    view.show(doc.set_style(config, "species", ["C"], radius=0.4))
+    assert not view.structure.periodic_bonds
+    view.periodic_bonds = True
+    view.show(config)
+    assert any(any(key[2]) for key in view.structure.bonds)
+
+
+@pytest.mark.parametrize("width,scale", [(900, 1), (240, 1), (900, 1.5)])
+def test_toolbar_bounds_scroll_and_tool_hooks(gui, monkeypatch, width, scale):
+    from types import SimpleNamespace
+
+    from imgui_bundle import hello_imgui, imgui
+
+    from physics_manim.studio import theme, toolbars
+    from physics_manim.studio.app import Studio
+
+    studio = Studio()
+    studio.view = SimpleNamespace()
+    studio.view_box = (0, 0, width, 600)
+    monkeypatch.setattr(studio, "crystal_direction", lambda which: (1, 0, 0))
+    monkeypatch.setattr(hello_imgui, "im_texture_id_from_asset", lambda path: 1)
+    calls, fired, scroll = [], [], []
+    studio.tool_callbacks["move"] = lambda: fired.append("move")
+    original = toolbars._icon
+
+    def icon(name, asset, tip, size, **kwargs):
+        calls.append((name, tip, kwargs.get("enabled", True), size))
+        pressed = original(name, asset, tip, size, **kwargs)
+        return pressed or name == "move"
+
+    monkeypatch.setattr(toolbars, "_icon", icon)
+    end_child = imgui.end_child
+    child = imgui.begin_child
+    children = []
+
+    def begin_child(name, *args):
+        children.append(name)
+        return child(name, *args)
+
+    def finish_child():
+        if children.pop() == "tools":
+            scroll.append(imgui.get_scroll_max_x())
+        end_child()
+
+    monkeypatch.setattr(imgui, "begin_child", begin_child)
+    monkeypatch.setattr(imgui, "end_child", finish_child)
+    io = imgui.get_io()
+    io.display_size = imgui.ImVec2(1200, 800)
+    io.delta_time = 1 / 60
+    io.backend_flags |= imgui.BackendFlags_.renderer_has_textures
+    io.set_ini_filename("")
+    theme.apply()
+    imgui.get_style().font_scale_main = 2.34 * scale
+    for _ in range(3):
+        imgui.new_frame()
+        imgui.set_next_window_pos(imgui.ImVec2(0, 0))
+        imgui.set_next_window_size(imgui.ImVec2(1200, 800))
+        imgui.begin("host")
+        corner = imgui.get_cursor_screen_pos()
+        studio.toolbar(corner)
+        imgui.end()
+        imgui.render()
+    left, top, right, bottom = studio.toolbar_box
+    assert (left, top, right) == pytest.approx((corner.x, corner.y, corner.x + width))
+    vx, vy, vr, vb = studio.vertical_toolbar_box
+    assert vx == pytest.approx(left)
+    assert vy == pytest.approx(bottom + 2 * imgui.get_style().window_padding.y)
+    assert vb <= corner.y + 600 and vr < right
+    assert fired == ["move"] * 3
+    disabled = [name for name, tip, enabled, _ in calls if not enabled and tip == "coming in F6e"]
+    assert set(disabled) == {"measure_distance", "measure_angle", "rotate", "scale", "add_orbital"}
+    assert next(size for name, _, _, size in calls if name == "a") == pytest.approx(35 * scale)
+    if width == 240:
+        assert scroll[-1] > 0
+
+
+def test_font_awesome_is_merged_at_ds_size(gui, monkeypatch):
+    from imgui_bundle import hello_imgui
+
+    from physics_manim.studio import theme
+
+    loaded = []
+    monkeypatch.setattr(hello_imgui, "load_font", lambda *args: loaded.append(args))
+    theme.load_fonts()
+    path, size, params = loaded[-1]
+    assert path.endswith("Font_Awesome_6_Free-Solid-900.otf")
+    assert size == pytest.approx(theme.FONT_PIXELS * 2 / 3)
+    assert params.merge_to_last_font and not params.inside_assets

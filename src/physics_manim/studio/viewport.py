@@ -115,6 +115,7 @@ class Viewport:
         self.drawn = None  # what the last picture showed: structure, camera, picture size
         self.revision = 0  # counts the pictures drawn: hover results keyed by it stay valid
         self.transition = None  # (from, to, start time) of a stepped camera move
+        self.periodic_bonds = True  # editor view state, independent of the saved config
 
     @property
     def extent(self) -> tuple[float, float]:
@@ -126,7 +127,12 @@ class Viewport:
         did not change are taken over from the previous structure."""
         # depth_test=True: what ThreeDScene.add does (as_in_3d_scene), given to new parts only
         self.structure = Structure.from_config(
-            config, start=start, frame=self.frame, reuse=self.structure, depth_test=True
+            config,
+            start=start,
+            frame=self.frame,
+            reuse=self.structure,
+            depth_test=True,
+            periodic_bonds=self.periodic_bonds,
         )
         drawn = {id(m) for m in self.structure.get_family()}
         self.hulls = {k: v for k, v in self.hulls.items() if k in drawn}  # let old parts go
@@ -238,7 +244,9 @@ class Viewport:
         hit = self.hit(x, y, bonds=False)
         return None if hit is None else hit[1]
 
-    def hit(self, x: float, y: float, bonds: bool = True) -> tuple[str, object] | None:
+    def hit(
+        self, x: float, y: float, bonds: bool = True, *, atoms: bool = True
+    ) -> tuple[str, object] | None:
         """``("site", id)`` or ``("bond", key)`` of what is drawn nearest the camera under the
         picture point ``(x, y)``; None for empty space.
 
@@ -257,7 +265,7 @@ class Viewport:
         sites = [
             (site_id, getattr(mob, "body", mob))
             for site_id, mob in structure.atoms.items()
-            if mob.has_points() or mob.submobjects  # a hidden site is an empty group
+            if atoms and (mob.has_points() or mob.submobjects)  # hidden sites are empty groups
         ]
         if sites:
             model, sheet = structure.model, structure.sheet

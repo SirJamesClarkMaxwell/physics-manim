@@ -7,8 +7,12 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+import imgui_bundle
 from imgui_bundle import hello_imgui, imgui
 
+# Toolbar icons copied from Defect-Studio (install/app/assets/icons), stored as DS draws them:
+# black-only glyphs turned white (DS RendererLayer::getToolbarIcon), padded square, 64 px.
+ASSETS = Path(__file__).parent / "assets"
 # Defect-Studio's AppearanceConfig defaults (RGBA)
 BACKGROUND = (0.067, 0.063, 0.055, 1.0)
 SURFACE = (0.098, 0.090, 0.082, 1.0)
@@ -135,9 +139,21 @@ def ui_font() -> Path | None:
 
 
 def load_fonts() -> None:
-    """Segoe UI at 16 px (hello_imgui scales it for the screen), else ImGui's own font."""
+    """UI font plus DS's Font Awesome 6 merge at two thirds of the text size."""
     path = ui_font()
     if path is None:
-        hello_imgui.imgui_default_settings.load_default_font_with_font_awesome_icons()
+        imgui.get_io().fonts.add_font_default()
     else:
-        hello_imgui.load_font(str(path), FONT_PIXELS)
+        hello_imgui.load_font(
+            str(path), FONT_PIXELS, hello_imgui.FontLoadingParams(inside_assets=False)
+        )
+    icons = Path(imgui_bundle.__file__).parent / "assets/fonts/Font_Awesome_6_Free-Solid-900.otf"
+    config = imgui.ImFontConfig()
+    config.pixel_snap_h = True
+    hello_imgui.load_font(
+        str(icons),
+        FONT_PIXELS * 2 / 3,
+        hello_imgui.FontLoadingParams(
+            merge_to_last_font=True, inside_assets=False, font_config=config
+        ),
+    )

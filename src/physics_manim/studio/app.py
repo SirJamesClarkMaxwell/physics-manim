@@ -79,6 +79,8 @@ class Studio(ToolbarMixin, OrbitalPanelMixin, OverlaysMixin):
         self.show_start = False  # draw the hide volumes where their animations start
         self.bond_selection: set = set()  # bond keys
         self.tool = "select"  # left button in the view: select, box or circle
+        self.selection_mode = 3  # DS: All; index in toolbars.SELECTION_MODES
+        self.tool_callbacks = {}  # tool name -> zero-argument action, registered by tool owners
         self.brush = 48.0  # circle tool radius, pixels (Defect-Studio's default)
         self.box_start = None  # where a box drag started (window point)
         self.hover = None  # what the mouse is over in the view, as :meth:`hit_at` gives
@@ -88,7 +90,7 @@ class Studio(ToolbarMixin, OrbitalPanelMixin, OverlaysMixin):
         self.gizmo_drag = None  # (volume, axis, mouse at start, centre at start)
         self.nav_drag = False  # orbiting by the navigation gizmo's disc
         self.view_box = (0.0, 0.0, 1.0, 1.0)  # the picture in window coordinates
-        self.category_colors = False  # periodic table: textbook categories, not style colours
+        self.category_colors = True  # table fills only; atoms keep their style colours
         self.axes = None  # the selected local axes (name), edited in Properties
         self.hidden_axes: set[str] = set()  # local axes not drawn in the view (H)
         self.show_axes = True  # local axes overlay
@@ -102,6 +104,7 @@ class Studio(ToolbarMixin, OrbitalPanelMixin, OverlaysMixin):
         self.want_add = False  # Shift+A or a right click: open the Add menu
         self.euler_draft = None  # local axes' angles while their field is dragged
         self.toolbar_box = (0.0, 0.0, 0.0, 0.0)  # the view's toolbar, window points
+        self.vertical_toolbar_box = (0.0, 0.0, 0.0, 0.0)
         self.idling = None  # the runner's idling setting while a transition runs
         self.orbital_selection: list[str] = []  # orbital IDs, in the order clicked
         self.new_orbital = (2, 1, 0)  # n, l, m of the next hydrogen-like orbital
@@ -216,6 +219,7 @@ class Studio(ToolbarMixin, OrbitalPanelMixin, OverlaysMixin):
     # --- frame -------------------------------------------------------------------------------
 
     def post_init(self) -> None:
+        hello_imgui.add_assets_search_path(str(theme.ASSETS))
         self.view = Viewport(SharedCamera(**film_camera()))
         if self.start:
             self.open(self.start)
@@ -260,7 +264,11 @@ class Studio(ToolbarMixin, OrbitalPanelMixin, OverlaysMixin):
         def key(name) -> bool:
             return imgui.is_key_pressed(name, False)
 
-        if _only(io, ctrl=True) and key(K.a):
+        numbers = (K._1, K._2, K._3, K._4, K._5)
+        if _only(io, ctrl=True) and any(key(number) for number in numbers):
+            self.selection_mode = next(i for i, number in enumerate(numbers) if key(number))
+            self.hover_key = None
+        elif _only(io, ctrl=True) and key(K.a):
             self.selection = self.drawn_sites()
         elif _only(io, alt=True) and key(K.h):
             self.act(edits.set_visible, [s.id for s in self.model()[0].sites], True)
@@ -603,7 +611,7 @@ class Studio(ToolbarMixin, OrbitalPanelMixin, OverlaysMixin):
         if self.tool == "select":
             if hovered and imgui.is_mouse_clicked(0):
                 self.select_hit(self.hit_at(mouse))
-            key = (mouse.x, mouse.y, self.view_box, view.revision, hovered)
+            key = (mouse.x, mouse.y, self.view_box, view.revision, hovered, self.selection_mode)
             if imgui.is_any_mouse_down():  # orbiting or dragging: no hover to show
                 self.hover, self.hover_key = None, None
             elif key != self.hover_key:
@@ -634,6 +642,10 @@ class Studio(ToolbarMixin, OrbitalPanelMixin, OverlaysMixin):
         structure = self.view.structure
         sites = [i for i, m in structure.atoms.items() if m.has_points() or m.submobjects]
         bonds = [k for k, m in structure.bonds.items() if m.submobjects]
+        if not self.can_select("site"):
+            sites = []
+        if not self.can_select("bond"):
+            bonds = []
         found_sites, found_bonds = set(), set()
         if sites:
             points = self.to_screen(self.view.project_all([structure.site_point(i) for i in sites]))
@@ -655,6 +667,8 @@ class Studio(ToolbarMixin, OrbitalPanelMixin, OverlaysMixin):
         """Click on a site, bond or volume edge (or on nothing): Ctrl toggles, Shift adds,
         else select only it."""
         io = imgui.get_io()
+        if hit is not None and not self.can_select(hit[0]):
+            hit = None
         kind, key = hit if hit is not None else (None, None)
         if not (io.key_ctrl or io.key_shift):
             self.selection, self.bond_selection = set(), set()

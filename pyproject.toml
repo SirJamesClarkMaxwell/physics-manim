@@ -66,6 +66,9 @@ dev = [
 [tool.hatch.build.targets.wheel]
 packages = ["src/physics_manim"]
 
+[tool.hatch.build]
+artifacts = ["src/physics_manim/studio/assets/icons/*.png"]
+
 [tool.pytest.ini_options]
 filterwarnings = [
     "ignore:'audioop' is deprecated:DeprecationWarning",

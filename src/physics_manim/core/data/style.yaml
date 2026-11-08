@@ -96,8 +96,8 @@ style:
     # Colour, size and shape come from the removed element; on top: see-through, dashed border.
     default: {mode: ghost, opacity: 0.35, outline: dashed}
   bonds:
-    # `ends`: each half takes the colour of its end site, as in Defect-Studio.
-    default: {color: ends, radius: 0.10, shape: cylinder, pattern: solid, opacity: 1.0, visible: true}
+    # Smoothly interpolate the final end-site colours, as in Defect-Studio.
+    default: {color: gradient, radius: 0.10, shape: cylinder, pattern: solid, opacity: 1.0, visible: true}
   vacancy_bonds:
-    # `ends`: the atom half takes the atom colour, the vacancy half the vacancy colour.
-    default: {color: ends, radius: 0.07, shape: cylinder, pattern: dashed, opacity: 0.85, visible: true}
+    # Smoothly interpolate from the atom colour to the vacancy colour.
+    default: {color: gradient, radius: 0.07, shape: cylinder, pattern: dashed, opacity: 0.85, visible: true}

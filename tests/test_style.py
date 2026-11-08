@@ -227,7 +227,11 @@ def test_bond_halves_take_end_colours():
     vacancy = central_site(base)
     structure = base.with_vacancy(vacancy)
     user = StyleLayer(bonds={"default": Style(color=RED)})
-    project = StyleLayer(bonds={"default": Style(color=ENDS)}, sites={vacancy: Style(color=GREEN)})
+    project = StyleLayer(
+        bonds={"default": Style(color=ENDS)},
+        vacancy_bonds={"default": Style(color=ENDS)},
+        sites={vacancy: Style(color=GREEN)},
+    )
     sheet = StyleSheet((package_layer(), user, project))
     bond = structure.bonds()[0]
     carbon = package_layer().species["C"].color
@@ -378,6 +382,8 @@ def test_f0_style_section_still_loads(tmp_path):
 
 
 def test_package_defaults():
+    assert package_layer().bonds["default"].color == GRADIENT
+    assert package_layer().vacancy_bonds["default"].color == GRADIENT
     sheet = StyleSheet((package_layer(),))
     silicon = sheet.site(Site(0, "Si", (0.0, 0.0, 0.0)))
     oxygen = sheet.site(Site(1, "O", (0.0, 0.0, 0.0)))

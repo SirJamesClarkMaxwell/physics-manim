@@ -91,7 +91,9 @@ class OverlaysMixin:
             for line in polylines:
                 if len(line) > 1 and _polyline_distance(point, line) <= OUTLINE_PICK:
                     return ("volume", name)
-        return self.view.hit(*self.to_view(mouse))
+        return self.view.hit(
+            *self.to_view(mouse), atoms=self.can_select("site"), bonds=self.can_select("bond")
+        )
 
     def overlays(self, draw, hovered: bool) -> None:
         """Hover and selection marks, volume edges, bond lengths and the selection tools'
