@@ -11,6 +11,7 @@ from ase.data import chemical_symbols
 from manimlib import Camera
 
 from physics_manim.core import config as configs
+from physics_manim.core.axes import LocalAxes
 from physics_manim.core.elements import table_position
 from physics_manim.gl import Structure
 from physics_manim.studio import document as doc
@@ -698,3 +699,339 @@ def test_moving_the_light_draws_again(view, poscar):
     view.camera.light_source.move_to((5.0, -3.0, 2.0))
     view.render()
     assert view.revision == drawn + 1
+
+
+# --- F6d: Defect-Studio navigation, crystal axes and local axes (SPEC D26) ----------------------
+
+
+def _out(view) -> np.ndarray:
+    """Where the camera is, seen from the centre: the frame's out axis in world space."""
+    return view.frame.get_orientation().as_matrix()[:, 2]
+
+
+def _up(view) -> np.ndarray:
+    return view.frame.get_orientation().as_matrix()[:, 1]
+
+
+def _angle(before: np.ndarray, after: np.ndarray) -> float:
+    turn = after @ before.T
+    return float(np.degrees(np.arccos(np.clip((np.trace(turn) - 1) / 2, -1, 1))))
+
+
+def test_make_axes_follows_defect_studio():
+    from physics_manim.core.axes import make_axes
+
+    axes = make_axes("nv", (1.0, 1.0, 1.0), (2.0, 2.0, 2.0), (5.0, 1.0, 1.0))
+    rows = axes.matrix()
+    assert np.allclose(rows @ rows.T, np.eye(3), atol=1e-12) and np.linalg.det(rows) > 0
+    assert np.allclose(axes.z, np.ones(3) / np.sqrt(3))  # toward the target
+    x_target = np.array([4.0, 0.0, 0.0])  # x: the x target made perpendicular to z
+    expected = x_target - x_target @ rows[2] * rows[2]
+    assert np.allclose(axes.x, expected / np.linalg.norm(expected))
+    bare = make_axes("z", (0, 0, 0), (0, 0, 3))  # no x target: least parallel global axis
+    assert np.allclose(bare.x, (1, 0, 0)) and np.allclose(bare.y, (0, 1, 0))
+    with pytest.raises(ValueError, match="two different points"):
+        make_axes("bad", (0, 0, 0), (0, 0, 0))
+    with pytest.raises(ValueError, match="right-handed"):
+        LocalAxes("left", x=(0, 1, 0), y=(1, 0, 0))
+
+
+def test_axes_angles_round_trip():
+    from physics_manim.core.axes import make_axes
+
+    axes = make_axes("a", (0, 0, 0), (1, 2, 3), (0, 1, 0))
+    again = axes.rotated_to(axes.euler())
+    assert np.allclose(again.matrix(), axes.matrix(), atol=1e-12)
+
+
+def test_reciprocal_axes_are_perpendicular_to_the_other_two(tmp_path):
+    from physics_manim.core.axes import crystal_axes, reciprocal_axes
+
+    path = tmp_path / "hcp.vasp"
+    ase.io.write(path, bulk("Mg", "hcp", a=3.21, c=5.21), format="vasp")  # hexagonal cell
+    structure = configs.Source.from_file(path).read()
+    real, reciprocal = crystal_axes(structure), reciprocal_axes(structure)
+    assert np.allclose(real @ reciprocal.T, np.eye(3), atol=1e-12)  # a*.b = a*.c = 0, a*.a = 1
+    cosine = real[0] @ reciprocal[0] / np.linalg.norm(real[0]) / np.linalg.norm(reciprocal[0])
+    assert np.degrees(np.arccos(cosine)) == pytest.approx(30.0, abs=1e-6)  # a* is not along a
+
+
+def test_molecule_axes_are_cartesian(xyz):
+    from physics_manim.core.axes import crystal_axes, reciprocal_axes
+
+    structure = configs.Source.from_file(xyz).read()
+    assert np.allclose(crystal_axes(structure), np.eye(3))
+    assert np.allclose(reciprocal_axes(structure), np.eye(3))
+
+
+def test_local_axes_edits_undo_and_save(poscar, tmp_path):
+    document = Document.open(poscar)
+    document.apply(doc.make_vacancies(document.config, [0]))
+    states = [document.config]
+    for edit in (
+        lambda c: doc.add_axes(c, "vacancy", [1]),
+        lambda c: doc.add_axes(c, "pair", [2, 3]),
+        lambda c: doc.add_axes(c, "global", [], point=(1.0, 2.0, 3.0)),
+        lambda c: doc.aim_axes(c, "axes 2", "x", [5]),
+        lambda c: doc.orient_axes(c, "axes", "flip"),
+        lambda c: doc.orient_axes(c, "axes 2", "crystal"),
+        lambda c: doc.remove_axes(c, "axes 3"),
+    ):
+        document.apply(edit(document.config))
+        states.append(document.config)
+    model = document.config.structure()
+    nv = states[1].axes[0]
+    nearest = min(
+        (s for s in model.sites if s.is_vacancy),
+        key=lambda s: np.linalg.norm(np.subtract(s.position, model.site(1).position)),
+    )
+    assert nearest.id == 0 and np.allclose(nv.origin, model.site(0).position)
+    toward = np.subtract(model.site(1).position, model.site(0).position)
+    assert np.allclose(nv.z, toward / np.linalg.norm(toward))
+    pair = states[2].axes[1]
+    toward = np.subtract(model.site(3).position, model.site(2).position)
+    assert np.allclose(pair.origin, model.site(2).position)
+    assert np.allclose(pair.z, toward / np.linalg.norm(toward))
+    flipped = document.config.axes[0]
+    assert np.allclose(flipped.z, -np.array(nv.z)) and np.allclose(flipped.x, -np.array(nv.x))
+    crystal = document.config.axes[1]
+    assert crystal.name == "axes 2" and np.allclose(crystal.z, (0, 0, 1))
+    assert np.allclose(crystal.x, (1, 0, 0)) and np.allclose(crystal.origin, pair.origin)
+    assert [a.name for a in document.config.axes] == ["axes", "axes 2"]
+    document.save(tmp_path / "scene.yaml")
+    assert configs.load(tmp_path / "scene.yaml") == document.config
+    for expected in reversed(states[:-1]):
+        document.undo()
+        assert document.config == expected
+    with pytest.raises(ValueError, match="exactly two"):
+        doc.add_axes(document.config, "pair", [1])
+    with pytest.raises(ValueError, match="no vacancy"):
+        doc.add_axes(Document.open(poscar).config, "vacancy", [1])
+
+
+def test_config_without_axes_writes_no_axes_section(poscar, tmp_path):
+    configs.save(Document.open(poscar).config, tmp_path / "scene.yaml")
+    assert "axes" not in (tmp_path / "scene.yaml").read_text(encoding="utf-8")
+
+
+def test_duplicate_axes_names_are_rejected(poscar):
+    config = Document.open(poscar).config
+    axes = LocalAxes("same")
+    with pytest.raises(ValueError, match="unique"):
+        replace(config, axes=(axes, axes)).validate()
+
+
+@pytest.mark.parametrize(
+    "direction", [(1.0, 0.0, 0.0), (0.3, -0.5, 0.8), (0.0, 0.0, 1.0), (0.0, 0.0, -2.0)]
+)
+def test_looking_along_an_axis_as_defect_studio(view, direction):
+    """SetAlignToAxis: the camera looks along the axis (it stands on the minus side), z up."""
+    view.look_toward(direction, animate=False)
+    forward = np.array(direction) / np.linalg.norm(direction)
+    assert np.allclose(_out(view), -forward, atol=1e-6)
+    up = _up(view)
+    if abs(forward[2]) < 0.999:  # screen up: z made perpendicular to the view
+        z = np.array([0.0, 0.0, 1.0]) - forward[2] * forward
+        assert np.allclose(up, z / np.linalg.norm(z), atol=1e-6)
+    else:  # along z: Defect-Studio's fallback, up = (forward x y) x forward
+        right = np.cross(forward, (0.0, 1.0, 0.0))
+        assert np.allclose(up, np.cross(right / np.linalg.norm(right), forward), atol=1e-6)
+
+
+def test_steps_turn_about_the_screen_axes(view):
+    """Defect-Studio's Orbit and Roll: about the screen's own axes, from any camera (rolled and
+    tilted too), across the pole, keeping the centre."""
+    view.frame.reorient(-30, 70, 40)
+    centre = view.frame.get_center().copy()
+    steps = [(15, 0, 0, 1), (-15, 0, 0, 1), (0, 15, 0, 0), (0, -15, 0, 0), (0, 0, 10, 2)]
+    for right, up, roll, axis in steps + [(0, 0, -10, 2)]:
+        before = view.frame.get_orientation().as_matrix()
+        screen_axis = before[:, axis]
+        if roll:
+            view.roll_by(roll)
+        else:
+            view.orbit_by(right, up)
+        view.settle()
+        after = view.frame.get_orientation().as_matrix()
+        assert np.allclose(after @ before.T @ screen_axis, screen_axis, atol=1e-9)
+        assert _angle(before, after) == pytest.approx(abs(right + up + roll), abs=1e-6)
+    # signs: right moves the camera toward the screen's right, up toward its top
+    before = view.frame.get_orientation().as_matrix()
+    view.orbit_by(10, 0)
+    view.settle()
+    assert _out(view) @ before[:, 0] > 0
+    before = view.frame.get_orientation().as_matrix()
+    view.orbit_by(0, 10)
+    view.settle()
+    assert _out(view) @ before[:, 1] > 0
+    view.look_toward((1.0, 0.0, 0.0), animate=False)  # over the pole: no stop at the top
+    for _ in range(3):
+        view.orbit_by(0, 90)
+    view.settle()
+    assert np.allclose(_out(view), (0, 0, -1), atol=1e-9)
+    assert np.allclose(view.frame.get_center(), centre)
+
+
+def test_a_transition_glides_and_ends_where_it_was_going(view, poscar, monkeypatch):
+    from physics_manim.studio import viewport as module
+
+    clock = [100.0]
+    monkeypatch.setattr(module.time, "perf_counter", lambda: clock[0])
+    view.show(Document.open(poscar).config)
+    view.look_toward((1.0, 0.0, 0.0), animate=False)
+    view.render()
+    drawn = view.revision
+    view.look_toward((0.0, 1.0, 0.0))
+    assert view.moving and np.allclose(_out(view), (-1, 0, 0))  # nothing moved yet
+    clock[0] += module.TRANSITION / 2
+    view.render()  # each picture moves the camera on
+    assert view.revision == drawn + 1
+    assert np.allclose(_out(view), -np.array([1, 1, 0]) / np.sqrt(2), atol=1e-6)
+    view.orbit_by(90.0, 0.0)  # pressed again mid-way: from where the first was going
+    clock[0] += module.TRANSITION
+    view.render()
+    assert not view.moving
+    assert np.allclose(np.abs(_out(view)), (1, 0, 0), atol=1e-6)
+    view.render()
+    assert view.revision == drawn + 2  # it ended: no more pictures
+    view.look_toward((0.0, 0.0, 1.0))
+    clock[0] += module.TRANSITION / 2
+    view.advance()
+    halfway = view.frame.get_orientation().as_matrix()
+    view.orbit(0.0, 0.0)  # the mouse takes over: the camera stays where it was
+    assert not view.moving
+    assert np.allclose(view.frame.get_orientation().as_matrix(), halfway)
+    zoom = view.frame.get_height()
+    view.zoom_by(1)  # Defect-Studio zooms at once
+    assert not view.moving and view.frame.get_height() == pytest.approx(zoom * 0.9)
+
+
+def test_make_axes_with_an_x_target_along_z_falls_back():
+    from physics_manim.core.axes import make_axes
+
+    axes = make_axes("a", (0, 0, 0), (0, 0, 2), (0, 0, 5))  # x target on the z axis
+    assert np.allclose(axes.x, (1, 0, 0)) and np.allclose(axes.z, (0, 0, 1))
+    tie = make_axes("b", (0, 0, 0), (1, 1, 1))  # x, y, z equally least parallel: x wins
+    assert np.allclose(tie.x, np.array([2, -1, -1]) / np.sqrt(6))
+
+
+@pytest.mark.parametrize(
+    "entry, message",
+    [
+        ({"name": "m", "x": [0, 1, 0], "y": [1, 0, 0]}, "right-handed"),
+        ({"name": "s", "x": [2, 0, 0]}, "orthonormal"),
+        ({"name": "n", "origin": [0, float("nan"), 0]}, "finite"),
+        ({"name": "", "origin": [0, 0, 0]}, "name"),
+        ({"name": "k", "w": [0, 0, 1]}, "unknown"),
+        ({"origin": [0, 0, 0]}, "no name"),
+    ],
+)
+def test_bad_axes_in_yaml_are_rejected(poscar, tmp_path, entry, message):
+    import yaml
+
+    configs.save(Document.open(poscar).config, tmp_path / "scene.yaml")
+    data = yaml.safe_load((tmp_path / "scene.yaml").read_text(encoding="utf-8"))
+    data["axes"] = [entry]
+    (tmp_path / "bad.yaml").write_text(yaml.safe_dump(data), encoding="utf-8")
+    with pytest.raises(ValueError, match=message):
+        configs.load(tmp_path / "bad.yaml")
+
+
+def test_axes_stay_where_they_were_put(poscar):
+    """Positions, not bindings (D26): a supercell or an edit leaves the axes as they are."""
+    config = doc.add_axes(Document.open(poscar).config, "pair", [0, 1])
+    axes = config.axes[0]
+    for changed in (replace(config, supercell=(2, 2, 2)), doc.make_vacancies(config, [0])):
+        assert changed.axes[0] == axes
+
+
+def test_a_slab_has_no_c_and_no_reciprocal_axes(tmp_path):
+    from physics_manim.core.axes import crystal_axes, reciprocal_axes
+    from physics_manim.core.structure import Structure as Model
+
+    atoms = bulk("C", "diamond", a=3.567, cubic=True)
+    atoms.cell[2] = 0.0
+    atoms.pbc = (True, True, False)
+    slab = Model.from_ase(atoms)
+    assert np.allclose(crystal_axes(slab)[2], 0) and reciprocal_axes(slab) is None
+    path = tmp_path / "slab.xyz"
+    ase.io.write(path, atoms, format="extxyz")
+    config = doc.add_axes(Document.open(path).config, "global", [])
+    with pytest.raises(ValueError, match="no a or no c"):
+        doc.orient_axes(config, "axes", "crystal")
+
+
+def test_png_export_is_the_film_frame(poscar):
+    from PIL import Image
+
+    from physics_manim.studio.app import FILM_SIZE, Studio
+
+    studio = Studio()
+    studio.open(str(poscar))
+    studio.view = Viewport(Camera(**film_camera()))
+    studio.view.show(studio.document.config)
+    studio.view.home()
+    orientation = studio.view.frame.get_orientation().as_quat()
+    studio.export_png()
+    saved = sorted(poscar.parent.glob("POSCAR-view-*.png"))
+    assert [p.name for p in saved] == ["POSCAR-view-1.png"]
+    picture = np.asarray(Image.open(saved[0]))
+    assert picture.shape[:2] == FILM_SIZE[::-1] and picture.std() > 1  # not blank
+    assert np.allclose(studio.view.frame.get_orientation().as_quat(), orientation)
+    studio.export_png()
+    assert len(list(poscar.parent.glob("POSCAR-view-*.png"))) == 2  # a new name, no overwrite
+
+
+@pytest.fixture
+def gui():
+    """An ImGui context for studio methods that read the keyboard's modifiers."""
+    from imgui_bundle import imgui
+
+    context = imgui.create_context()
+    yield
+    imgui.destroy_context(context)
+
+
+def test_two_local_axes_1_2_3_use_the_selected_or_the_first(poscar, gui):
+    from physics_manim.studio.app import Studio
+
+    studio = Studio()
+    studio.open(str(poscar))
+    studio.act(doc.add_axes, "pair", [0, 1])
+    studio.act(doc.add_axes, "pair", [2, 3])
+    assert studio.local_axes().name == "axes"  # nothing selected: the first
+    studio.select_hit(("axes", "axes 2"))
+    assert studio.local_axes().name == "axes 2"
+    studio.hide_selected()  # hidden axes still steer 1/2/3 (Defect-Studio)
+    assert studio.local_axes().name == "axes 2"
+    studio.document.undo()  # the second axes gone: the selection drops, the first steers
+    studio.prune_selection()
+    assert studio.axes is None and studio.local_axes().name == "axes"
+
+
+def test_studio_hides_deletes_and_orders_the_selection(poscar, gui):
+    from physics_manim.studio.app import Studio
+
+    studio = Studio()
+    studio.open(str(poscar))
+    studio.act(doc.add_axes, "global", [])
+    studio.select_hit(("axes", "axes"))
+    assert studio.axes == "axes" and studio.local_axes().name == "axes"
+    studio.hide_selected()
+    assert studio.hidden_axes == {"axes"}
+    studio.delete_selected()
+    assert not studio.document.config.axes and studio.axes is None
+    studio.select_hit(("site", 2))
+    studio.selection.add(1)  # as Shift + click would
+    studio.order.append(1)
+    assert studio.ordered_selection() == [2, 1]
+    steps = len(studio.document.history)
+    studio.bond_selection = {doc.bonds_within(studio.document.config, [0, 1, 2, 3])[0]}
+    studio.hide_selected()  # sites and a bond: one undo step
+    assert len(studio.document.history) == steps + 1
+    sheet, model = studio.document.config.style_sheet(), studio.document.config.structure()
+    assert sheet.site(model.site(1)).visible is False and sheet.site(model.site(2)).visible is False
+    studio.act(doc.add_axes, "global", [])
+    studio.axes, studio.hidden_axes = "gone", {"gone", "axes"}
+    studio.prune_selection()
+    assert studio.axes is None and studio.hidden_axes == {"axes"}

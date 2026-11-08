@@ -16,6 +16,7 @@ from pathlib import Path
 import ase.io
 import yaml
 
+from physics_manim.core.axes import LocalAxes, axes_from_dict, axes_to_dict
 from physics_manim.core.structure import BondKey, BondRules, Shift, Structure, Vec3
 from physics_manim.core.style import (
     StyleLayer,
@@ -150,6 +151,7 @@ class SceneConfig:
     selections: dict[str, tuple[int, ...]] = field(default_factory=dict)
     orbitals: tuple[Orbital, ...] = ()
     hide_volumes: tuple[HideVolume, ...] = ()  # SPEC D24: a mask over the style
+    axes: tuple[LocalAxes, ...] = ()  # SPEC D26: named local axes ("empties")
 
     def base(self) -> Structure:
         """Source structure in the configured supercell, before any edit."""
@@ -243,6 +245,9 @@ class SceneConfig:
                 site(site_id, f"hide_volumes.{volume.name}.anchor")
         for volume in self.hide_volumes:
             covered(structure, [volume.started(), volume])  # a fractional frame needs a cell
+        names = [axes.name for axes in self.axes]
+        if len(set(names)) != len(names):
+            raise ValueError(f"axes: names must be unique, got {names}")
         return structure
 
 
@@ -368,6 +373,7 @@ def to_dict(config: SceneConfig, base_dir: Path) -> dict:
             if config.hide_volumes
             else {}
         ),
+        **({"axes": [axes_to_dict(a) for a in config.axes]} if config.axes else {}),
     }
 
 
@@ -389,6 +395,7 @@ def from_dict(data: dict, base_dir: Path) -> SceneConfig:
             "orbitals",
             "global_style",
             "hide_volumes",
+            "axes",
         },
         "config",
     )
@@ -433,6 +440,7 @@ def from_dict(data: dict, base_dir: Path) -> SceneConfig:
         selections={k: tuple(v) for k, v in data.get("selections", {}).items()},
         orbitals=tuple(_orbital_in(o) for o in data.get("orbitals", [])),
         hide_volumes=tuple(volume_from_dict(v) for v in data.get("hide_volumes", [])),
+        axes=tuple(axes_from_dict(a) for a in data.get("axes", [])),
     )
 
 

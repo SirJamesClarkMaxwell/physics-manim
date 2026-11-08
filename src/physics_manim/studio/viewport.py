@@ -9,6 +9,7 @@ manimgl ``Camera`` with its standalone context. Picking follows manimgl's projec
 from __future__ import annotations
 
 import contextlib
+import time
 
 import moderngl
 import numpy as np
@@ -17,12 +18,14 @@ from manimlib import Camera, Line, ThreeDScene, VMobject
 from manimlib.config import manim_config
 from manimlib.constants import FRAME_HEIGHT, FRAME_WIDTH, RIGHT, UP
 from scipy.spatial import ConvexHull, QhullError
+from scipy.spatial.transform import Rotation, Slerp
 
 from physics_manim.core.config import SceneConfig
 from physics_manim.gl.structure import Structure
 
 ORIENTATION = (-30, 70)  # manimgl ThreeDScene.default_frame_orientation, degrees
 ZOOM_STEP = 0.9
+TRANSITION = 0.2  # seconds a stepped camera move takes (Defect-Studio animates them too)
 LOOK_FROM = {  # (axis, side) -> manimgl's (theta, phi) with the camera on that side
     (0, 1): (90, 90),
     (0, -1): (-90, 90),
@@ -111,6 +114,7 @@ class Viewport:
         self.hulls: dict[int, tuple] = {}  # id of a drawn body -> (body, its convex hull)
         self.drawn = None  # what the last picture showed: structure, camera, picture size
         self.revision = 0  # counts the pictures drawn: hover results keyed by it stay valid
+        self.transition = None  # (from, to, start time) of a stepped camera move
 
     @property
     def extent(self) -> tuple[float, float]:
@@ -130,6 +134,7 @@ class Viewport:
     def home(self) -> None:
         """Default orientation, centred on the drawn sites and zoomed to fit them (all sites
         when none is drawn)."""
+        self.transition = None
         self.frame.to_default_state()
         self.frame.reorient(*ORIENTATION)
         structure = self.structure
@@ -145,6 +150,7 @@ class Viewport:
         """Draw the structure, unless nothing changed since the last picture; returns the
         OpenGL name of the texture holding the picture (bottom row first, as OpenGL stores
         it)."""
+        self.advance()
         camera, structure = self.camera, self.structure
         if structure is not None:
             structure.update(0)
@@ -328,23 +334,142 @@ class Viewport:
     # --- navigation (Defect-Studio: middle drag orbits, shift + middle pans, wheel zooms) -----
 
     def orbit(self, dx: float, dy: float) -> None:
-        """Turn the view by a drag of ``(dx, dy)`` picture widths/heights (y down)."""
-        self.frame.increment_theta(-dx * np.pi)
-        self.frame.increment_phi(-dy * np.pi / 2)
+        """Turn the view by a drag of ``(dx, dy)`` picture widths/heights (y down): about the
+        screen's own axes, as Defect-Studio's camera orbits (the scene follows the mouse)."""
+        self.stop()
+        turn(self.frame, -180.0 * dx, 90.0 * dy)
 
     def pan(self, dx: float, dy: float) -> None:
         """Move the view so the scene follows a drag of ``(dx, dy)`` (y down)."""
+        self.stop()
         across, up = self.extent
         fixed = dx * across * RIGHT - dy * up * UP
         self.frame.shift(-self.frame.from_fixed_frame_point(fixed, relative=True))
 
     def zoom(self, steps: float) -> None:
+        self.stop()
         self.frame.scale(ZOOM_STEP**steps)
 
     def look_along(self, axis: int, sign: int) -> None:
         """Put the camera on the ``sign`` side of world axis ``axis`` (0, 1, 2 = x, y, z),
         looking back at the centre (z up in side views, y up from above or below)."""
+        self.settle()
         self.frame.reorient(*LOOK_FROM[axis, sign])
+
+    # --- stepped moves with a short transition (Defect-Studio's view toolbar and keys) -----
+
+    @property
+    def moving(self) -> bool:
+        return self.transition is not None
+
+    def _state(self) -> tuple:
+        frame = self.frame
+        return frame.get_orientation(), frame.get_center().copy(), frame.get_height()
+
+    def _set_state(self, state) -> None:
+        rotation, centre, height = state
+        self.frame.set_orientation(rotation)
+        self.frame.set_height(height)
+        self.frame.move_to(centre)
+
+    def stop(self) -> None:
+        """Stop a running transition where it is now (the mouse takes over)."""
+        self.transition = None
+
+    def settle(self) -> None:
+        """End a running transition where it was going (before a direct move)."""
+        if self.transition is not None:
+            self._set_state(self.transition[1])
+            self.transition = None
+
+    def go(self, move, animate: bool = True) -> None:
+        """Apply ``move(frame)`` (any change of the camera frame) to where the view is going,
+        then glide there in :data:`TRANSITION` seconds (at once with ``animate=False``)."""
+        now = self._state()
+        if self.transition is not None:
+            self._set_state(self.transition[1])
+        move(self.frame)
+        end = self._state()
+        self._set_state(now)
+        self.transition = (now, end, time.perf_counter())
+        if not animate:
+            self.settle()
+
+    def advance(self) -> None:
+        """Move a running transition to the present moment (called before each picture)."""
+        if self.transition is None:
+            return
+        (r0, c0, h0), (r1, c1, h1), t0 = self.transition
+        t = min(1.0, (time.perf_counter() - t0) / TRANSITION)
+        s = t * t * (3 - 2 * t)
+        turn = Slerp([0.0, 1.0], Rotation.concatenate([r0, r1]))([s])[0]
+        self._set_state((turn, c0 + (c1 - c0) * s, h0 + (h1 - h0) * s))
+        if t >= 1.0:
+            self.transition = None
+
+    def look_toward(self, direction, up=(0.0, 0.0, 1.0), animate: bool = True) -> None:
+        """Defect-Studio's align-to-axis (``SetAlignToAxis``): the camera looks along
+        ``direction`` at the centre (it stands on the minus side); screen up is ``up`` made
+        perpendicular to the view, or, with ``up`` along the view, Defect-Studio's fallback
+        (out × y) × out."""
+        forward = np.asarray(direction, dtype=float)
+        forward = forward / np.linalg.norm(forward)
+        top = np.asarray(up, dtype=float) - np.dot(up, forward) * forward
+        if np.dot(top, top) <= 1e-8:
+            right = np.cross(forward, (0.0, 0.0, 1.0))
+            if np.dot(right, right) <= 1e-8:
+                right = np.cross(forward, (0.0, 1.0, 0.0))
+            top = np.cross(right / np.linalg.norm(right), forward)
+        top = top / np.linalg.norm(top)
+        out = -forward  # from the centre to the camera
+        rotation = Rotation.from_matrix(np.column_stack([np.cross(top, out), top, out]))
+        self.go(lambda frame: frame.set_orientation(rotation), animate)
+
+    def orbit_by(self, right_degrees: float = 0.0, up_degrees: float = 0.0) -> None:
+        """Orbit by angles about the screen's axes (Defect-Studio's arrow keys): positive
+        ``right_degrees`` moves the camera to the right, positive ``up_degrees`` up."""
+        self.go(lambda frame: turn(frame, right_degrees, up_degrees))
+
+    def roll_by(self, degrees: float) -> None:
+        """Turn the camera about its line of sight (Defect-Studio's Q/E; positive: the camera
+        turns counter-clockwise, the picture clockwise)."""
+        self.go(lambda frame: turn(frame, roll_degrees=degrees))
+
+    def pan_by(self, dx: float, dy: float) -> None:
+        """Stepped :meth:`pan` (fractions of the picture, y down) with a transition."""
+        across, up = self.extent
+        fixed = dx * across * RIGHT - dy * up * UP
+        self.go(lambda frame: frame.shift(-frame.from_fixed_frame_point(fixed, relative=True)))
+
+    def zoom_by(self, steps: float) -> None:
+        """A zoom step, at once (Defect-Studio's zoom ends a transition and jumps)."""
+        self.settle()
+        self.frame.scale(ZOOM_STEP**steps)
+
+    def frame_points(self, points, animate: bool = True) -> None:
+        """Centre on scene ``points`` and fit them, as :meth:`home` does (Defect-Studio's
+        focus on the selection)."""
+        points = np.asarray(points, dtype=float).reshape(-1, 3)
+        centre = (points.min(axis=0) + points.max(axis=0)) / 2
+        reach = float(np.linalg.norm(points - centre, axis=1).max())
+
+        def fit(frame):
+            frame.set_height(max(2.0, 2.8 * reach))
+            frame.move_to(centre)
+
+        self.go(fit, animate)
+
+
+def turn(frame, right_degrees: float = 0.0, up_degrees: float = 0.0, roll_degrees=0.0):
+    """Orbit the camera ``frame`` about its centre, relative to the screen (Defect-Studio's
+    ``RendererViewCamera::Orbit`` and ``Roll``, without its pitch limit): right about the screen's
+    vertical, then up about its horizontal, then a roll about the line of sight."""
+    matrix = frame.get_orientation().as_matrix()  # columns: screen right, up, out in the scene
+    for axis, degrees in ((1, right_degrees), (0, -up_degrees), (2, roll_degrees)):
+        if degrees:
+            step = Rotation.from_rotvec(np.radians(degrees) * matrix[:, axis])
+            matrix = step.as_matrix() @ matrix
+    frame.set_orientation(Rotation.from_matrix(matrix))
 
 
 def _bond_spans(structure: Structure):

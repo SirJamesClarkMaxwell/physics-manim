@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import itertools
 from collections import Counter
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -21,6 +22,7 @@ from imgui_bundle import hello_imgui, imgui
 from imgui_bundle import portable_file_dialogs as pfd
 from manimlib.constants import FRAME_HEIGHT, FRAME_WIDTH
 
+from physics_manim.core.axes import crystal_axes, reciprocal_axes
 from physics_manim.core.elements import CATEGORY_COLORS, category, table_position
 from physics_manim.core.structure import Site, pair_key
 from physics_manim.core.style import package_layer
@@ -28,7 +30,9 @@ from physics_manim.core.volumes import KINDS
 from physics_manim.studio import document as edits
 from physics_manim.studio import theme
 from physics_manim.studio.document import Document
-from physics_manim.studio.viewport import SharedCamera, Viewport, film_camera
+from physics_manim.studio.viewport import SharedCamera, Viewport, film_camera, turn
+
+FILM_SIZE = (1920, 1080)  # pixels of a PNG export (F12): the film's frame
 
 AXIS_RGB = ((230, 70, 70), (90, 210, 90), (90, 150, 240))  # Defect-Studio's x, y, z
 OUTLINE_PICK = 5.0  # pixels: a click this near a volume's edge selects the volume
@@ -79,6 +83,20 @@ class Studio:
         self.nav_drag = False  # orbiting by the navigation gizmo's disc
         self.view_box = (0.0, 0.0, 1.0, 1.0)  # the picture in window coordinates
         self.category_colors = False  # periodic table: textbook categories, not style colours
+        self.axes = None  # the selected local axes (name), edited in Properties
+        self.hidden_axes: set[str] = set()  # local axes not drawn in the view (H)
+        self.show_axes = True  # local axes overlay
+        self.show_cell = False  # cell edges overlay
+        self.axes_length = 1.6  # Å, drawn length of local axes (Defect-Studio's default)
+        self.axes_width = 2.5  # pixels
+        self.rotation_step = 1.0  # degrees per arrow key (Defect-Studio's default)
+        self.pan_step = 10.0  # pixels per Shift + arrow key
+        self.order: list[int] = []  # selected sites in the order they were clicked
+        self.view_focused = False  # the view panel had focus or the mouse last frame
+        self.want_add = False  # Shift+A or a right click: open the Add menu
+        self.euler_draft = None  # local axes' angles while their field is dragged
+        self.toolbar_box = (0.0, 0.0, 0.0, 0.0)  # the view's toolbar, window points
+        self.idling = None  # the runner's idling setting while a transition runs
 
     # --- state -------------------------------------------------------------------------------
 
@@ -166,6 +184,7 @@ class Studio:
         self.bond_selection, self.volume, self.hover, self.hover_key = set(), None, None, None
         self.dragging = self.gizmo_drag = self.box_start = None
         self.nav_drag = False
+        self.axes, self.hidden_axes, self.order = None, set(), []
 
     def save(self, ask: bool = False) -> None:
         if self.document is None:
@@ -204,43 +223,185 @@ class Studio:
         io = imgui.get_io()
         if io.want_text_input or self.pending is not None:
             return
-        key = imgui.is_key_pressed
-        if io.key_ctrl and key(imgui.Key.z):
+        key, K = imgui.is_key_pressed, imgui.Key
+        if io.key_ctrl and key(K.z):
             document.commit()
             document.redo() if io.key_shift else document.undo()
-        elif io.key_ctrl and key(imgui.Key.y):
+        elif io.key_ctrl and key(K.y):
             document.commit()
             document.redo()
-        elif io.key_ctrl and key(imgui.Key.s):
+        elif io.key_ctrl and key(K.s):
             self.save()
-        elif io.key_ctrl and key(imgui.Key.a):
-            self.selection = {s.id for s in self.model()[0].sites}
-        elif key(imgui.Key.h) and io.key_alt:
+        elif io.key_ctrl and key(K.a, False):
+            self.selection = self.drawn_sites()
+        elif io.key_ctrl:
+            pass  # no other Ctrl shortcut here; Ctrl + click and drag modes stay free
+        elif key(K.h, False) and io.key_alt:
             self.act(edits.set_visible, [s.id for s in self.model()[0].sites], True)
-        elif key(imgui.Key.h) and (self.selection or self.bond_selection):
-            if self.selection:
-                self.act(edits.set_visible, sorted(self.selection), False)
-            if self.bond_selection:
-                self.act(edits.hide_bonds, sorted(self.bond_selection))
-                self.bond_selection = set()
-        elif key(imgui.Key.delete) and self.selection:
-            self.act(edits.make_vacancies, sorted(self.selection))
-        elif key(imgui.Key.delete) and self.bond_selection:
-            self.act(edits.hide_bonds, sorted(self.bond_selection))
-            self.bond_selection = set()
-        elif key(imgui.Key.delete) and self.volume is not None:
-            self.act(edits.remove_volume, self.volume)
-            self.volume = None
-        elif key(imgui.Key.q) or key(imgui.Key.b) or key(imgui.Key.c):
-            self.tool = "select" if key(imgui.Key.q) else "box" if key(imgui.Key.b) else "circle"
+            self.hidden_axes = set()
+        elif key(K.h, False) and not io.key_shift:
+            self.hide_selected()
+        elif key(K.delete, False):
+            self.delete_selected()
+        elif key(K.i, False):
+            self.selection = self.drawn_sites() - self.selection
+        elif key(K.a, False) and io.key_shift and not io.key_alt:
+            self.want_add = True
+        elif io.key_shift or io.key_alt:
+            if self.view is not None and self.view_focused and self.view_free():
+                self.view_keys(io)
+        elif key(K.t, False) or key(K.b, False) or key(K.c, False):
+            self.tool = "select" if key(K.t, False) else "box" if key(K.b, False) else "circle"
             self.box_start = None
-        elif key(imgui.Key.escape):
+        elif key(K.escape):
             if self.tool != "select":
                 self.tool, self.box_start = "select", None
             else:
                 self.selection, self.bond_selection, self.volume = set(), set(), None
-        elif key(imgui.Key.home) and self.view is not None:
-            self.view.home()
+                self.axes = None
+        elif key(K.f12, False):
+            self.export_png()
+        elif self.view is not None and self.view_focused and self.view_free():
+            self.view_keys(io)
+
+    def view_free(self) -> bool:
+        """The view's keys work while no widget is in use and no popup is open (Defect-Studio
+        binds them to the focused viewport)."""
+        return not imgui.is_any_item_active() and not imgui.is_popup_open(
+            "", imgui.PopupFlags_.any_popup_id
+        )
+
+    def drawn_sites(self) -> set[int]:
+        """Sites the view draws (not hidden, not cut by a volume); all without a view."""
+        structure = self.view.structure if self.view is not None else None
+        if structure is None:
+            return {s.id for s in self.model()[0].sites}
+        return {i for i, m in structure.atoms.items() if m.has_points() or m.submobjects}
+
+    def view_keys(self, io) -> None:
+        """Defect-Studio's view keys: 1/2/3 look along a/b/c (along local x/y/z when there are
+        local axes; Shift: a/b/c always), Alt + 1/2/3 along a*/b*/c*; arrows orbit by the step
+        (Alt: while held), Home/End/PageUp/PageDown by 90°; Q/E roll; Shift + arrows pan;
+        = and - zoom; the full stop centres on the selection."""
+        view, K = self.view, imgui.Key
+
+        def key(name) -> bool:
+            return imgui.is_key_pressed(name, False)
+
+        for n, number in enumerate((K._1, K._2, K._3)):
+            if key(number) and not (io.key_shift and io.key_alt):
+                local = self.local_axes() is not None and not (io.key_shift or io.key_alt)
+                which = "xyz"[n] if local else "abc"[n] + ("*" if io.key_alt else "")
+                self.look_along(which)
+                return
+        step = self.rotation_step
+        arrows = {K.left_arrow: (-1, 0), K.right_arrow: (1, 0), K.up_arrow: (0, 1),
+                  K.down_arrow: (0, -1)}  # fmt: skip
+        for arrow, (right, up) in arrows.items():
+            if io.key_shift and not io.key_alt and key(arrow):
+                _, _, width, height = self.view_box
+                view.pan_by(-right * self.pan_step / width, up * self.pan_step / height)
+            elif io.key_alt and not io.key_shift and imgui.is_key_down(arrow):
+                view.settle()
+                turn(view.frame, right * step, up * step)
+            elif not (io.key_shift or io.key_alt) and key(arrow):
+                view.orbit_by(right * step, up * step)
+        if io.key_shift or (io.key_alt and not any(map(imgui.is_key_down, (K.q, K.e)))):
+            return
+        quarter = {K.home: (-90, 0), K.end: (90, 0), K.page_up: (0, 90), K.page_down: (0, -90)}
+        for name, (right, up) in quarter.items():
+            if key(name):
+                view.orbit_by(right, up)
+        for name, sign in ((K.q, 1), (K.e, -1)):
+            if io.key_alt and imgui.is_key_down(name):
+                view.settle()
+                turn(view.frame, roll_degrees=sign * step)
+            elif not io.key_alt and key(name):
+                view.roll_by(sign * step)
+        if io.key_alt:
+            return
+        if key(K.equal) or key(K.keypad_add):
+            view.zoom_by(1)
+        elif key(K.minus) or key(K.keypad_subtract):
+            view.zoom_by(-1)
+        elif key(K.period) and self.selection and view.structure is not None:
+            drawn = [i for i in self.selection if i in view.structure.atoms]
+            if drawn:
+                view.frame_points([view.structure.site_point(i) for i in drawn])
+
+    def local_axes(self):
+        """The local axes 1/2/3 look along: the selected ones, else the first."""
+        axes = self.document.config.axes
+        chosen = [a for a in axes if a.name == self.axes]
+        return (chosen or list(axes) or [None])[0]
+
+    def look_along(self, which: str) -> None:
+        """Look along a, b, c, a*, b*, c* or the local x, y, z (camera on the + side, z up;
+        for local axes their z up, or their y when looking along z, as Defect-Studio does)."""
+        up = (0.0, 0.0, 1.0)
+        if which in ("x", "y", "z"):
+            axes = self.local_axes()
+            if axes is None:
+                return
+            direction = getattr(axes, which)
+            up = axes.y if which == "z" else axes.z
+        else:
+            direction = self.crystal_direction(which)
+            if direction is None:
+                self.message = f"the structure has no {which} axis"
+                return
+        self.view.look_toward(direction, up)
+
+    def crystal_direction(self, which: str):
+        """a, b, c or a*, b*, c* of the shown structure; None where the cell has none."""
+        model = self.model()[0]
+        rows = (reciprocal_axes if which.endswith("*") else crystal_axes)(model)
+        row = None if rows is None else rows["abc".index(which[0])]
+        return None if row is None or np.linalg.norm(row) < 1e-9 else row
+
+    def hide_selected(self) -> None:
+        """H: hide the selected sites and bonds (config), and the selected local axes (view)."""
+        sites, bonds = sorted(self.selection), sorted(self.bond_selection)
+        if sites or bonds:
+            self.act(lambda c: edits.hide_bonds(edits.set_visible(c, sites, False), bonds))
+            self.bond_selection = set()
+        if self.axes is not None:
+            self.hidden_axes.add(self.axes)
+
+    def delete_selected(self) -> None:
+        """Delete: sites become vacancies, bonds hidden, a volume or local axes removed."""
+        if self.selection:
+            self.act(edits.make_vacancies, sorted(self.selection))
+        elif self.bond_selection:
+            self.act(edits.hide_bonds, sorted(self.bond_selection))
+            self.bond_selection = set()
+        elif self.volume is not None:
+            self.act(edits.remove_volume, self.volume)
+            self.volume = None
+        elif self.axes is not None:
+            self.act(edits.remove_axes, self.axes)
+            self.axes = None
+
+    def export_png(self) -> None:
+        """F12 (Defect-Studio): the view in the film's frame, saved next to the config."""
+        if self.view is None or self.view.structure is None:
+            return
+        self.view.settle()
+        document = self.document
+        base = document.path or Path(document.config.source.path)
+        folder, stem = base.parent, base.stem
+        path = next(
+            folder / f"{stem}-view-{n}.png"
+            for n in itertools.count(1)
+            if not (folder / f"{stem}-view-{n}.png").exists()
+        )
+        try:
+            from PIL import Image
+
+            Image.fromarray(self.view.image(FILM_SIZE)).save(path)
+            self.message, self.note = "", f"saved {path}"
+        except OSError as error:
+            self.message = str(error)
 
     def prune_selection(self) -> None:
         """After undo, redo or an edit, drop selected sites, bonds and a volume the config no
@@ -256,6 +417,10 @@ class Studio:
             self.bond_selection &= {b.key for b in found}
         if self.volume not in {v.name for v in config.hide_volumes}:
             self.volume = None
+        names = {a.name for a in config.axes}
+        if self.axes not in names:
+            self.axes = None
+        self.hidden_axes &= names
 
     def menus(self) -> None:
         if imgui.begin_menu("File"):
@@ -287,8 +452,10 @@ class Studio:
                 document.redo()
             imgui.end_menu()
         if imgui.begin_menu("Camera"):
-            if imgui.menu_item_simple("Reset view", "Home", enabled=self.view is not None):
+            if imgui.menu_item_simple("Reset view", enabled=self.view is not None):
                 self.view.home()
+            if imgui.menu_item_simple("Export PNG", "F12", enabled=self.view is not None):
+                self.export_png()
             imgui.end_menu()
 
     def status(self) -> None:
@@ -344,6 +511,12 @@ class Studio:
             imgui.ButtonFlags_.mouse_button_left | imgui.ButtonFlags_.mouse_button_middle,
         )
         hovered, active = imgui.is_item_hovered(), imgui.is_item_active()
+        self.view_focused = hovered or imgui.is_window_focused(
+            imgui.FocusedFlags_.root_and_child_windows
+        )
+        if hovered and imgui.is_mouse_released(1) and not imgui.is_mouse_drag_past_threshold(1):
+            self.want_add = True  # Defect-Studio: right click > Add
+        self.keep_awake(view.moving)
         draw = imgui.get_window_draw_list()
         end = imgui.ImVec2(corner.x + width, corner.y + height)
         tint = _u32(imgui.ImVec4(0.45, 0.45, 0.45, 1) if stale else imgui.ImVec4(1, 1, 1, 1))
@@ -364,6 +537,16 @@ class Studio:
         finally:
             draw.pop_clip_rect()
         self.toolbar(corner)
+        self.add_menu()
+
+    def keep_awake(self, moving: bool) -> None:
+        """A camera transition must not wait for input: no idling while it runs, the runner's
+        own setting back after."""
+        idling = hello_imgui.get_runner_params().fps_idling
+        if moving and self.idling is None:
+            self.idling, idling.enable_idling = idling.enable_idling, False
+        elif not moving and self.idling is not None:
+            idling.enable_idling, self.idling = self.idling, None
 
     def to_view(self, p) -> tuple[float, float]:
         """Window point to picture coordinates ([-1, 1] across, y up)."""
@@ -397,7 +580,8 @@ class Studio:
             imgui.ImVec2(cx + half[0], cy + half[1]),
             color,
         )
-        draw.add_text(imgui.ImVec2(cx - half[0] + 4, cy - half[1] + 2), color, "film")
+        corner = imgui.ImVec2(cx - half[0] + 4, cy + half[1] - imgui.get_font_size() - 2)
+        draw.add_text(corner, color, "film")  # bottom left: the toolbar covers the top
 
     def outlines(self) -> list[tuple[str, list[np.ndarray]]]:
         """Each hide volume's edges as window-point polylines (scene points kept per drawn
@@ -422,6 +606,11 @@ class Studio:
         """What a click at a window point selects: a hide volume's edge (drawn over the
         picture, within a few pixels), else the site or bond nearest the camera."""
         point = np.array([mouse.x, mouse.y])
+        for name, screen in self.axes_lines():
+            if np.linalg.norm(point - screen[0]) <= 8.0 or any(
+                _polyline_distance(point, screen[[0, k]]) <= OUTLINE_PICK for k in (1, 2, 3)
+            ):
+                return ("axes", name)
         for name, polylines in self.outlines():
             for line in polylines:
                 if len(line) > 1 and _polyline_distance(point, line) <= OUTLINE_PICK:
@@ -510,14 +699,26 @@ class Studio:
             self.selection, self.bond_selection = set(), set()
             if kind != "volume":
                 self.volume = None
+            if kind != "axes":
+                self.axes = None
         if kind == "volume":
             self.volume = key
+        elif kind == "axes":
+            self.axes = key
         elif kind is not None:
             chosen = self.selection if kind == "site" else self.bond_selection
             if io.key_ctrl:
                 chosen ^= {key}
             else:
                 chosen.add(key)
+        self.order = [i for i in self.order if i in self.selection and i != key]
+        if kind == "site" and key in self.selection:
+            self.order.append(key)
+
+    def ordered_selection(self) -> list[int]:
+        """Selected sites, those clicked first in click order."""
+        rest = sorted(self.selection - set(self.order))
+        return [i for i in self.order if i in self.selection] + rest
 
     def select(self, site_id: int | None) -> None:
         """Click on a site in the outliner (or on nothing): as :meth:`select_hit`."""
@@ -557,6 +758,10 @@ class Studio:
                 draw.add_polyline([imgui.ImVec2(*p) for p in line], color, 1.5, 0)
         if self.show_lengths or self.bond_selection:
             self.bond_lengths(draw)
+        if self.show_cell:
+            self.cell_edges(draw)
+        for name, screen in self.axes_lines():
+            self.draw_axes(draw, name, screen)
         io = imgui.get_io()
         brush = _u32(imgui.ImVec4(1.0, 0.78, 0.24, 1.0))
         fill = _u32(imgui.ImVec4(1.0, 0.78, 0.24, 0.16))
@@ -570,6 +775,52 @@ class Studio:
         elif self.tool == "circle" and hovered:
             draw.add_circle_filled(io.mouse_pos, self.brush, fill)
             draw.add_circle(io.mouse_pos, self.brush, brush)
+
+    def axes_lines(self) -> list[tuple[str, np.ndarray]]:
+        """Drawn local axes in window points: rows origin, +x, +y, +z, -x, -y, -z tips."""
+        if not self.show_axes:
+            return []
+        structure, result = self.view.structure, []
+        for axes in self.document.config.axes:
+            if axes.name in self.hidden_axes:
+                continue
+            origin, rows = np.array(axes.origin), self.axes_length * axes.matrix()
+            points = np.vstack([origin, origin + rows, origin - rows])
+            result.append(
+                (axes.name, self.to_screen(self.view.project_all(structure.point(points))))
+            )
+        return result
+
+    def draw_axes(self, draw, name: str, screen: np.ndarray) -> None:
+        """Defect-Studio's defect axes overlay: x, y, z in their colours, the negative halves
+        dimmed, a ring on the origin of the selected axes."""
+        width = max(self.axes_width, 0.5)
+        hovered = self.hover == ("axes", name)
+        origin = imgui.ImVec2(*screen[0])
+        for k, (r, g, b) in enumerate(((235, 80, 80), (90, 200, 90), (80, 140, 245))):
+            draw.add_line(origin, imgui.ImVec2(*screen[4 + k]), imgui.IM_COL32(r, g, b, 140), width)
+            tip = imgui.ImVec2(*screen[1 + k])
+            draw.add_line(origin, tip, imgui.IM_COL32(r, g, b, 255), width)
+            text_at = imgui.ImVec2(tip.x + 4, tip.y - imgui.get_font_size() / 2)
+            draw.add_text(text_at, imgui.IM_COL32(r, g, b, 255), "xyz"[k])
+        draw.add_circle_filled(origin, width * 1.4, imgui.IM_COL32(230, 230, 230, 255))
+        if name == self.axes or hovered:
+            ring = _u32(SELECTED if name == self.axes else HOVERED)
+            draw.add_circle(origin, width * 4.0, ring, 32, 2.5)
+
+    def cell_edges(self, draw) -> None:
+        """The cell's twelve edges (the configured supercell) over the picture."""
+        cell = self.model()[0].cell
+        if cell is None:
+            return
+        cell = np.array(cell, dtype=float)
+        corners = [np.array(c) @ cell for c in itertools.product((0, 1), repeat=3)]
+        edges = [(a, b) for a, b in itertools.combinations(range(8), 2) if (a ^ b) in (1, 2, 4)]
+        structure = self.view.structure
+        screen = self.to_screen(self.view.project_all(structure.point(np.array(corners))))
+        color = _u32(imgui.ImVec4(1, 1, 1, 0.4))
+        for a, b in edges:
+            draw.add_line(imgui.ImVec2(*screen[a]), imgui.ImVec2(*screen[b]), color, 1.2)
 
     def bond_lengths(self, draw) -> None:
         """Bond lengths in Å at the bonds' middles: every drawn bond with the toggle on, else
@@ -593,10 +844,14 @@ class Studio:
             draw.add_text(imgui.ImVec2(x - size.x / 2, y - size.y / 2), color, text)
 
     def toolbar(self, corner) -> None:
-        """Tools over the picture's top-left corner (Defect-Studio's viewport toolbar), in a
-        child window: it lies above the picture, so the view does not take its clicks."""
+        """Defect-Studio's view toolbar over the picture's top-left corner, in a child window
+        (it lies above the picture, so the view does not take its clicks): look along a, b, c,
+        a*, b*, c*; orbit and roll by the step; pan by the step; zoom; reset; the selection
+        tools; overlays."""
+        view = self.view
         imgui.set_cursor_screen_pos(imgui.ImVec2(corner.x + 8, corner.y + 8))
         imgui.push_style_color(imgui.Col_.child_bg, imgui.ImVec4(0.07, 0.063, 0.055, 0.85))
+        imgui.push_style_var(imgui.StyleVar_.item_spacing, imgui.ImVec2(3, 4))
         imgui.begin_child(
             "tools",
             imgui.ImVec2(0, 0),
@@ -605,8 +860,70 @@ class Studio:
             | imgui.ChildFlags_.always_use_window_padding,
             imgui.WindowFlags_.no_scrollbar,
         )
+
+        def button(label, tip, width=26.0) -> bool:
+            pressed = imgui.button(label, imgui.ImVec2(width, 0))
+            imgui.set_item_tooltip(tip)
+            imgui.same_line()
+            return pressed
+
+        def gap():
+            imgui.same_line(0, 10)
+
+        for n, which in enumerate(("a", "b", "c", "a*", "b*", "c*")):
+            keys = f"Shift+{n + 1}, or {n + 1} without local axes" if n < 3 else f"Alt+{n - 2}"
+            imgui.begin_disabled(self.crystal_direction(which) is None)
+            if button(which, f"Look along {which} ({keys})"):
+                self.look_along(which)
+            imgui.end_disabled()
+        gap()
+        step = self.rotation_step
+        if button("^", "Orbit up (Up; Alt held: continuous)"):
+            view.orbit_by(0, step)
+        if button("v", "Orbit down (Down)"):
+            view.orbit_by(0, -step)
+        if button("<", "Orbit left (Left)"):
+            view.orbit_by(-step, 0)
+        if button(">", "Orbit right (Right)"):
+            view.orbit_by(step, 0)
+        if button("Rl-", "Roll left (Q; Alt held: continuous)", 34):
+            view.roll_by(step)
+        if button("Rl+", "Roll right (E)", 34):
+            view.roll_by(-step)
+        imgui.set_next_item_width(48)
+        changed, value = imgui.input_float("##step", self.rotation_step, 0, 0, "%.1f°")
+        if changed:
+            self.rotation_step = float(np.clip(value, 0.0, 180.0))
+        imgui.set_item_tooltip("Rotation step, degrees (wheel over the field changes it)")
+        if imgui.is_item_hovered() and imgui.get_io().mouse_wheel:
+            wheel = imgui.get_io().mouse_wheel
+            self.rotation_step = float(np.clip(self.rotation_step + wheel, 0.0, 180.0))
+        imgui.new_line()
+        _, _, width, height = self.view_box
+        pan = self.pan_step
+        if button("P^", "Pan up (Shift+Up)"):
+            view.pan_by(0, pan / height)
+        if button("Pv", "Pan down (Shift+Down)"):
+            view.pan_by(0, -pan / height)
+        if button("P<", "Pan left (Shift+Left)"):
+            view.pan_by(pan / width, 0)
+        if button("P>", "Pan right (Shift+Right)"):
+            view.pan_by(-pan / width, 0)
+        imgui.set_next_item_width(40)
+        changed, value = imgui.input_float("##pan", self.pan_step, 0, 0, "%.0f px")
+        if changed:
+            self.pan_step = float(np.clip(value, 1.0, 512.0))
+        imgui.set_item_tooltip("Pan step, pixels")
+        gap()
+        if button("-", "Zoom out (-)"):
+            view.zoom_by(-1)
+        if button("+", "Zoom in (=)"):
+            view.zoom_by(1)
+        if button("Home", "Reset the view: default angle, fit the drawn sites", 44):
+            view.home()
+        gap()
         for tool, label, tip in (
-            ("select", "Select", "Click selects atoms, bonds and volume edges (Q)"),
+            ("select", "Select", "Click selects atoms, bonds, volume edges, local axes (T)"),
             ("box", "Box", "Drag a rectangle; Shift adds, Ctrl subtracts (B)"),
             ("circle", "Circle", "Paint with the brush; Shift subtracts, wheel sizes it (C)"),
         ):
@@ -615,18 +932,56 @@ class Studio:
                 imgui.push_style_color(
                     imgui.Col_.button, imgui.get_style_color_vec4(imgui.Col_.button_active)
                 )
-            if imgui.button(label, imgui.ImVec2(64, 0)):
+            if button(label, tip, 52):
                 self.tool, self.box_start = tool, None
             if on:
                 imgui.pop_style_color()
-            imgui.set_item_tooltip(tip)
-        imgui.spacing()
-        self.show_lengths = imgui.checkbox("Lengths", self.show_lengths)[1]
-        imgui.set_item_tooltip("Bond lengths in Å (selected bonds always show theirs)")
-        self.show_film_frame = imgui.checkbox("Film", self.show_film_frame)[1]
-        imgui.set_item_tooltip("The film's 16:9 frame")
+        gap()
+        if button("Overlays", "What is drawn over the picture (not in the film)", 70):
+            imgui.open_popup("overlays")
+        if imgui.begin_popup("overlays"):
+            self.show_lengths = imgui.checkbox("Bond lengths", self.show_lengths)[1]
+            self.show_cell = imgui.checkbox("Cell", self.show_cell)[1]
+            self.show_axes = imgui.checkbox("Local axes", self.show_axes)[1]
+            self.show_film_frame = imgui.checkbox("Film frame (16:9)", self.show_film_frame)[1]
+            imgui.end_popup()
+        imgui.new_line()
         imgui.end_child()
+        low, high = imgui.get_item_rect_min(), imgui.get_item_rect_max()
+        self.toolbar_box = (low.x, low.y, high.x, high.y)  # window points, for tools and tests
+        imgui.pop_style_var()
         imgui.pop_style_color()
+
+    def add_menu(self) -> None:
+        """Defect-Studio's Add menu (Shift+A or a right click in the view): local axes and
+        hide volumes."""
+        if self.want_add:
+            imgui.open_popup("Add")
+            self.want_add = False
+        if not imgui.begin_popup("Add"):
+            return
+        config, chosen = self.document.config, self.ordered_selection()
+        structure = self.model()[0]
+        imgui.separator_text("Local axes (empty)")
+        added = len(config.axes)
+        if imgui.menu_item_simple("At the selection, global axes"):
+            self.act(edits.add_axes, "global", chosen)
+        imgui.set_item_tooltip("At the selected sites' centre, or the structure's centre.")
+        vacancy = any(s.is_vacancy for s in structure.sites)
+        if imgui.menu_item_simple("z: vacancy -> selection", enabled=bool(chosen) and vacancy):
+            self.act(edits.add_axes, "vacancy", chosen)
+        imgui.set_item_tooltip("Origin on the nearest vacancy, z toward the selection (NV: N).")
+        if imgui.menu_item_simple("z: site 1 -> site 2", enabled=len(chosen) == 2):
+            self.act(edits.add_axes, "pair", chosen)
+        imgui.set_item_tooltip("Select two sites; z points from the first clicked to the second.")
+        if len(self.document.config.axes) > added:
+            self.select_hit(("axes", self.document.config.axes[-1].name))
+        imgui.separator_text("Hide volume")
+        for kind in KINDS:
+            if imgui.menu_item_simple(kind.capitalize()):
+                self.act(edits.add_volume, kind, sorted(self.selection))
+                self.volume = self.document.config.hide_volumes[-1].name
+        imgui.end_popup()
 
     def navigation_gizmo(self, draw, hovered: bool) -> bool:
         """Axes in the top-right corner (Defect-Studio, Blender style): click an axis to look
@@ -791,6 +1146,15 @@ class Studio:
                 if imgui.selectable(f"{text}###{volume.name}", volume.name == self.volume)[0]:
                     self.select_hit(("volume", volume.name))
             imgui.tree_pop()
+        axes = self.document.config.axes
+        if axes and imgui.tree_node_ex(
+            f"Axes  ({len(axes)})###axes", imgui.TreeNodeFlags_.default_open
+        ):
+            for item in axes:
+                text = f"{item.name}{'  (hidden)' if item.name in self.hidden_axes else ''}"
+                if imgui.selectable(f"{text}###axes:{item.name}", item.name == self.axes)[0]:
+                    self.select_hit(("axes", item.name))
+            imgui.tree_pop()
 
     def outliner_bonds(self) -> None:
         """The bonds the rules give (drawn or hidden), one row each, clipped to the rows in
@@ -836,8 +1200,14 @@ class Studio:
                 )
                 if volume is not None:
                     self.volume_editor(volume)
+            elif self.axes is not None:
+                found = [a for a in self.document.config.axes if a.name == self.axes]
+                if found:
+                    self.axes_editor(found[0])
             else:
-                imgui.text_disabled("Click an atom, a bond or a volume's edge in the view.")
+                imgui.text_disabled(
+                    "Click an atom, a bond, a volume's edge or local axes in the view."
+                )
             return
         sites = [structure.site(i) for i in chosen]
         counts = Counter(s.display_label for s in sites)
@@ -885,6 +1255,60 @@ class Studio:
             # a site no override names: the element's style alone
             bare = Site(id=-1, species=species, position=(0.0, 0.0, 0.0))
             self.style_editor("species", [species], sheet.site(bare))
+
+    def axes_editor(self, axes) -> None:
+        """Defect-Studio's defect axes section: origin, rotation (one undo step per drag),
+        directions, aiming at the selection, global or crystal orientation, flip, delete."""
+        name = axes.name
+        imgui.push_id(f"axes:{name}")
+        imgui.separator_text(f"{name}: local axes")
+        changed, origin = imgui.drag_float3(
+            "origin (Å)", list(axes.origin), 0.01, -1e4, 1e4, "%.3f"
+        )
+        if changed:
+            moved = replace(axes, origin=tuple(round(x, 4) for x in origin))
+            self.act(edits.set_axes, name, moved, preview=f"{name} origin")
+        degrees = self.euler_draft if self.euler_draft is not None else list(axes.euler())
+        changed, degrees = imgui.drag_float3("rotation (deg)", degrees, 0.5, -360, 360, "%.1f")
+        if changed:
+            self.act(edits.set_axes, name, axes.rotated_to(degrees), preview=f"{name} rotation")
+        # typed angles stay while dragged: matrix -> angles may jump between equal triples
+        self.euler_draft = list(degrees) if imgui.is_item_active() else None
+        if imgui.tree_node("Directions"):
+            for label in "xyz":
+                imgui.text("{}: ({:.3f}, {:.3f}, {:.3f})".format(label, *getattr(axes, label)))
+            imgui.tree_pop()
+        chosen = sorted(self.selection)
+        imgui.begin_disabled(not chosen)
+        if imgui.button("z toward selection"):
+            self.act(edits.aim_axes, name, "z", chosen)
+        imgui.set_item_tooltip("The origin stays; z aims at the selected sites' centre (NV: N).")
+        imgui.same_line()
+        if imgui.button("x toward selection"):
+            self.act(edits.aim_axes, name, "x", chosen)
+        imgui.end_disabled()
+        if imgui.button("Global axes"):
+            self.act(edits.orient_axes, name, "global")
+        imgui.same_line()
+        if imgui.button("Crystal axes (z = c)"):
+            self.act(edits.orient_axes, name, "crystal")
+        imgui.set_item_tooltip("z along c, x toward a.")
+        imgui.same_line()
+        if imgui.button("Flip z"):
+            self.act(edits.orient_axes, name, "flip")
+        imgui.set_item_tooltip("z and x reversed (the axes stay right-handed).")
+        imgui.separator_text("In the view")
+        self.axes_length = imgui.drag_float("length (Å)", self.axes_length, 0.02, 0.1, 20.0)[1]
+        self.axes_width = imgui.drag_float("width (px)", self.axes_width, 0.1, 0.5, 12.0)[1]
+        shown = name not in self.hidden_axes
+        changed, shown = imgui.checkbox("Show (H hides, Alt+H shows)", shown)
+        if changed:
+            self.hidden_axes ^= {name}
+        imgui.text_disabled("1/2/3 look along x/y/z; Shift+1/2/3 along a/b/c.")
+        if imgui.button("Delete (Del)"):
+            self.act(edits.remove_axes, name)
+            self.axes = None
+        imgui.pop_id()
 
     def bond_properties(self) -> None:
         """Selected bonds: their lengths, hiding them, the bond radius of their pairs."""

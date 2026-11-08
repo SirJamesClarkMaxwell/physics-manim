@@ -15,6 +15,7 @@ from pathlib import Path
 import numpy as np
 
 from physics_manim.core import config as configs
+from physics_manim.core.axes import LocalAxes, crystal_axes, from_rows, make_axes
 from physics_manim.core.config import Combination, SceneConfig, Source, Substitution, Vacancy
 from physics_manim.core.structure import BondKey, canonical_bond_key, pair_key
 from physics_manim.core.style import Style, StyleLayer
@@ -334,3 +335,95 @@ def anchor_volume(config: SceneConfig, name: str, ids) -> SceneConfig:
         raise ValueError(f"hide volume {name!r} is in cell fractions; only Å volumes anchor")
     start = {k: v for k, v in (volume.start or {}).items() if k != "center"} or None
     return set_volume(config, name, anchor=ids, center=(0.0, 0.0, 0.0), start=start)
+
+
+# --- local axes (SPEC D26) --------------------------------------------------------------------
+
+
+def _axes_index(config: SceneConfig, name: str) -> int:
+    for i, axes in enumerate(config.axes):
+        if axes.name == name:
+            return i
+    raise ValueError(f"no axes {name!r}")
+
+
+def _centroid(config: SceneConfig, ids) -> np.ndarray:
+    ids = list(ids)
+    if not ids:
+        raise ValueError("select at least one site")
+    structure = config.structure()
+    return np.mean([structure.site(i).position for i in ids], axis=0)
+
+
+def add_axes(config: SceneConfig, how: str = "global", ids=(), point=None) -> SceneConfig:
+    """New local axes, as Defect-Studio's Add > Defect axes menu makes them:
+    ``"global"`` — global orientation at ``point`` (or the selection's centre, or the
+    structure's); ``"vacancy"`` — origin on the vacancy nearest the selection, z toward the
+    selection's centre (NV⁻: select N); ``"pair"`` — origin on the first of two sites, z toward
+    the second (``ids`` in that order)."""
+    ids = list(ids)
+    structure = config.structure()
+    taken = {a.name for a in config.axes}
+    names = itertools.chain(["axes"], (f"axes {k}" for k in itertools.count(2)))
+    name = next(n for n in names if n not in taken)
+    if how == "global":
+        if point is None:
+            point = _centroid(config, ids) if ids else structure.centre()
+        axes = LocalAxes(name, tuple(float(x) for x in point))
+    elif how == "vacancy":
+        centre = _centroid(config, ids)
+        vacancies = [s for s in structure.sites if s.is_vacancy and s.id not in ids]
+        if not vacancies:
+            raise ValueError("the structure has no vacancy")
+        nearest = min(vacancies, key=lambda s: np.linalg.norm(np.subtract(s.position, centre)))
+        axes = make_axes(name, nearest.position, centre)
+    elif how == "pair":
+        if len(ids) != 2:
+            raise ValueError("select exactly two sites")
+        axes = make_axes(name, structure.site(ids[0]).position, structure.site(ids[1]).position)
+    else:
+        raise ValueError(f"unknown way to add axes: {how!r}")
+    return replace(config, axes=config.axes + (axes,))
+
+
+def set_axes(config: SceneConfig, name: str, axes: LocalAxes) -> SceneConfig:
+    """Replace the axes ``name`` (the name stays)."""
+    found = list(config.axes)
+    found[_axes_index(config, name)] = replace(axes, name=name)
+    return replace(config, axes=tuple(found))
+
+
+def remove_axes(config: SceneConfig, name: str) -> SceneConfig:
+    i = _axes_index(config, name)
+    return replace(config, axes=config.axes[:i] + config.axes[i + 1 :])
+
+
+def aim_axes(config: SceneConfig, name: str, axis: str, ids) -> SceneConfig:
+    """Defect-Studio's "z (or x) toward the selection": the origin stays, the axis turns to the
+    selection's centre, the other one is kept as near as it can be."""
+    axes = config.axes[_axes_index(config, name)]
+    origin, target = np.array(axes.origin), _centroid(config, ids)
+    if axis == "z":
+        aimed = make_axes(name, origin, target, origin + np.array(axes.x))
+    else:
+        aimed = make_axes(name, origin, origin + np.array(axes.z), target)
+    return set_axes(config, name, aimed)
+
+
+def orient_axes(config: SceneConfig, name: str, how: str) -> SceneConfig:
+    """``"global"``: the global orientation; ``"crystal"``: z along c, x toward a; ``"flip"``:
+    z and x reversed (Defect-Studio's "flip z", which keeps the triad right-handed)."""
+    axes = config.axes[_axes_index(config, name)]
+    origin = np.array(axes.origin)
+    if how == "global":
+        turned = LocalAxes(name, axes.origin)
+    elif how == "crystal":
+        a, _, c = crystal_axes(config.structure())
+        if np.linalg.norm(c) < 1e-9 or np.linalg.norm(a) < 1e-9:
+            raise ValueError("the cell has no a or no c vector")
+        turned = make_axes(name, origin, origin + c, origin + a)
+    elif how == "flip":
+        turned = from_rows(name, axes.origin, [-np.array(axes.x), axes.y, -np.array(axes.z)])
+    else:
+        raise ValueError(f"unknown orientation {how!r}")
+    return set_axes(config, name, turned)

@@ -23,6 +23,7 @@ from manimlib import ThreeDScene
 from PIL import Image
 
 from physics_manim.core import config as configs
+from physics_manim.core.axes import crystal_axes, reciprocal_axes
 from physics_manim.core.volumes import covered
 from physics_manim.gl import Structure
 from physics_manim.studio.app import Studio, runner
@@ -193,7 +194,8 @@ def main(out: Path, kind: str) -> int:
         ctx.key_press(imgui.Key.b)
         ctx.yield_(1)
         x0, y0, width, height = studio.view_box
-        ctx.mouse_move_to_pos(imgui.ImVec2(x0 + 0.3 * width, y0 + 0.05 * height))
+        top = studio.toolbar_box[3] + 10.0  # below the view's toolbar
+        ctx.mouse_move_to_pos(imgui.ImVec2(x0 + 0.3 * width, top))
         ctx.mouse_down(0)
         ctx.mouse_move_to_pos(imgui.ImVec2(x0 + width - 2, y0 + height - 2))
         ctx.mouse_up(0)
@@ -202,16 +204,18 @@ def main(out: Path, kind: str) -> int:
         inside = {
             i
             for i in drawn
-            if studio.screen_point(i).x >= x0 + 0.3 * width
-            and studio.screen_point(i).y >= y0 + 0.05 * height
+            if studio.screen_point(i).x >= x0 + 0.3 * width and studio.screen_point(i).y >= top
         }
-        expect(inside and studio.selection == inside, f"box selects sites {sorted(inside)}")
-        ctx.key_press(imgui.Key.q)
+        expect(
+            inside and studio.selection == inside,
+            f"box selects sites {sorted(inside)} (got {sorted(studio.selection)}, {studio.tool})",
+        )
+        ctx.key_press(imgui.Key.t)
         ctx.key_press(imgui.Key.escape)
         ctx.yield_(1)
         expect(
             studio.tool == "select" and not studio.selection,
-            "Q and Esc: select tool, nothing selected",
+            "T and Esc: select tool, nothing selected",
         )
 
         # hide volumes (F6b): a sphere on site b, its animation's start, a smaller end, inverted
@@ -349,8 +353,103 @@ def main(out: Path, kind: str) -> int:
         ctx.key_press(int(imgui.Key.z) | int(imgui.Key.mod_ctrl))
         ctx.yield_(2)
         expect(not document.dirty and studio.confirm_exit(), "after undo nothing is unsaved")
+        f6d(ctx)
         ctx.yield_(5)
         finished.append(True)
+
+    def f6d(ctx) -> None:
+        """F6d (Defect-Studio): 1 / Alt+1, arrows, Q, H / Alt+H, I, Shift+A axes, Flip z,
+        undo, F12."""
+        document, view = studio.document, studio.view
+        x0, y0, width, height = studio.view_box
+        ctx.mouse_move_to_pos(imgui.ImVec2(x0 + width / 2, y0 + height / 2))  # over the view
+        ctx.yield_(2)
+
+        def settled() -> None:
+            for _ in range(120):
+                if not view.moving:
+                    return
+                ctx.yield_(1)
+
+        def forward() -> np.ndarray:
+            return -view.frame.get_orientation().as_matrix()[:, 2]
+
+        def unit(v) -> np.ndarray:
+            return np.asarray(v, dtype=float) / np.linalg.norm(v)
+
+        model = document.config.structure()
+        ctx.key_press(imgui.Key._1)
+        settled()
+        expect(np.allclose(forward(), unit(crystal_axes(model)[0]), atol=1e-6), "1: along a")
+        ctx.key_press(int(imgui.Key._1) | int(imgui.Key.mod_alt))
+        settled()
+        expect(
+            np.allclose(forward(), unit(reciprocal_axes(model)[0]), atol=1e-6), "Alt+1: along a*"
+        )
+        before = view.frame.get_orientation().as_matrix()
+        ctx.key_press(imgui.Key.right_arrow)
+        settled()
+        after = view.frame.get_orientation().as_matrix()
+        angle = np.degrees(np.arccos(np.clip((np.trace(after @ before.T) - 1) / 2, -1, 1)))
+        expect(abs(angle - studio.rotation_step) < 1e-4, f"Right: one step ({angle:.4f} deg)")
+        ctx.key_press(imgui.Key.q)
+        settled()
+        rolled = view.frame.get_orientation().as_matrix()
+        expect(
+            np.allclose(rolled[:, 2], after[:, 2], atol=1e-9) and not np.allclose(rolled, after),
+            "Q: a roll about the line of sight",
+        )
+
+        drawn = studio.drawn_sites()
+        some = sorted(drawn)[:2]
+        studio.selection = set(some)
+        ctx.yield_(1)
+        ctx.key_press(imgui.Key.h)
+        ctx.yield_(3)
+        sheet = document.config.style_sheet()
+        expect(all(sheet.site(model.site(i)).visible is False for i in some), f"H hides {some}")
+        ctx.key_press(int(imgui.Key.h) | int(imgui.Key.mod_alt))
+        ctx.yield_(3)
+        sheet = document.config.style_sheet()
+        expect(all(sheet.site(model.site(i)).visible is not False for i in some), "Alt+H")
+        studio.selection = {some[0]}
+        ctx.yield_(3)
+        ctx.key_press(imgui.Key.i)
+        ctx.yield_(1)
+        expect(studio.selection == studio.drawn_sites() - {some[0]}, "I inverts the selection")
+
+        first, second = some
+        studio.selection, studio.order = {first, second}, [first, second]
+        ctx.yield_(1)
+        ctx.key_press(int(imgui.Key.a) | int(imgui.Key.mod_shift))
+        ctx.yield_(2)
+        ctx.item_click("//$FOCUSED/z: site 1 -> site 2")
+        ctx.yield_(3)
+        axes = document.config.axes
+        toward = unit(np.subtract(model.site(second).position, model.site(first).position))
+        expect(
+            len(axes) == 1 and studio.axes == axes[0].name and np.allclose(axes[0].z, toward),
+            "Shift+A: axes from site 1 to site 2, selected",
+        )
+        studio.selection = set()
+        ctx.yield_(2)
+        ctx.item_click("Properties/**/Flip z")
+        ctx.yield_(3)
+        expect(np.allclose(document.config.axes[0].z, -toward), "Flip z")
+        ctx.key_press(int(imgui.Key.z) | int(imgui.Key.mod_ctrl))
+        ctx.yield_(2)
+        expect(np.allclose(document.config.axes[0].z, toward), "Ctrl+Z: z back")
+        ctx.mouse_move_to_pos(imgui.ImVec2(x0 + width / 2, y0 + height / 2))
+        ctx.yield_(1)
+        ctx.key_press(imgui.Key._3)  # with local axes: along their z
+        settled()
+        expect(np.allclose(forward(), toward, atol=1e-6), "3: along the local z")
+
+        ctx.key_press(imgui.Key.f12)
+        ctx.yield_(3)
+        saved = sorted(out.glob("*-view-*.png"))
+        size = Image.open(saved[-1]).size if saved else None
+        expect(size == (1920, 1080), f"F12 saves the film frame as PNG ({size})")
 
     def register() -> None:
         engine = hello_imgui.get_imgui_test_engine()

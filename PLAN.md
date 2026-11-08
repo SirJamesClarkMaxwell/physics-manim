@@ -7,7 +7,7 @@ przez `SceneView`.
 Zasady faz: zakres zamknięty, kryteria akceptacji niżej — nic poza nimi. Każda faza kończy się
 czymś, co da się uruchomić (test, scena, film). Kod DS przepisujemy, nie projektujemy od nowa (D6).
 
-**Kolejność (2026-11-08):** F0 → F0b → F1 → F6 → F6b → F6c → F2a → F3 → F4 → F5; F2b obok, nie
+**Kolejność (2026-11-08):** F0 → F0b → F1 → F6 → F6b → F6c → F6d → F2a → F3 → F4 → F5; F2b obok, nie
 blokuje. Studio zaraz po F1, bo strukturę i to, co ma być renderowane, prelegent ustala w
 edytorze; F6b (obszary ukrywania, D24) zaraz po nim, na prośbę prelegenta. Numery faz zostają
 stałe (odwołania w `REVIEW-LOG.md`).
@@ -637,6 +637,206 @@ Akceptacja:
    oceniane ręcznie).
 
 **Budżet:** ~10 h, raport przy 20 h.
+
+## F6d — nawigacja, osie kryształu i osie lokalne jak w DS (2026-11-08)
+
+Prośba prelegenta: „obracanie kryształu tak jak w DS, lokalne osie, a, b, c, a\*, b\*, c\*,
+empty, hide (pod skrótem H) i inne funkcje DS, które uznasz za stosowne”.
+
+Wzór w DS:
+- `Presentation/Panels/ViewportToolbars.cpp` — pasek widoku;
+- `ViewportDefectFrame.cpp` — osie defektu;
+- `Domain/Defects/DefectModel.cpp` — `MakeDefectFrame`;
+- `Renderer/RendererViewCamera.cpp` — `SetAlignToAxis`, `Orbit`, `Roll`;
+- `RendererLayer.cpp` — obsługa skrótów;
+- `install/users/default/config/keybindings.yaml` — skróty.
+
+Skróty są jak w DS, także tam, gdzie zmieniają dotychczasowe skróty studia.
+
+1. **Obrót względem ekranu (DS `Orbit`, `Roll`).** Ten sam obrót wokół osi ekranu dla
+   klawiszy, paska, myszy i gizma nawigacji. W odróżnieniu od DS bez limitu ±89,91°: widok
+   przechodzi przez biegun.
+   - Strzałka obraca o krok: pole „°” na pasku, domyślnie 1° jak w DS, kółko nad polem zmienia
+     krok. Jedno naciśnięcie to jeden krok, bez autopowtarzania.
+   - Alt + strzałka obraca o krok co klatkę, póki klawisz wciśnięty.
+   - Home/End/PageUp/PageDown obracają o 90°.
+   - Q/E to rolka wokół osi patrzenia (Alt: ciągle).
+   - Shift + strzałki przesuwają o krok w pikselach (domyślnie 10).
+   - `=`/`-` przybliżają i oddalają o krok kółka (10%) od razu, jak zoom w DS.
+   - Kropka centruje na zaznaczeniu.
+   - Krok to przejście 0,2 s (smoothstep, DS `ViewTransitionRequested`). Kolejne polecenie
+     liczy się od celu trwającego przejścia; mysz zatrzymuje je tam, gdzie jest; „Home” na
+     pasku (reset widoku) przerywa. W trakcie przejścia okno nie usypia się, a potem wraca
+     ustawienie runnera.
+2. **Widok wzdłuż osi (DS `SetAlignToAxis`).** Przyciski a, b, c, a\*, b\*, c\*.
+   - Kamera patrzy wzdłuż osi (stoi po stronie −osi: DS `Position = target − forward·d`).
+     Góra ekranu to rzut globalnego z, a dla osi równoległej do z — `(f × y) × f`.
+   - 1/2/3 to a/b/c; gdy istnieją osie lokalne (także ukryte, jak w handlerze DS) — ich
+     x/y/z, z górą = lokalne z (dla x, y) albo lokalne y (dla z).
+   - Shift + 1/2/3 to zawsze a/b/c, Alt + 1/2/3 to a\*/b\*/c\* (wiersze L⁻ᵀ: a\*·a = 1,
+     a\* ⟂ b, c).
+   - Bez komórki (molekuła) a/b/c i a\*/b\*/c\* to x/y/z. Brakujący wektor komórki (slab
+     z c = 0) i sieć odwrotna komórki bez pełnego rzędu są niedostępne: przycisk wyłączony,
+     klawisz daje komunikat. Bez cichej zamiany na osie kartezjańskie.
+3. **Osie lokalne (D26; DS: osie defektu, „empty”).**
+   - Shift+A albo prawy klik w widoku otwiera menu Add:
+     - osie: „przy zaznaczeniu, osie globalne” (środek zaznaczonych site'ów, bez nich środek
+       struktury: studio nie ma kursora 3D);
+     - „z: wakancja → zaznaczenie” (początek w wakancji najbliższej środkowi zaznaczenia,
+       remis — pierwsza w kolejności site'ów, z ku środkowi);
+     - „z: site 1 → site 2” (dokładnie dwa site'y, w kolejności klikania);
+     - obszary ukrywania: kula, prostopadłościan, walec.
+
+     Niepoprawne wejście daje komunikat w pasku stanu i nie zmienia dokumentu.
+   - **Aktywne osie** dla 1/2/3 to zaznaczone, a bez zaznaczenia pierwsze w configu. Po
+     usunięciu i po undo zaznaczenie znika, jeśli osi już nie ma.
+   - Outliner ma węzeł „Axes”.
+   - Właściwości osi:
+     - początek (Å) i obrót (Euler XYZ °; kąty wpisywane trzymane w trakcie przeciągania,
+       jeden krok undo);
+     - kierunki;
+     - „z (x) w stronę zaznaczenia”;
+     - osie globalne, osie kryształu (z = c, x ku a; brak a lub c to błąd);
+     - „odwróć z” (z i x odwrócone, jak w DS);
+     - „usuń”.
+   - Długość (domyślnie 1,6 Å jak w DS) i grubość osi to stan widoku.
+   - Nakładka: x, y, z w kolorach DS, półosie ujemne przygaszone, pierścień na zaznaczonych.
+     Kliknięcie w początek albo w oś zaznacza osie i wygrywa z obszarem i atomem.
+   - `make_axes` jak w DS: z = cel − początek (|z| < 1e-4 to błąd). x to rzut (cel x −
+     początek) prostopadle do z, a gdy celu x nie ma albo rzut ma długość < 1e-3, to
+     najmniej równoległa oś globalna (remis: x przed y przed z); y = z × x.
+4. **Ukrywanie i zaznaczanie (DS).** Skróty widoku działają przy fokusie albo kursorze nad
+   widokiem, gdy żaden widżet nie jest używany i nie jest otwarty popup. Modyfikatory muszą
+   się zgadzać dokładnie.
+   - H ukrywa zaznaczone site'y i wiązania (jeden krok undo) oraz zaznaczone osie (stan widoku).
+   - Alt+H pokazuje wszystkie site'y (styl) i osie. Nie zdejmuje masek obszarów (D24) i nie
+     przywraca ukrytych wiązań: Delete na wiązaniu to też ukrycie; przywraca je undo albo
+     „Show bonds between”.
+   - I odwraca zaznaczenie, a Ctrl+A zaznacza wszystko — w obu przypadkach wśród rysowanych
+     site'ów (DS: wśród widocznych).
+   - Narzędzie zwykłego zaznaczania przechodzi z Q na T (jak w DS). „Reset view” zostaje
+     w menu Camera i na pasku („Home”); klawisz Home obraca, jak w DS.
+5. **Nakładki (popover „Overlays” na pasku).** Przełączają widok, nie config: długości
+   wiązań, komórka (krawędzie superkomórki), osie lokalne, ramka filmu.
+6. **Eksport PNG (F12, DS).**
+   - Zapisuje obraz manimgl w kadrze filmu 1920×1080, bez nakładek, bo nakładki nie trafiają
+     do filmu.
+   - Przed zapisem kończy przejście.
+   - Plik `<config>-view-<n>.png` trafia obok configu (bez configu: obok źródła) i nigdy
+     nie nadpisuje istniejącego.
+   - Kamera i rozmiar FBO wracają do stanu sprzed eksportu.
+
+Poza F6d:
+- gizmo obrotu obszaru i osi (obrót liczbami w panelu);
+- przesuwanie i obracanie atomów (G/R/S; struktura pochodzi z pliku);
+- rodzicielstwo obiektów w osiach;
+- zapisane widoki (V; wiąże się z D25).
+
+Akceptacja:
+1. Test: a, b, c, a\*, b\*, c\* i lokalne x, y, z:
+   - kamera patrzy wzdłuż osi (±1e-6) i stoi po stronie −osi;
+   - góra ekranu zgodnie z pkt 2, także dla osi równoległej do z;
+   - w komórce heksagonalnej L·L\*ᵀ = I, a kąt między a i a\* wynosi 30°;
+   - molekuła: osie kartezjańskie;
+   - slab: brak c i brak sieci odwrotnej.
+2. Test: obrót o krok w każdą z 4 stron i rolka w obie strony, także z kamery obróconej
+   i z rolką (Euler −30°, 70°, 40°):
+   - obrót wokół właściwej osi ekranu, kąt ±1e-6;
+   - kamera przesuwa się w stronę strzałki;
+   - 3 × 90° w górę przechodzi przez biegun;
+   - środek widoku stoi.
+
+   Przejście na zegarze testu:
+   - w połowie drogi stan pośredni, każda klatka rysowana;
+   - drugie polecenie liczone od celu pierwszego;
+   - po końcu brak kolejnych klatek;
+   - mysz zatrzymuje przejście w miejscu, zoom działa od razu.
+3. Test:
+   - `make_axes`: ortonormalne i prawoskrętne; z wskazuje cel; x jest rzutem celu x;
+     cel x leżący na osi z daje osie globalne; remis rozstrzyga x; z o zerowej długości
+     daje błąd;
+   - błędny YAML (lewoskrętne, nieortonormalne, NaN, pusta nazwa, nieznany klucz, brak
+     nazwy) zostaje odrzucony; config bez osi nie zapisuje sekcji `axes`; zduplikowane
+     nazwy są odrzucane;
+   - superkomórka i edycja nie ruszają osi;
+   - dodanie (3 sposoby), celowanie, odwrócenie, osie kryształu i usunięcie dają round-trip
+     YAML oraz undo każdego kroku;
+   - dwie osie: 1/2/3 biorą zaznaczone albo pierwsze, także ukryte i po undo;
+   - H na site'ach i wiązaniu to jeden krok undo;
+   - PNG ma 1920×1080, nie jest pusty, nie nadpisuje poprzedniego i nie zmienia kamery.
+4. `tools/studio_acceptance.py` (POSCAR, XYZ) dodatkowo obejmuje:
+   - 1 i Alt+1 (wzdłuż a, a\*), strzałkę (jeden krok), Q (rolka);
+   - H, Alt+H, I;
+   - Shift+A → „z: site 1 → site 2” (osie zaznaczone);
+   - „Flip z” i Ctrl+Z;
+   - 3 wzdłuż lokalnego z;
+   - F12 (PNG 1920×1080).
+
+   Prostokąt zaczyna się pod paskiem (prostokąt paska zapisany w studiu).
+5. `tools/studio_profile.py` ma nowe fazy: „keys” (30 kroków z przejściami i Alt + strzałka
+   trzymana 60 klatek) oraz „overlays” (komórka, osie, wszystkie długości wiązań, obrót
+   i ruch myszy). Cel F6c spełniony na NaCl. Na dużej scenie nowe fazy mieszczą się w celu
+   dużej sceny, a znana granica skali wiązań z F6c się nie pogarsza ponad rozrzut pomiaru.
+   Próba prelegenta.
+
+Runda 14 (codex, plan; wszystkie przyjęte poza zaznaczonymi):
+- Strona kamery jak w DS: patrzy wzdłuż osi (#1).
+- Lokalne 1/2/3, gdy osie istnieją, z górą z handlera DS (#2).
+- Aktywne osie: zaznaczone albo pierwsze (#3).
+- Skróty:
+  - tylko przy fokusie widoku, bez aktywnego widżetu i popupu;
+  - dokładne modyfikatory, krok bez autopowtarzania;
+  - Q→T także w akceptacji (#4).
+- Obrót względem ekranu dla klawiszy, paska, myszy i gizma, z testem kamery z rolką,
+  znaków i bieguna (#5). Limitu pitch DS nie przenosimy.
+- Przejście:
+  - czas 0,2 s;
+  - kolejne polecenie od celu, mysz zatrzymuje;
+  - zoom od razu jak w DS, krok zoomu = krok kółka (#6).
+- D26: tolerancje i odrzucanie błędnych danych; orientacja zapisana jako trójka, Euler tylko
+  w panelu; osie nie zmieniają się z superkomórką ani edycją (#7).
+- `make_axes`: osobne degeneracje z i rzutu x (#8).
+- Dane wejściowe Add: środek, najbliższa wakancja, kolejność klikania, brak kursora 3D (#9).
+- Komórka niepełna: brakujące osie wyłączone, bez cichego zastępowania (#10).
+- Semantyka ukrywania:
+  - H to jeden krok undo;
+  - Alt+H nie zdejmuje masek i nie przywraca wiązań;
+  - I i Ctrl+A działają wśród rysowanych site'ów (#11).
+
+  Częściowo: ręczne wiązanie ukryte przez H wraca tylko przez undo, jak po Delete; osobnego
+  „usuń” i „ukryj” dla wiązań nie ma.
+- Profil:
+  - fazy klawiszy i nakładek;
+  - test, że przejście rysuje klatki i przestaje po końcu (#12);
+  - punkt odniesienia dużej sceny to wynik F6c.
+- PNG: kadr, brak nakładek, nazwa, kamera i FBO po eksporcie — w teście (#13).
+
+Zrobione (2026-11-08):
+- `core/axes.py`: `LocalAxes`, `make_axes`, `crystal_axes`, `reciprocal_axes`, YAML.
+- Sekcja `axes` w configu.
+- Edycje w `studio/document.py`.
+- Przejścia i `turn` w `studio/viewport.py`.
+- Pasek DS, menu Add, nakładki, panel osi, skróty i F12 w `studio/app.py`.
+- Testy w `tests/test_studio.py`.
+- Akceptacja w oknie: 60/60 kroków na POSCAR i XYZ.
+- Profil (okno 1600×960, obraz 943×626 px, RTX 4060):
+
+  | faza | NaCl 64 jony: mediana / p95 ms | 512 jonów: mediana / p95 ms |
+  |---|---|---|
+  | ruch myszy | 1,4 / 6,4 | 2,4 / 13,7 |
+  | obrót | 2,0 / 8,6 | 3,9 / 23,6 |
+  | klawisze (przejścia, Alt) | 8,3 / 9,5 | 18,9 / 22,4 |
+  | nakładki (komórka, osie, długości) | 2,6 / 8,7 | 5,5 / 22,9 |
+  | promień obszaru | 3,3 / 8,5 | 5,8 / 54,9 |
+  | promień gatunku | 3,6 / 15,2 | 6,8 / 64,4 |
+  | kolor gatunku | 3,2 / 10,7 | 5,8 / 45,8 |
+  | skala wiązań | 3,3 / 19,2 | 6,3 / **147** (F6c: 118) |
+
+  Skala wiązań na dużej scenie to ta sama granica co w F6c: ok. 1500 nowych wiązań naraz,
+  najdłuższa klatka 284 ms (F6c: ~290 ms). Rozrzut p95 między przebiegami jest duży, bo
+  w 121 klatkach tylko kilka przekracza próg.
+
+**Budżet:** ~6 h, raport przy 12 h.
 
 ## F2a — orbitale potrzebne NV⁻ (blokuje F3–F5)
 

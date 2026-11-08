@@ -153,6 +153,25 @@ Decyzje D-n zmieniamy tylko z podanym powodem; zmiana → runda recenzji codex (
     maski), nie wszystkie naraz. Scena zaczyna od struktury w stanie `start`. Config trzyma
     stany, nie oś czasu (D5): kiedy, decyduje scena. Obrys obszaru w filmie opcjonalny
     (domyślnie nie, jak `renderable` w DS).
+- **D26 Osie lokalne (2026-11-08, prośba prelegenta; port osi defektu z DS, „empty”).**
+  - Nazwany układ: początek (Å) i prawoskrętna, ortonormalna trójka x, y, z.
+  - Walidacja: nazwa niepusta i unikalna, każda składowa skończona, ‖R·Rᵀ − I‖ ≤ 1e-6 (atol)
+    i det R > 0. Inne dane zostają odrzucone (bez naprawiania); konstruktor i YAML działają
+    tak samo.
+  - Zapis w configu, sekcja `axes` (YAML v1, pole opcjonalne; config bez osi jej nie pisze).
+    Orientacja jest zapisana jako trójka; kąty Eulera są tylko w panelu.
+  - Jak w DS przechowywane są pozycje, nie powiązania z atomami, więc osie nie podążają za
+    relaksacją. Superkomórka, edycje i zmiana klatki źródła ich nie przeliczają.
+  - Studio używa osi aktywnych: zaznaczonych, a bez zaznaczenia pierwszych w configu. Sceny
+    biorą osie jawnie po nazwie.
+  - Tworzenie jak `MakeDefectFrame` w DS: z od początku do celu, x to rzut celu x na
+    płaszczyznę prostopadłą do z (bez celu: najmniej równoległa oś globalna), y = z × x.
+    Do tego osie globalne oraz osie kryształu (z = c, x ku a).
+  - Osie są ogólne (D22), nie tylko dla defektów:
+    - Studio patrzy wzdłuż nich (1/2/3);
+    - sceny i kod orbitali biorą z nich orientację (np. z wzdłuż osi N–V, e_x/e_y w F3/F4).
+  - Widoczność osi w widoku i ich wygląd to stan widoku, nie configu. W filmie osie
+    pojawiają się tylko, gdy scena sama je narysuje.
 
 ## Otwarte
 

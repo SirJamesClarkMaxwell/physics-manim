@@ -33,6 +33,7 @@ import numpy as np
 from imgui_bundle import hello_imgui, imgui
 
 from physics_manim.core import config as configs
+from physics_manim.studio import document as edits
 from physics_manim.studio.app import Studio, runner
 
 te = imgui.test_engine
@@ -140,6 +141,32 @@ def main(path: str) -> int:
         ctx.mouse_up(2)
         turned = studio.view.frame.get_orientation().as_quat()
         expect(not np.allclose(before, turned), "orbit: the view turned")
+        phase[0] = "keys"  # F6d: stepped turns with transitions, then Alt + arrow held
+        for i in range(30):
+            ctx.key_press(imgui.Key.right_arrow if i % 2 else imgui.Key.up_arrow)
+            ctx.yield_(2)
+        chord = int(imgui.Key.left_arrow) | int(imgui.Key.mod_alt)
+        ctx.key_down(chord)
+        ctx.yield_(60)
+        ctx.key_up(chord)
+        keyed = studio.view.frame.get_orientation().as_quat()
+        expect(not np.allclose(turned, keyed), "keys: the view turned")
+        phase[0] = "between"
+        studio.act(edits.add_axes, "global", [])
+        studio.show_cell = studio.show_lengths = True
+        ctx.yield_(3)
+        phase[0] = "overlays"  # cell edges, local axes and every bond length drawn
+        ctx.mouse_down(2)
+        for i in range(60):
+            ctx.mouse_move_to_pos(
+                imgui.ImVec2(x0 + width / 2 + 3 * (i % 30), y0 + height / 2 + (i % 15))
+            )
+        ctx.mouse_up(2)
+        wander(40)
+        phase[0] = "between"
+        studio.show_cell = studio.show_lengths = False
+        studio.act(edits.remove_axes, "axes")  # not undo: a redo branch would skew the checks
+        ctx.yield_(3)
         phase[0] = "selected"
         drawn = studio.view.structure
         site = next(i for i in drawn.atoms if i not in drawn.masked)
@@ -214,7 +241,11 @@ def main(path: str) -> int:
     profiler = cProfile.Profile() if "--cprofile" in flags else None
     if profiler:
         profiler.enable()
-    hello_imgui.run(params)
+    try:
+        hello_imgui.run(params)
+    finally:
+        if big:
+            Path(path).unlink(missing_ok=True)  # the 2x2x2 config written above
     if profiler:
         profiler.disable()
 
@@ -230,6 +261,8 @@ def main(path: str) -> int:
     for name in (
         "hover",
         "orbit",
+        "keys",
+        "overlays",
         "selected",
         "volume",
         "volume radius",

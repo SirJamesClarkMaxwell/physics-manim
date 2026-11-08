@@ -1354,3 +1354,161 @@ na kodzie sprzed poprawek):
   zmianę. (Pierwsza wersja, z wyszukiwaniem w warstwach przy każdym wywołaniu, spowolniła
   przebudowę dużej sceny o ~20 ms — wykrył to profil.)
 - **#7** Klucz renderu: także położenie światła i tło.
+
+## Runda 14 — codex, 2026-11-08: plan F6d i D26
+
+Recenzent: `codex exec -s read-only`. Zakres: nowa sekcja F6d w `PLAN.md` (nawigacja, osie
+kryształu i lokalne jak w DS) i decyzja D26 w `SPEC.md`, przed kodem. Odpowiedź poniżej bez
+zmian.
+
+1. **[WAZNE] Strona kamery jest odwrotna niż w DS, także w kryterium akceptacji.**
+
+   **Dowód:** `PLAN.md:660–661` i `:693–694` wymagają kamery po stronie +osi. DS `src/Renderer/RendererViewCamera.cpp:176` ustawia `forward = normalize(axis)`, a `:283–285` oblicza pozycję jako `target - forward * distance`. Dla +X kamera stoi więc na −X.
+
+   **Konsekwencja:** implementacja wierna planowi pokaże kryształ z przeciwnej strony niż DS, a test utrwali tę rozbieżność.
+
+   **Poprawka:** zmienić plan i test na ujemną stronę osi albo jawnie uzasadnić odstępstwo od D6. Testować osobno kierunek `target − camera_position` i znak położenia względem celu.
+
+2. **[WAZNE] Lokalny kierunek „góry” oraz zachowanie po ukryciu osi nie odpowiadają aktualnemu DS.**
+
+   **Dowód:** `PLAN.md:659–662` uzależnia lokalne 1/2/3 od widoczności i podaje ogólny „rzut z”. DS `src/Renderer/RendererLayer.cpp:1447–1454` używa lokalnych osi, gdy układ **istnieje**, również ukryty. Up hint to lokalne z dla widoków x/y oraz lokalne y dla widoku z. Toolbar DS zawiera starszy, sprzeczny tooltip; handler wykonujący polecenie nie sprawdza widoczności.
+
+   **Konsekwencja:** H zmieni znaczenie skrótów. Dla pochylonego układu lokalnego można też uzyskać właściwy kierunek patrzenia, lecz błędny obrót obrazu.
+
+   **Poprawka:** zapisać reguły handlera DS, rozróżniając globalne Z od lokalnego z. W akceptacji użyć układu obróconego względem wszystkich osi globalnych i powtórzyć 1/2/3 po H.
+
+3. **[WAZNE] Wiele nazwanych układów nie ma zdefiniowanego układu aktywnego.**
+
+   **Dowód:** `SPEC.md:157–166` wprowadza nazwane osie, a `PLAN.md:667` kolekcję „Axes”, ale `:659` mówi tylko o „ich x/y/z”. DS przechowuje jeden opcjonalny `defectFrame` i przy dodawaniu zastępuje poprzedni (`ViewportDefectFrame.cpp:400–401`).
+
+   **Konsekwencja:** przy dwóch układach nie wiadomo, których używają 1/2/3, gdzie centruje kropka i który zostaje aktywny po usunięciu lub undo. Widoczność nie rozwiązuje tego wyboru.
+
+   **Poprawka:** określić pojedynczy aktywny układ jako stan edytora, wskazywany nazwą, oraz reguły po dodaniu, usunięciu, otwarciu dokumentu i undo/redo. Sceny powinny pobierać układ jawnie po nazwie. Dodać test z dwoma układami.
+
+4. **[WAZNE] Plan pomija routing skrótów między widokiem, panelami i aktywnymi kontrolkami.**
+
+   **Dowód:** `studio/app.py:204–207` blokuje skróty tylko przez `want_text_input` i modal potwierdzenia; nie wymaga fokusu widoku. DS przypisuje te skróty do kontekstu `renderer.viewport.focused` w `keybindings.yaml:77–252`. F6d dodaje strzałki, cyfry, I, kropkę i `=/-`, nie definiując ich pierwszeństwa wobec ImGui.
+
+   **Konsekwencja:** nawigacja klawiaturą po panelu lub edycja liczby może równocześnie obracać kamerę albo zmieniać zaznaczenie. Niedokładne sprawdzanie modyfikatorów może uruchamiać zwykłą i zmodyfikowaną akcję jednym naciśnięciem.
+
+   **Poprawka:** określić fokus, blokowanie przez aktywny edytor/kontrolkę i popup oraz dokładne kombinacje modyfikatorów. Zwykły krok nie powinien korzystać z domyślnego autorepeat `is_key_pressed`; Alt ma osobny kontrakt powtarzania. Zmiana Q→T musi objąć handler, tooltipy i istniejącą akceptację Q/Esc (`PLAN.md:633`, `app.py:609`). W obecnym kodzie nie ma przesuwania obszaru strzałkami — F6c ma myszowe gizmo; nie ma więc takiego konfliktu do zachowania.
+
+5. **[WAZNE] Obrót względem kamery wymaga zmiany wspólnej nawigacji, czego akceptacja nie zabezpiecza.**
+
+   **Dowód:** `viewport.py:330–333` zmienia theta/phi. Korzystają z tego mysz i gizmo (`app.py:684`). Próba bez okna na manimgl 1.7.2, po `reorient(-30, 70, 40)`: poziomy obrót o 1° nastąpił wokół globalnego −Z; wartość bezwzględna iloczynu z pionową osią ekranu wyniosła **0,719846**, zamiast 1. Przejście przez biegun zatrzymało phi na 0°. DS `RendererViewCamera.cpp:209–223` obraca względem aktualnych up/right.
+
+   **Konsekwencja:** dodanie poprawnych przycisków może pozostawić inną semantykę myszy i gizma. Test startujący od prostego ustawienia kamery tego nie wykryje.
+
+   **Poprawka:** wskazać wspólną operację obrotu dla klawiatury, paska, myszy i gizma. Akceptacja 2 powinna sprawdzać pełną orientację po rollu, znaki czterech kierunków, przejście przez biegun oraz zachowanie środka i odległości. Dla dokładności 1e−6 nie można bez zmian przenieść ograniczenia pitch DS do około ±89,91°.
+
+6. **[WAZNE] „Krótkie przejście” nie definiuje zachowania przy kolejnych poleceniach, a zoom błędnie przypisano DS.**
+
+   **Dowód:** `PLAN.md:655–657` deklaruje przejście dla każdej zmiany. DS `RendererLayer.cpp:1632–1634` przy zoomie przerywa przejście i zmienia kamerę bezpośrednio. Domyślny krok zoomu wynika z `percentStep = 10` (`RendererWindowState.hpp:538`), którego F6d nie podaje. Kryteria 1–2 sprawdzają tylko końcowe ustawienia.
+
+   **Konsekwencja:** można zaliczyć skokową implementację albo uzyskać gubienie kroków i ruch po puszczeniu klawisza. „Ciągle” może oznaczać różne prędkości zależne od FPS lub autorepeat.
+
+   **Poprawka:** określić czas/interpolację, sposób obsługi polecenia podczas przejścia, zatrzymanie po utracie fokusu oraz przerwanie przez mysz/reset. Ustalić krok i semantykę zoomu. Testować zegarem kontrolowanym stan pośredni i końcowy, serię naciśnięć oraz puszczenie Alt; odstępstwa od DS nazwać wprost.
+
+7. **[WAZNE] D26 nie zamyka kontraktu walidacji ani trwałości danych.**
+
+   **Dowód:** `SPEC.md:157–160` wymaga ortonormalnej, prawoskrętnej trójki, ale nie podaje tolerancji ani reguły odrzucania/naprawiania danych. `PLAN.md:700–703` testuje konstruktor i round-trip, nie niepoprawny YAML ani bezpośrednie utworzenie obiektu w Pythonie.
+
+   **Konsekwencja:** odczyt YAML, konstruktor i panel mogą inaczej traktować tę samą orientację. Sam poprawny round-trip nie wykryje przyjmowania NaN, odbicia, duplikatów nazw lub zależności od atomów.
+
+   **Poprawka:** określić trzy skończone składowe każdego wektora, niepustą unikalną nazwę, bezwymiarowe kierunki oraz jawne tolerancje ortonormalności i prawoskrętności, np. kontrolę `R Rᵀ ≈ I` z `rtol=0`. Zapisywać jedną reprezentację orientacji; Euler pozostaje reprezentacją panelu. Dodać testy błędnego YAML/Pythona, starego YAML bez `axes`, wielu układów oraz zachowania początku i orientacji po superkomórce, wakancji i zmianie klatki źródła. D26 powinno jawnie potwierdzić brak automatycznego powielania/przeliczania tych pozycji.
+
+8. **[WAZNE] „Zdegenerowane wejście daje błąd” jest sprzeczne z portowanym `MakeDefectFrame`.**
+
+   **Dowód:** `PLAN.md:701–702` i `SPEC.md:161–162` przewidują fallback tylko bez celu x. DS `DefectModel.cpp:65` odrzuca odległość celu z poniżej `1e−4`, ale `:73–79` stosuje fallback także dla podanego celu x, którego rzut ma długość poniżej `1e−3`.
+
+   **Konsekwencja:** x wskazujący początek lub kierunek równoległy do z ma według DS dać poprawny układ, a według literalnego kryterium — błąd.
+
+   **Poprawka:** rozdzielić degenerację z od degeneracji rzutu x. Zapisać progi, odejmowanie początku od obu celów, normalizację oraz rozstrzyganie remisu przy wyborze osi globalnej. Testować osobno oba przypadki i jawnie podany równoległy cel x.
+
+9. **[WAZNE] Operacje „z zaznaczenia” nie definiują swoich danych wejściowych.**
+
+   **Dowód:** `PLAN.md:665`, `:671` pozostawia „tutaj”, wybór wakancji i kolejność atomów bez definicji. DS używa centroidu zaznaczonych atomów i najbliższej mu wakancji (`ViewportDefectFrame.cpp:398–415`, `SceneOrbitalAim.cpp:84–107`). Obecne studio przechowuje zaznaczenie atomów jako **set** (`app.py:55`), więc nie zachowuje kolejności „atom 1 → atom 2”.
+
+   **Konsekwencja:** osie mogą dostać przeciwny zwrot lub początek przy innym defekcie. Puste zaznaczenie, same wakancje lub wiązanie nie mają określonego wyniku.
+
+   **Poprawka:** określić centroid i dopuszczalne typy zaznaczenia, wybór najbliższej wakancji wraz z remisem oraz kolejność dwóch atomów. Zdefiniować pozycję „tutaj” dla Shift+A — studio nie ma opisanego kursora 3D. Przy pustych lub zdegenerowanych danych polecenie powinno być wyłączone albo zgłaszać błąd bez zmiany dokumentu.
+
+10. **[WAZNE] Fallback dla molekuły nie obejmuje poprawnych struktur z niepełną komórką.**
+
+    **Dowód:** `PLAN.md:660–662` wymaga `L⁻¹` i opisuje tylko brak komórki. Rdzeń zachowuje dowolną niezerową komórkę ASE (`core/structure.py:149–152`). Próba utworzenia struktury z komórką `diag(1,1,0)` zakończyła się poprawnie; jej odwrócenie dało `LinAlgError`. „z = c, x ku a” również nie działa przy zerowym c.
+
+    **Konsekwencja:** poprawny slab lub łańcuch może wywołać wyjątek przy przycisku osi. Cichy fallback do XYZ mógłby pokazywać jako a* kierunek niemający związku z siecią.
+
+    **Poprawka:** rozdzielić brak komórki, zerowy wektor i brak pełnego rzędu. Określić wyłączanie niedostępnych kierunków albo jawny fallback; dla „osi kryształu” podać normalizację c i rzut a. Akceptację rozszerzyć o molekułę, komórkę bez c oraz skośną komórkę pełnego rzędu.
+
+11. **[WAZNE] „Alt+H pokazuje wszystko” nie ma kompletnej semantyki wiązań, masek i zaznaczenia.**
+
+    **Dowód:** `PLAN.md:679–681` nie definiuje zakresu „wszystko”. Obecne Alt+H wykonuje wyłącznie `set_visible` dla site’ów (`app.py:218–219`). `document.py:194–197` przy ukrywaniu usuwa ręczne wiązanie z `manual`. Próba: H ręcznego wiązania, następnie obecne Alt+H — wpis pozostał w `hidden`; dodatkowe `show_bonds()` usunęło `hidden`, ale nie odtworzyło `manual`. D24 (`SPEC.md:146–148`) zabrania zdejmowania masek przez „pokaż wszystko”. DS odwraca zaznaczenie tylko wśród widocznych obiektów (`Scene/ViewModifier.cpp:29–38`).
+
+    **Konsekwencja:** H→Alt+H może utracić ręczne wiązanie. I/Ctrl+A mogą obejmować ukryte i zamaskowane site’y. Nie wiadomo też, czy pojedyncze H ma jeden krok undo przy mieszanym zaznaczeniu.
+
+    **Poprawka:** zagwarantować odwracalność H→Alt+H również dla ręcznych wiązań, zachować maski D24 i określić zbiór dla I/Ctrl+A. Ustalić H/Delete dla wybranego układu oraz mieszanej selekcji i rozdział historii dokumentu od widoczności nakładek. Dodać regresje wszystkich tych przypadków.
+
+12. **[WAZNE] Obecny profiler nie wystarcza do kryterium „bez regresji” F6d.**
+
+    **Dowód:** `PLAN.md:709` wskazuje istniejący profil. Jego faza obrotu (`tools/studio_profile.py:132–142`) przeciąga mysz; nie uruchamia przejść klawiaturowych ani nowych nakładek. Cache renderu (`viewport.py:152–162`) obserwuje orientację i punkty kamery. Ponadto zapisany wynik F6c dla dużej sceny ma p95 skali wiązań **118 ms** przy celu **67 ms** (`PLAN.md:606–611`).
+
+    **Konsekwencja:** profiler może przejść, choć animowana kamera nie aktualizuje obrazu, albo nie wykryć kosztu osi/komórki. „Bez regresji” nie rozstrzyga też, jak oceniać już przekroczony próg.
+
+    **Poprawka:** dodać fazy przejścia, przytrzymania Alt i ruchu z włączonymi osiami, komórką oraz długościami, dla obu rozmiarów sceny. W testach sprawdzać aktualizację obrazu podczas przejścia, brak kolejnych renderów po zakończeniu i brak renderu struktury po samym przełączeniu nakładki ImGui. Nakładki powinny korzystać z projekcji i przycięcia F6c; picking musi określić pierwszeństwo osi względem obszaru i atomu. Zapisać punkt odniesienia i dopuszczalną regresję względem znanego przekroczenia.
+
+13. **[WAZNE] Akceptacja PNG sprawdza istnienie pliku, ale nie obiecaną zawartość.**
+
+    **Dowód:** `PLAN.md:686` obiecuje obraz w rozdzielczości filmu, a `:708` tylko powstanie pliku. `Viewport.image(size)` (`viewport.py:173–187`) odczytuje FBO Manima, podczas gdy osie, komórka, ramka i długości mają być nakładkami ImGui.
+
+    **Konsekwencja:** test zaliczy PNG o złym rozmiarze, pusty obraz lub eksport bez widocznych nakładek. Nie wiadomo, czy F12 zapisuje kadr filmu, czy cały panel, ani jak zachowuje się podczas przejścia kamery.
+
+    **Poprawka:** określić kadr, obecność każdej nakładki, moment pobrania obrazu i regułę nazwy/ścieżki pliku. Test powinien odczytać PNG, sprawdzić wymiary i zawartość oraz potwierdzić zachowanie kamery i FBO po eksporcie z szerokiego i pionowego panelu.
+
+Nie zmieniałem plików ani nie uruchamiałem okien. Wykonałem próby bez okna na manimgl 1.7.2; pełny profil GPU i interakcje ImGui pozostają niesprawdzone.
+
+### Co weszło do kodu i planu
+
+Przyjęte wszystkie poza częścią #11. Plan F6d przepisany (sekcja „Runda 14”), kod napisany
+już według poprawionego planu, a testy w `tests/test_studio.py` sprawdzają każdy punkt:
+
+- **#1** Kamera patrzy wzdłuż osi (stoi po stronie −osi), jak `SetAlignToAxis` w DS.
+  Test: kierunek patrzenia = +oś dla czterech osi, także równoległej do z.
+- **#2** 1/2/3 biorą osie lokalne, gdy istnieją (także ukryte); góra = lokalne z dla x, y
+  i lokalne y dla z, jak w handlerze DS. Test z ukrytymi osiami.
+- **#3** Aktywne osie: zaznaczone, a bez zaznaczenia pierwsze; po undo zaznaczenie znika.
+  Test z dwiema osiami. Sceny biorą osie po nazwie (D26).
+- **#4** Skróty widoku tylko przy fokusie albo kursorze nad widokiem, bez aktywnego widżetu
+  i popupu. Modyfikatory muszą się zgadzać dokładnie, krok działa bez autopowtarzania, Alt
+  ciągle. Q→T także w akceptacji (strzałek na obszarze nie było, potwierdzone).
+- **#5** Jeden obrót względem osi ekranu (`viewport.turn`) dla klawiszy, paska, myszy
+  i gizma, bez limitu pitch DS. Test: kamera startowa z rolką, 4 kierunki i rolka w obie
+  strony, oś obrotu, kąt, znaki, przejście przez biegun, środek.
+- **#6** Przejście trwa 0,2 s. Kolejne polecenie liczy się od celu, mysz zatrzymuje
+  przejście w miejscu, zoom działa od razu (DS), krok zoomu = krok kółka. Test na zegarze:
+  stan w połowie, łańcuch, klatki rysowane tylko w trakcie, mysz, zoom. Okno nie usypia się
+  w trakcie przejścia, potem wraca ustawienie runnera.
+- **#7** D26: tolerancja 1e-6, odrzucanie (nazwa, skończoność, ortonormalność,
+  prawoskrętność, klucze); trójka w YAML; osie nie zmieniają się z superkomórką ani edycją.
+  Testy: 6 przypadków błędnego YAML, brak sekcji bez osi, duplikaty, superkomórka i wakancja.
+- **#8** `make_axes`: osobno degeneracja z (< 1e-4, błąd) i rzutu x (< 1e-3, oś globalna,
+  remis x); test z celem x na osi z.
+- **#9** Add:
+  - środek zaznaczenia (bez kursora 3D);
+  - wakancja najbliższa środkowi (remis: pierwsza);
+  - dwa site'y w kolejności klikania (`Studio.order`);
+  - niepoprawne wejście daje komunikat bez zmiany dokumentu.
+- **#10** Molekuła: x/y/z. Slab: brak c i brak sieci odwrotnej (przyciski wyłączone,
+  klawisz daje komunikat); „osie kryształu” bez a lub c dają błąd. Test na slabie.
+- **#11** H na mieszanym zaznaczeniu to jeden krok undo; Alt+H nie zdejmuje masek; I
+  i Ctrl+A działają wśród rysowanych site'ów (jak „widoczne” w DS).
+  **Odrzucona część:** ręczne wiązanie ukryte przez H wraca tylko przez undo albo „Show
+  bonds between”, tak jak po Delete. Rozdzielenie „usuń” i „ukryj” dla wiązań wymagałoby
+  nowego pola w configu, a prośba tego nie dotyczy.
+- **#12** Profil ma fazy „keys” (przejścia, Alt trzymany) i „overlays” (komórka, osie,
+  długości). Punktem odniesienia dużej sceny jest wynik F6c. Test sprawdza, że przejście
+  rysuje klatki i przestaje po końcu. Nakładki korzystają z projekcji F6c, a wybór osi
+  wygrywa z obszarem i atomem.
+- **#13** PNG to obraz manimgl 1920×1080 bez nakładek, zapisany po zakończeniu przejścia,
+  pod nazwą `<config>-view-<n>.png`, bez nadpisywania. Test: wymiary, treść, brak
+  nadpisania, kamera bez zmian.
