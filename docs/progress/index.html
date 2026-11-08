@@ -142,9 +142,9 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
 {
   "updated": "2026-11-08",
   "branch": "dev",
-  "commit": "22851d1",
-  "now": "F6c (studio po Twojej pierwszej próbie) czeka na ocenę",
-  "tests": "237 zielonych",
+  "commit": "2309a7c",
+  "now": "Noc 2026-11-08: F6d (nawigacja, osie a/b/c/a*/b*/c*, osie lokalne, H jak w DS), F2a, F3, F4 zrobione — czekają na Twoją ocenę; następna F5 (film NV⁻)",
+  "tests": "430 zielonych",
   "phases": [
     {
       "id": "F0",
@@ -545,35 +545,72 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
       ]
     },
     {
+      "id": "F6d",
+      "name": "Nawigacja i osie jak w DS",
+      "status": "active",
+      "budget": "~6 h",
+      "goal": "Twoja prośba z 2026-11-08: obracanie kryształu jak w DS, widok wzdłuż a, b, c, a*, b*, c*, osie lokalne („empty”, D26), H/Alt+H i inne funkcje DS.",
+      "criteria": [
+        [
+          "Widok wzdłuż a, b, c, a*, b*, c* i lokalnych x/y/z jak `SetAlignToAxis` w DS (test, także komórka heksagonalna, molekuła, slab)",
+          true
+        ],
+        [
+          "Obrót o krok wokół osi ekranu (strzałki, Home/End/PgUp/PgDn, Q/E, Alt ciągle), przejścia 0,2 s, przez biegun (test)",
+          true
+        ],
+        [
+          "Osie lokalne: `make_axes` jak w DS, sekcja `axes` w YAML, undo, menu Add (Shift+A / prawy klik), panel, nakładka",
+          true
+        ],
+        [
+          "H, Alt+H, I, Ctrl+A, T/B/C; skróty tylko przy fokusie widoku lub outlinera, dokładne modyfikatory",
+          true
+        ],
+        [
+          "Eksport PNG (F12) w kadrze filmu 1920×1080",
+          true
+        ],
+        [
+          "Akceptacja w oknie: 72 kroki POSCAR, 67 XYZ; profil bez regresji (nowe fazy klawiszy i nakładek)",
+          true
+        ],
+        [
+          "Twoja ocena",
+          false
+        ]
+      ]
+    },
+    {
       "id": "F2a",
       "name": "Orbitale potrzebne NV⁻",
-      "status": "waiting",
+      "status": "active",
       "budget": "~12 h",
       "goal": "Orbitale wodoropodobne z Z_eff, hybrydy sp³, LCAO, izopowierzchnie, animacje orbitali, panel w Studio.",
       "criteria": [
         [
           "Normalizacja R_nl dla C i N 2s, 2p",
-          false
+          true
         ],
         [
           "Zgodność z próbkami Defect-Studio",
-          false
+          true
         ],
         [
           "Hybrydy sp³: ortonormalne w tetraedrze, macierz Grama w odkształconej geometrii",
-          false
+          true
         ],
         [
           "Baza orbitali końcowych: C†SC = I",
-          false
+          true
         ],
         [
           "Mesh kuli poza początkiem układu: pole w granicy 1%",
-          false
+          true
         ],
         [
           "Interpolacja orbitali z normą 1, bez przejścia przez zero",
-          false
+          true
         ],
         [
           "Przezroczystość: 4 widoki do Twojej oceny",
@@ -581,81 +618,81 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
         ],
         [
           "Klatka 64³ × 4 orbitale: render ≤ 1 s",
-          false
+          true
         ],
         [
           "Demo: sp³ z 2s + 2p, σ/σ* z dwóch sp³",
-          false
+          true
         ],
         [
           "CH4: hybrydy z sąsiadów wskazują na 4 H",
-          false
+          true
         ],
         [
           "Orbital ze Studio → YAML → ten sam orbital w scenie",
-          false
+          true
         ],
         [
           "Undo/redo orbitali w Studio",
-          false
+          true
         ]
       ]
     },
     {
       "id": "F3",
       "name": "Teoria grup, minimum",
-      "status": "waiting",
+      "status": "done",
       "budget": "~5 h",
       "goal": "Operator rzutowy dla dowolnej grupy z danych, SALC, grupa site'u także dla wakancji.",
       "criteria": [
         [
           "NV⁻: Γσ = 2A1 ⊕ E",
-          false
+          true
         ],
         [
           "Podprzestrzenie irrep: domknięcie, tablica mnożenia, ślady",
-          false
+          true
         ],
         [
           "Grupa site'u w NV rozpoznana jako 3m (C3v)",
-          false
+          true
         ],
         [
           "Baza {a₁′, a₁, e_x, e_y}: C†SC = I",
-          false
+          true
         ],
         [
           "Wakancja w czystym diamencie: -43m (Td), Γσ = A1 ⊕ T2",
-          false
+          true
         ]
       ]
     },
     {
       "id": "F4",
       "name": "Stany wieloelektronowe",
-      "status": "waiting",
+      "status": "done",
       "budget": "~6 h",
       "goal": "Wyznaczniki Slatera dla N elektronów, stany NV⁻, diagramy poziomów i obsadzeń w CE.",
       "criteria": [
         [
           "S² i S_z dla każdego pokazywanego stanu (reszta ≤ 1e-10)",
-          false
+          true
         ],
         [
           "Gęstość aktywna 4, pełna 6, spinowa ³A₂ = 2",
-          false
+          true
         ],
         [
           "¹E i ³E sprawdzane jako całe podprzestrzenie",
-          false
+          true
         ],
         [
           "Każda energia na diagramie ma cytowane źródło",
-          false
+          true
         ],
         [
           "2 elektrony w 2 orbitalach: S² = 2 (×3) i 0 (×3)",
-          false
+          true
         ]
       ]
     },
@@ -717,6 +754,32 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
     }
   ],
   "demos": [
+    {
+      "phase": "F6d",
+      "title": "Studio: pasek DS, osie lokalne i orbital",
+      "text": "Pasek widoku jak w DS (a, b, c, a*, b*, c*; orbita ^ v < >, rolka, krok w °; przesuwanie; zoom; Home; narzędzia; Overlays). Osie lokalne zaznaczone (pierścień), panel osi z celowaniem w zaznaczenie, osiami kryształu i „Flip z”. W panelu Orbitals hybryda sp³ dodana w stronę wakancji.",
+      "image": "posters/f6d-studio-axes-orbital.png"
+    },
+    {
+      "phase": "F2a",
+      "title": "Orbitale: sp³ z 2s + 2p, potem σ i σ*",
+      "text": "2s i trzy 2p węgla (Z_eff Clementiego–Raimondiego) zamieniają się w cztery sp³; potem dwie hybrydy na atomach C w odległości 1.545 Å składają się w σ (duży płat między atomami) i σ* (płaszczyzna węzłowa w środku). Izopowierzchnie z portu `IsosurfaceMesher` przez shader `Surface` manimgl.",
+      "video": "demos/f2a-orbitals.mp4",
+      "poster": "posters/f2a-orbitals.jpg"
+    },
+    {
+      "phase": "F2a",
+      "title": "B2: przezroczyste płaty z 4 stron",
+      "text": "Przód, tył, bok, skos: kula kontrolna, dwa przecinające się płaty ± (alfa 0.45) i nieprzezroczysty atom. Oczekiwania zapisane przed renderem w `reports/B2.md`. Znane ograniczenie: kolejność rysowania w przecięciu płatów (sortowanie tylko w obrębie płata).",
+      "image": "posters/b2-four-views.png"
+    },
+    {
+      "phase": "F4",
+      "title": "NV⁻: poziomy, obsadzenia, ZPL",
+      "text": "Schemat jednoelektronowy (VB, a₁′ zamrożony, a₁, e_x, e_y, CB) z obsadzeniem ³A₂, wyznacznik jako ket, poziomy wieloelektronowe, przejście ³A₂ ↔ ³E (ZPL 1.945 eV) i ISC jako cytowany schemat bez szybkości. Pozycje są schematyczne, liczby cytowane w kodzie.",
+      "video": "demos/f4-nv-levels.mp4",
+      "poster": "posters/f4-nv-levels.jpg"
+    },
     {
       "phase": "F6c",
       "title": "Studio: NaCl z obszarem, zaznaczone wiązania",
@@ -842,11 +905,35 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
   ],
   "toReview": [
     {
-      "title": "Studio po poprawkach (F6c)",
-      "text": "`uv run physics-studio examples/data/nacl.yaml` (albo dowolny POSCAR/CIF/XYZ). Płynność: przeciąganie suwaków i obrót przy 64 jonach to kilka ms na klatkę (było 220–310 ms). Nowe: obraz na cały panel z ramką filmu; klik w wiązanie albo krawędź obszaru zaznacza je; B = prostokąt (Shift dodaje, Ctrl odejmuje), C = pędzel (Shift odejmuje, kółko zmienia rozmiar), Q = zwykłe zaznaczanie, Esc; gizmo w prawym górnym rogu (klik w oś = widok wzdłuż niej); strzałki na zaznaczonym obszarze przesuwają go; „Lengths” = długości wiązań; w edytorze obszaru „Centre/Anchor on selection”; układ okresowy: „Category”. Wygląd z DS. Co dalej poprawić? Czy kadr z edytora ma trafiać do configu dla filmu (D25)?"
+      "title": "Studio po F6c i F6d",
+      "text": "`uv run physics-studio examples/data/nacl.yaml`. Nowe (jak w DS): strzałki obracają widok o krok wokół osi ekranu (Alt trzymany: ciągle; Home/End/PgUp/PgDn: 90°), Q/E rolka, Shift+strzałki przesuwają, =/− zoom, kropka centruje na zaznaczeniu; 1/2/3 = widok wzdłuż a/b/c (gdy są osie lokalne: ich x/y/z; Shift+1/2/3 zawsze a/b/c), Alt+1/2/3 = a*/b*/c*. Osie lokalne („empty”): Shift+A albo prawy klik → Add → osie (globalne, wakancja → zaznaczenie, site 1 → site 2); panel osi; H ukrywa zaznaczone (site'y, wiązania, osie), Alt+H pokazuje; I odwraca zaznaczenie; zwykłe zaznaczanie to teraz T (Q jest rolką, jak w DS); F12 zapisuje PNG. Panel Orbitals: zaznacz atom i drugi site → „Add hybrid toward”. Czy obracanie jest takie, jak chciałeś? Co jeszcze z DS?"
+    },
+    {
+      "title": "B2: przezroczystość orbitali (4 widoki)",
+      "text": "Obrazek w Demach i `reports/B2.md`. Czy przecięcia płatów ± wyglądają akceptowalnie, czy potrzebny własny shader (OIT)?"
+    },
+    {
+      "title": "Demo orbitali i scena poziomów NV⁻",
+      "text": "Dwa filmy w Demach: sp³ → σ/σ* (manimgl) i poziomy NV⁻ z ZPL (CE). Tempo, kolory płatów (+ niebieski, − pomarańczowy), układ diagramu?"
+    },
+    {
+      "title": "Decyzje na później",
+      "text": "D25: czy kadr kamery z edytora ma trafiać do configu dla filmu? Gizmo obrotu obszaru i osi (dziś obrót liczbami w panelu) — potrzebne?"
     }
   ],
   "updates": [
+    {
+      "date": "2026-11-08",
+      "title": "Noc: F6d, F2a, F3, F4",
+      "items": [
+        "F6d: nawigacja i osie jak w DS (Twoja prośba): obrót względem ekranu dla klawiszy, paska, myszy i gizma; widok wzdłuż a/b/c/a*/b*/c* i osi lokalnych; osie lokalne w configu (D26); H/Alt+H/I; menu Add; nakładki (komórka, osie, długości); F12.",
+        "F2a: orbitale wodoropodobne z Z_eff (zgodne z próbkami DS do 7e-7), hybrydy, LCAO, mesher (port DS), izopowierzchnie przez shader manimgl (B2), animacje Hybridize/CombineOrbitals, orbitale w Studio i w `Structure.from_config`. Klatka 64³ × 4 orbitale: 0,84 s.",
+        "Poprawka fizyki: duży płat sp³ wskazywał w złą stronę (2s ujemne w obszarze wiązania przy R > 0 przy jądrze); test patrzył do wnętrza węzła.",
+        "F3: własne minimum teorii grup (D20): grupa site'u ze spglib, reprezentacje, SALC; NV⁻: 3m, Γσ = 2A1 ⊕ E; wakancja w diamencie: −43m, A1 ⊕ T2.",
+        "F4: wyznaczniki Slatera, 14 stanów NV⁻ z tabeli Dohertyego (S², S_z ≤ 1e-10), gęstości, diagramy poziomów i obsadzeń w CE, ZPL 1.945 eV.",
+        "Moduły F2a/F3/F4 napisał codex w tle; przegląd, poprawki i 3 rundy recenzji (14–16) tutaj, runda 17 (F3/F4) w toku."
+      ]
+    },
     {
       "date": "2026-11-08",
       "title": "F6c: studio po Twojej pierwszej próbie",
@@ -1045,6 +1132,18 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
   "reviews": [
     [
       "2026-11-08",
+      "Runda 16: kod F2a. 9 uwag, przyjęte z testami: scalanie składników AO i norma zerowa, obraz periodyczny w komórce skośnej, siatka bez ucinania płatów, Transform/ShowCreation na meshu, sortowanie płatów, odrzucanie orbitali bez Z_eff, dokładna norma kombinacji; częściowo: animacja strukturalna usuwa orbitale zmienionych site'ów."
+    ],
+    [
+      "2026-11-08",
+      "Runda 15: kod F6d. 12 uwag, przyjęte z testami: profil nie rusza plików użytkownika, kierunek rolki jak w DS, celowanie osi z UI, skróty tylko przy fokusie, tolerancja D26, ujemne półosie, eksport."
+    ],
+    [
+      "2026-11-08",
+      "Runda 14: plan F6d i D26. 13 uwag, przyjęte (kamera po stronie −osi jak w DS, obrót względem ekranu, fokus skrótów, walidacja osi, komórka niepełna, PNG); częściowo: przywracanie ukrytych ręcznych wiązań tylko przez undo."
+    ],
+    [
+      "2026-11-08",
       "Runda 13: kod F6c. 7 uwag, wszystkie przyjęte z testami regresji: przemalowanie dopiero po udanej przebudowie, miara wyboru linii, obrys przesunięty animacją, zaznaczenia po otwarciu i undo, SHA źródła przy zapisie, memo stylów przy zmianie warstwy, światło w kluczu renderu."
     ],
     [
@@ -1192,6 +1291,10 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
     [
       "D24",
       "Obszary ukrywania: kula, prostopadłościan, walec (Å z kotwicą w atomach albo ułamki komórki); maska nad stylem; animacja przesuwania granicy od wartości `start` w configu"
+    ],
+    [
+      "D26",
+      "Osie lokalne („empty” z DS): nazwany początek i prawoskrętna trójka w configu (`axes`), pozycje bez powiązań z atomami; Studio patrzy wzdłuż nich, sceny biorą je po nazwie"
     ]
   ]
 }

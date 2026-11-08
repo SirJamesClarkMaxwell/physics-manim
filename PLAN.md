@@ -883,6 +883,43 @@ Akceptacja:
 **Budżet:** ~12 h (B2 2 h, orbitale atomowe i LCAO 2 h, mesher 3 h, interpolacja i animacje
 2 h, panel Studio 2 h, pomiar 1 h), raport przy 24 h.
 
+Zrobione (2026-11-08; moduły napisał codex w tle, przejrzane i poprawione tutaj):
+- `core/quantum_chem.py`:
+  - R_nl z Z_eff (tablica w `core/data/zeff.yaml` z pakietów pierwiastków DS, 32
+    pierwiastki), rzeczywiste Y_lm;
+  - hybrydy sp/sp²/sp³, kierunki do sąsiadów;
+  - overlap analityczny i na siatce, `normalize`, `lowdin`;
+  - rekordy configu rozwiązane na strukturze;
+  - interpolacja współczynników z ustaleniem faz.
+- `core/isosurface.py` (port `IsosurfaceMesher`): 6 czworościanów na sześcian, spawanie
+  wierzchołków, normalne z gradientu, upsampling.
+- `gl/orbitals.py`: `MeshSurface` (B2), `OrbitalSurface`, `ShowOrbital`, `Hybridize`,
+  `CombineOrbitals`.
+- `gl.Structure` rysuje orbitale configu (części przejmowane jak site'y). Studio ma panel
+  „Orbitals”: dodanie na atomie, hybryda w stronę drugiego zaznaczonego site'u, kombinacje,
+  izowartość, kolory płatów, undo.
+- **Poprawka fizyki:** przy R_nl > 0 przy jądrze 2s jest ujemne w obszarze wiązania, więc
+  ½·s + (√3/2)·p(u) miało duży płat wzdłuż −u. Test kierunku patrzył do wnętrza węzła 2s.
+  Teraz każdy składnik bierze znak zewnętrznego płata (−1)^(n−l−1); macierz Grama bez zmian;
+  test na promieniach wiązania.
+- Akceptacja:
+  1. normalizacja ±1e-6 — tak;
+  2. próbki DS — max 7,0e-7 względnie;
+  3. sp³ — kąty 109,47°, Gram w geometrii odkształconej ±1e-6;
+  4. Löwdin — C†SC = I z dokładnością 4e-16;
+  5. kula — pole w granicy 0,09%;
+  6. interpolacja — norma ±1e-3, przeciwne fazy, błąd przy normie zerowej;
+  7. B2 — `reports/B2.md` z 4 widokami (oczekiwania zapisane przed renderem), czeka na ocenę
+     prelegenta;
+  8. pełna klatka (pole, mesh, normalne, upload, render) dla 4 orbitali na 64³ —
+     mediana 0,84 s, p95 0,92 s (próg 1 s; `reports/F2a-frame.md`);
+  9. demo `examples/f2a_orbitals.py` (sp³ z 2s + 2p, σ i σ* z dwóch sp³), mp4 1080p
+     na stronie postępów;
+  10. CH4 — hybrydy na 4 H;
+  11. Studio → YAML → `Structure.from_config` — te same rekordy i pole w punktach
+      kontrolnych (test i akceptacja w oknie);
+  12. undo/redo dodania, zmiany i usunięcia orbitalu, także po wakancji i podstawieniu.
+
 ## F2b — pełny katalog orbitali (D17; nie blokuje F3–F5)
 
 - Orbitale wodoropodobne dokładne dla dowolnych n, l, m z podanym Z (domyślnie Z = 1, atom
@@ -925,6 +962,23 @@ Akceptacja:
 
 **Budżet:** ~5 h, raport przy 10 h.
 
+Zrobione (2026-11-08; codex w tle, przejrzane tutaj):
+- `core/group_theory.py` i `core/data/character_tables.yaml` (C3v, Td; Cotton):
+  - grupa z macierzy kartezjańskich, klasy sprzężone dopasowane do tablicy (rząd, det,
+    ślad, liczność; niejednoznaczne odrzucane);
+  - grupa site'u (także pustego) ze spglib;
+  - reprezentacja na orbitalach (dokładne permutacje hybryd albo na siatce z kontrolą
+    niezmienniczości), redukcja, projektory, SALC ortonormalne w metryce S;
+  - mieszanie dwóch A1 z jawnym kątem.
+- NV⁻ w `examples/nv_symmetry.py` (konwencje Doherty 2011: e_x ∝ 2C1 − C2 − C3,
+  e_y ∝ C2 − C3).
+- Akceptacja:
+  1. Γσ = 2A1 ⊕ E;
+  2. podprzestrzenie, tablica mnożenia, ślady;
+  3. 3m;
+  4. C†SC = I z dokładnością 1e-16;
+  5. wakancja w diamencie: −43m, A1 ⊕ T2.
+
 ## F4 — stany wieloelektronowe NV⁻
 
 - `SlaterDeterminant` ogólny: N elektronów w M orbitalach przestrzennych (D22).
@@ -950,6 +1004,31 @@ Akceptacja:
    6 wyznaczników ma wartości własne 2 (×3) i 0 (×3) (±1e-10).
 
 **Budżet:** ~6 h, raport przy 12 h.
+
+Zrobione (2026-11-08; codex w tle, przejrzane tutaj):
+- `core/many_body.py`:
+  - wyznaczniki N elektronów w M orbitalach (spin-orbitale przeplecione: 2p = (p, ↑),
+    2p+1 = (p, ↓); rosnąca kolejność kreacji, znaki fermionowe);
+  - pełna baza, S_z, S±, S², macierz gęstości jednocząstkowej;
+  - gęstości aktywna, pełna (z zamrożonym rdzeniem) i spinowa.
+- `examples/nv_states.py`: 14 stanów konfiguracyjnych z tabeli 1 i równania (4) Dohertyego
+  2011; 4 elektrony aktywne nad zamrożoną parą a₁′; bez mieszania ¹E–¹E′ z równania (9).
+- `ce/levels.py`:
+  - schemat poziomów (liczby tylko cytowane: przerwa 5,48 eV w pobliżu 0 K, ZPL 1,945 eV);
+  - diagram obsadzeń (wzór DS);
+  - ket jako `MathTex` z adresowalnymi spin-orbitalami;
+  - wypełnianie, przejście ³A₂ ↔ ³E, ISC jako cytowany schemat (Goldman 2015) bez
+    szybkości;
+  - scena `examples/f4_nv_levels.py`, mp4 na stronie.
+- Testy LaTeX w CE działają w katalogu tymczasowym ze ścieżkami względnymi: `dvisvgm`
+  z MiKTeX 3.2 uruchomiony z Pythona nie przyjmuje bezwzględnej ścieżki `--output`
+  (błąd Windows 87). Render z katalogu projektu działa.
+- Akceptacja:
+  1. S², S_z ≤ 1e-10 dla wszystkich 14 stanów;
+  2. ∫ gęstość aktywna 4, pełna 6, spinowa ³A₂(+1) 2 = |e_x|² + |e_y|²;
+  3. ¹E i ³E — test podprzestrzeni;
+  4. każda liczba na diagramie ma źródło w kodzie;
+  5. 2 e w 2 orbitalach: S² = 2 (×3), 0 (×3).
 
 ## F5 — kompozycja NV⁻ end-to-end
 
