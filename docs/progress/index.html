@@ -142,9 +142,9 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
 {
   "updated": "2026-11-08",
   "branch": "dev",
-  "commit": "e0ca246",
-  "now": "F2c (poprawki wizualizacji orbitali) zrobione: płaty nieprzezroczyste, próg 90 %, oś wiązania z, arkusz walidacyjny i przekroje 2D, testy 1–9; w toku F2d — zestawy hybryd i pary σ/π/δ w panelu Orbitals Studio",
-  "tests": "563 zielonych",
+  "commit": "b59e354",
+  "now": "F2c (poprawki wizualizacji orbitali) i F2d (zestawy hybryd i pary σ/π/δ w panelu Orbitals Studio) zrobione; czekają na Twoją ocenę razem z F6d, F2a, F3, F4; następna F5 (film NV⁻) po akceptacji",
+  "tests": "602 zielonych",
   "phases": [
     {
       "id": "F0",
@@ -780,9 +780,44 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
           false
         ]
       ]
+    },
+    {
+      "id": "F2d",
+      "name": "Zestawy hybryd i pary σ/π/δ w Studio",
+      "status": "done",
+      "budget": "—",
+      "goal": "To, co było tylko w API (`hybrids`, `bond_orbitals`), w panelu Orbitals: pełny zestaw sp/sp²/sp³ na atomie i para wiążący/antywiążący na dwóch atomach.",
+      "criteria": [
+        [
+          "sp/sp²/sp³ globalnie i w osiach lokalnych: ortonormalne, zgodne z `hybrids`",
+          true
+        ],
+        [
+          "`BondOrbital`: zapis/odczyt YAML, walidacja (wakancje, obrazy tylko w osiach z PBC, typy)",
+          true
+        ],
+        [
+          "Pary σ/π/δ równe `bond_orbitals` (także przez granicę komórki); antywiążące = 0 w płaszczyźnie środkowej",
+          true
+        ],
+        [
+          "Panel kliknięty w prawdziwym oknie: σ/σ* i sp³ narysowane, ok. 89 FPS",
+          true
+        ],
+        [
+          "Twoja ocena",
+          false
+        ]
+      ]
     }
   ],
   "demos": [
+    {
+      "phase": "F2d",
+      "title": "Studio: para σ/σ* i zestaw sp³ z panelu Orbitals",
+      "text": "Diament; dwa sąsiednie atomy C → „Add bond pair” (n l m = 2 1 0 w ramie wiązania) daje σ 2p i σ* 2p; jeden atom → „Add set” (sp³, osie globalne albo lokalne) daje cztery hybrydy. Zrzut z prawdziwego okna (silnik testów ImGui).",
+      "image": "posters/f2d-studio-orbitals.png"
+    },
     {
       "phase": "F2c",
       "title": "Arkusz: orbitale molekularne w trzech widokach",
@@ -968,6 +1003,10 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
       "text": "Film F2b i trzy obrazki F2c w Demach. Czy kształty i fazy są teraz takie, jak oczekiwałeś (sp: duży/mały płat; sp² co 120°; π ≠ π*; δ cztery płaty)? Rdzeń 2s przy jądrze zostawiłem (wodoropodobne 2s, tak jak HF 2s węgla, ma węzeł radialny) — zostawić czy pokazywać 2s bez węzła (Slater)? W Studio orbitale są nadal półprzezroczyste (0.55) i mają ten sam problem głębi — dać je nieprzezroczyste?"
     },
     {
+      "title": "Studio: zestawy i pary σ/π/δ (F2d)",
+      "text": "`uv run physics-studio <plik>`. Panel Orbitals: jeden atom → „Add set” (n, sp/sp²/sp³, osie: global albo nazwane osie lokalne); dwa atomy po kolei → „Add bond pair” (n l m i Z z wiersza wyżej; m w ramie wiązania: 0 σ, ±1 π, ±2 δ) dodaje wiążący i antywiążący. Czy tak ma działać? Orbitale w Studio są półprzezroczyste i mają problem głębi z F2c — dać je nieprzezroczyste?"
+    },
+    {
       "title": "Studio po F6c i F6d",
       "text": "`uv run physics-studio examples/data/nacl.yaml`. Nowe (jak w DS): strzałki obracają widok o krok wokół osi ekranu (Alt trzymany: ciągle; Home/End/PgUp/PgDn: 90°), Q/E rolka, Shift+strzałki przesuwają, =/− zoom, kropka centruje na zaznaczeniu; 1/2/3 = widok wzdłuż a/b/c (gdy są osie lokalne: ich x/y/z; Shift+1/2/3 zawsze a/b/c), Alt+1/2/3 = a*/b*/c*. Osie lokalne („empty”): Shift+A albo prawy klik → Add → osie (globalne, wakancja → zaznaczenie, site 1 → site 2); panel osi; H ukrywa zaznaczone (site'y, wiązania, osie), Alt+H pokazuje; I odwraca zaznaczenie; zwykłe zaznaczanie to teraz T (Q jest rolką, jak w DS); F12 zapisuje PNG. Panel Orbitals: zaznacz atom i drugi site → „Add hybrid toward”. Czy obracanie jest takie, jak chciałeś? Co jeszcze z DS?"
     },
@@ -989,6 +1028,19 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
     }
   ],
   "updates": [
+    {
+      "date": "2026-11-08",
+      "title": "F2d: zestawy hybryd i pary σ/π/δ w Studio",
+      "items": [
+        "Rekord `BondOrbital` w configu i YAML: para (n, l, m) w ramie wiązania, wiążący albo antywiążący, partner przez obraz periodyczny.",
+        "„Add set”: pełny zestaw sp/sp²/sp³ jako zwykłe rekordy hybryd z jawnymi kierunkami (osie globalne albo lokalne D26).",
+        "„Add bond pair”: dwa rekordy, wiążący i antywiążący, jedna całka na parę.",
+        "Kod napisał codex; runda 20 (codex): 5 uwag przyjętych — obraz minimalny przez ASE, nieaktualne orbitale przez obrazy PBC, przesunięcia tylko w osiach z PBC, typy, test kilku par."
+      ],
+      "commits": [
+        "b59e354"
+      ]
+    },
     {
       "date": "2026-11-08",
       "title": "F2c: poprawki wizualizacji orbitali",
@@ -1224,6 +1276,10 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
     }
   ],
   "reviews": [
+    [
+      "2026-11-08",
+      "Runda 20: zestawy i pary σ/π/δ w Studio (F2d). 5 uwag, przyjęte z testami: obraz partnera przez minimum image ASE, nieaktualne orbitale przez obrazy PBC, przesunięcia `Towards` tylko w osiach z PBC, ID i Z bez `bool`, test kilku par w jednym configu."
+    ],
     [
       "2026-11-08",
       "Runda 19: poprawki wizualizacji orbitali (F2c). 8 uwag, przyjęte: podmiana zamiast wygaszania hybryd w filmie, diagnoza pustego płata poprawiona (ManimGL trzyma styl w `_data_defaults`), `merged_lobes` z wyświetlanej geometrii i kolorów, próg bez przepełnień, opisany wspólny próg pary w filmie, 2 s na hybrydę."
