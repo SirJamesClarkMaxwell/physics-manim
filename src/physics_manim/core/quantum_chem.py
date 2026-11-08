@@ -18,7 +18,14 @@ import yaml
 from scipy.special import eval_genlaguerre, gammaln, lpmv
 
 from physics_manim.core.axes import make_axes
-from physics_manim.core.config import Combination, Hybrid, Hydrogenic, SceneConfig, Towards
+from physics_manim.core.config import (
+    BondOrbital,
+    Combination,
+    Hybrid,
+    Hydrogenic,
+    SceneConfig,
+    Towards,
+)
 from physics_manim.core.structure import Structure, Vec3
 
 A0_ANGSTROM = 0.529177210544  # CODATA 2022.
@@ -306,6 +313,14 @@ _HYBRID_DIRECTIONS = {
 }
 
 
+def hybrid_directions(kind: str, axes=None) -> np.ndarray:
+    """Cartesian directions of a full sp, sp2 or sp3 set, rotated by ``axes`` (None: global)."""
+    if kind not in _HYBRID_DIRECTIONS:
+        raise ValueError(f"unknown hybrid {kind!r}; expected sp, sp2 or sp3")
+    rows = np.eye(3) if axes is None else _frame(axes)
+    return np.array(_HYBRID_DIRECTIONS[kind]) @ rows
+
+
 def hybrids(
     centre, n: int, kind: str = "sp3", axes=None, z_s: float = 1.0, z_p: float = 1.0
 ) -> tuple[Orbital, ...]:
@@ -315,12 +330,7 @@ def hybrids(
     arccos(-1/3) from it, at azimuths 0°, 120°, 240°. The p orbitals left over (x and y for
     sp, z for sp2) are ``oriented(centre, n, 1, m, z_p, axes)``.
     """
-    if kind not in _HYBRID_DIRECTIONS:
-        raise ValueError(f"unknown hybrid {kind!r}; expected sp, sp2 or sp3")
-    rows = np.eye(3) if axes is None else _frame(axes)
-    return tuple(
-        hybrid(centre, n, u @ rows, kind, z_s, z_p) for u in np.array(_HYBRID_DIRECTIONS[kind])
-    )
+    return tuple(hybrid(centre, n, u, kind, z_s, z_p) for u in hybrid_directions(kind, axes))
 
 
 class BondOrbitals(NamedTuple):
@@ -502,6 +512,7 @@ def orbitals_from_config(config: SceneConfig) -> dict[str, Orbital]:
     """Resolve records on config.structure(), normalizing combinations on a covering grid."""
     structure = config.validate()
     orbitals = {}
+    bond_pairs = {}  # the two records of a pair share one integration
     for record in config.orbitals:
         if isinstance(record, Combination):
             basis = [orbitals[ref] for ref, _ in record.terms]
@@ -528,6 +539,28 @@ def orbitals_from_config(config: SceneConfig) -> dict[str, Orbital]:
                 orbital = Orbital(
                     ((AtomicOrbital(site.position, record.n, record.l, record.m, charge), 1.0),)
                 )
+            elif isinstance(record, BondOrbital):
+                partner = structure.site(record.partner.site)
+                end = np.array(site.position) + structure.bond_vector(
+                    site.id, partner.id, record.partner.shift
+                )
+                atoms = tuple(
+                    AtomicOrbital(
+                        centre,
+                        record.n,
+                        record.l,
+                        record.m,
+                        z_eff(species, record.n, record.l)
+                        if record.z_eff is None
+                        else record.z_eff,
+                    )
+                    for centre, species in ((site.position, site.species), (end, partner.species))
+                )
+                key = (*atoms, record.normal)
+                if key not in bond_pairs:
+                    bond_pairs[key] = bond_orbitals(*atoms, normal=record.normal)
+                pair = bond_pairs[key]
+                orbital = pair.antibonding if record.antibonding else pair.bonding
             elif isinstance(record, Hybrid):
                 direction = record.direction
                 if isinstance(direction, Towards):

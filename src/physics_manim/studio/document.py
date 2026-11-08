@@ -13,10 +13,12 @@ from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
+from ase.geometry import find_mic
 
 from physics_manim.core import config as configs
 from physics_manim.core.axes import LocalAxes, crystal_axes, from_rows, make_axes
 from physics_manim.core.config import (
+    BondOrbital,
     Combination,
     Hybrid,
     Hydrogenic,
@@ -26,7 +28,7 @@ from physics_manim.core.config import (
     Towards,
     Vacancy,
 )
-from physics_manim.core.quantum_chem import AtomicOrbital, z_eff
+from physics_manim.core.quantum_chem import AtomicOrbital, hybrid_directions, z_eff
 from physics_manim.core.structure import BondKey, canonical_bond_key, pair_key
 from physics_manim.core.style import OrbitalStyle, Style, StyleLayer
 from physics_manim.core.volumes import MOVING, HideVolume
@@ -458,13 +460,10 @@ def nearest_shift(config: SceneConfig, a: int, b: int) -> tuple[int, int, int]:
         return (0, 0, 0)
     cell = np.array(structure.cell, dtype=float)
     offset = np.subtract(structure.site(b).position, structure.site(a).position)
-    fractions = np.linalg.lstsq(cell.T, offset, rcond=None)[0]
-    periodic = np.array(structure.pbc, dtype=int)
-    base = -np.round(fractions) * periodic
-    # rounding each fraction alone misses the nearest image in a skewed cell: try neighbours
-    shifts = (base + np.array(k) * periodic for k in itertools.product((-1, 0, 1), repeat=3))
-    best = min(shifts, key=lambda s: float(np.linalg.norm(offset + s @ cell)))
-    return tuple(int(x) for x in best)
+    # ASE's minimum image is exact in skewed cells, where trying the 27 shifts around the
+    # rounded fractions can miss the nearest image.
+    image = find_mic(offset[None], cell, structure.pbc)[0][0]
+    return tuple(int(x) for x in np.rint(np.linalg.solve(cell.T, image - offset)))
 
 
 def add_hydrogenic(
@@ -498,6 +497,56 @@ def add_hybrid(config: SceneConfig, site: int, n: int, hybrid: str, target: int)
     name = _orbital_name(config, f"{hybrid} @{site}->{target}")
     record = Hybrid(name, site, n, hybrid, Towards(target, nearest_shift(config, site, target)))
     return replace(config, orbitals=config.orbitals + (record,))
+
+
+def add_hybrid_set(
+    config: SceneConfig, site: int, n: int, hybrid: str, axes: str | None = None
+) -> SceneConfig:
+    """Append a full hybrid set as Cartesian directions in the named local frame."""
+    if n < 2:
+        raise ValueError("a hybrid needs a shell with s and p (n >= 2)")
+    species = config.structure().site(site).species
+    if species is None:
+        raise ValueError(f"site {site} is a vacancy")
+    z_eff(species, n, 0), z_eff(species, n, 1)
+    frame = next((a for a in config.axes if a.name == axes), None)
+    if axes is not None and frame is None:
+        raise ValueError(f"unknown axes {axes!r}")
+    records = tuple(
+        Hybrid(_orbital_name(config, f"{hybrid} @{site} #{i}"), site, n, hybrid, tuple(u.tolist()))
+        for i, u in enumerate(hybrid_directions(hybrid, frame), 1)
+    )
+    return replace(config, orbitals=config.orbitals + records)
+
+
+def add_bond_pair(
+    config: SceneConfig, site: int, partner: int, n: int, l: int, m: int, z: float | None = None
+) -> SceneConfig:
+    """Append bonding then antibonding records, with quantum numbers in the bond frame."""
+    AtomicOrbital((0, 0, 0), n, l, m, 1.0 if z is None else z)
+    order = abs(m)
+    symbol = ("σ", "π", "δ", "φ")[order] if order < 4 else f"|m|={order}"
+    shell = f"{n}{ORBITAL_LETTERS[l] if 0 <= l < 6 else l}"
+    target = Towards(partner, nearest_shift(config, site, partner))
+    records = tuple(
+        BondOrbital(
+            _orbital_name(config, f"{symbol}{star} {shell} @{site}-{partner}"),
+            site,
+            target,
+            n,
+            l,
+            m,
+            z,
+            antibonding=bool(star),
+        )
+        for star in ("", "*")
+    )
+    result = replace(config, orbitals=config.orbitals + records)
+    structure = result.validate()
+    for atom in (site, partner):
+        charge = z_eff(structure.site(atom).species, n, l) if z is None else z
+        AtomicOrbital(structure.site(atom).position, n, l, m, charge)
+    return result
 
 
 def add_combination(config: SceneConfig, terms) -> SceneConfig:

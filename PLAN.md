@@ -1021,6 +1021,36 @@ Akceptacja:
 3. Film F2b bez uciętych płatów (hybrydy pokazywane pojedynczo są podmieniane, nie
    wygaszane: przezroczysta powierzchnia nadal zapisuje głębię), stany końcowe ≥ 2 s.
 
+## F2d — zestawy hybryd i pary σ/π/δ w Studio (2026-11-08)
+
+Zrobione:
+- Panel Orbitals: „Add set” dodaje pełne sp/sp²/sp³ na zaznaczonym atomie, w układzie
+  globalnym albo nazwanych osiach lokalnych D26; wybór osi jest pamiętany w panelu.
+- `hybrid_directions` udostępnia kierunki używane również przez `hybrids`.
+  `add_hybrid_set` zapisuje zwykłe rekordy `Hybrid` z jawnymi kierunkami kartezjańskimi.
+- `BondOrbital` w configu i YAML: partner z obrazem periodycznym, liczby kwantowe w ramie
+  wiązania, opcjonalne Z i kierunek poprzeczny; walidacja obu atomów i liczb kwantowych.
+- „Add bond pair” / `add_bond_pair`: dwa zaznaczone atomy, najbliższy obraz partnera,
+  rekord wiążący i antywiążący σ/π/δ/φ…; Z z tablic obu pierwiastków albo jawne dla obu.
+  Resolver używa `bond_orbitals` i jednej automatycznej integracji dla obu rekordów pary,
+  zachowując limit `MAX_GRID_POINTS`. Edycje tworzą nowy config i działają z undo/redo.
+
+Akceptacja (testy bez GUI):
+1. sp/sp²/sp³ globalnie i w LocalAxes: ortonormalność analityczna ±1e-12, zgodność z `hybrids`,
+   unikalne ID; błędy dla wakancji, n < 2, nieznanych osi i brakujących ładunków z tablic.
+2. `BondOrbital`: zapis/odczyt YAML także z wartościami domyślnymi; odrzucenie nieznanego
+   partnera, tego samego site'u, wakancji, błędnego m i niepoprawnych parametrów.
+3. Pary σ/π/δ zgodne z API na punktach próbnych, także w obrazie periodycznym; dla par
+   homojądrowych antywiążące |ψ| ≤ 1e-6 · max|ψ| w płaszczyźnie środkowej.
+4. Drugi przypadek: molekuła, para heterojądrowa i jawne Z; usuwanie oraz undo/redo bez
+   zmiany oryginalnego configu; istniejący limit automatycznej siatki nadal obowiązuje.
+
+Po rundzie 20: obraz partnera przez minimum image ASE, nieaktualne orbitale wykrywane przez
+obrazy PBC, przesunięcia tylko w osiach z PBC, typy ID i Z bez `bool`, test kilku par w jednym
+configu. Panel kliknięty w prawdziwym oknie (silnik testów ImGui): para σ/σ* i zestaw sp³
+narysowane, ok. 89 FPS. Orbitale w Studio są nadal półprzezroczyste (0,55) — ten sam problem
+głębi co w F2c; czekam na decyzję prelegenta, czy dać je nieprzezroczyste.
+
 ## F3 — teoria grup, minimum (D20)
 
 - Operator rzutowy ogólny (D22): dowolna grupa punktowa podana jako operacje + tablica

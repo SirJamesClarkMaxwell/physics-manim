@@ -9,8 +9,10 @@ stored and validated here; evaluating them is the job of the orbital code.
 from __future__ import annotations
 
 import hashlib
+import math
 import os
 from dataclasses import dataclass, field, replace
+from numbers import Integral, Real
 from pathlib import Path
 
 import ase.io
@@ -113,6 +115,25 @@ class Hydrogenic:
     z_eff: float | None = None
 
 
+@dataclass(frozen=True)
+class BondOrbital:
+    """Bond-frame orbital on two atoms; ``normal`` fixes the frame's transverse x axis.
+
+    Both centres use (n, l, m), with z along the bond to the partner image. None for
+    ``z_eff`` uses each element's tabulated charge; an explicit value applies to both.
+    """
+
+    id: str
+    site: int
+    partner: Towards
+    n: int
+    l: int
+    m: int
+    z_eff: float | None = None
+    antibonding: bool = False
+    normal: Vec3 | None = None
+
+
 HYBRIDS = ("sp", "sp2", "sp3")
 
 
@@ -135,7 +156,7 @@ class Combination:
     terms: tuple[tuple[str, float], ...]  # (orbital id, coefficient)
 
 
-Orbital = Hydrogenic | Hybrid | Combination
+Orbital = Hydrogenic | Hybrid | BondOrbital | Combination
 
 
 @dataclass(frozen=True)
@@ -190,12 +211,24 @@ class SceneConfig:
         structure = self.structure()
 
         def site(site_id: int, where: str, atom: bool = False) -> None:
+            if isinstance(site_id, bool) or not isinstance(site_id, Integral):
+                raise TypeError(f"{where}: site id must be an integer, got {site_id!r}")
             try:
                 found = structure.site(site_id)
             except KeyError:
                 raise ValueError(f"{where}: no site with id {site_id}") from None
             if atom and found.is_vacancy:
                 raise ValueError(f"{where}: site {site_id} is a vacancy")
+
+        def image(shift, where: str) -> None:
+            """Lattice translations: three integers, zero along axes without PBC."""
+            if len(shift) != 3 or any(
+                isinstance(v, bool) or not isinstance(v, Integral) for v in shift
+            ):
+                raise ValueError(f"{where} must be three integers")
+            pbc = structure.pbc if structure.cell is not None else (False, False, False)
+            if any(k and not p for k, p in zip(shift, pbc)):
+                raise ValueError(f"{where} {tuple(shift)} crosses an axis without PBC")
 
         self.style.validate()
         for site_id in self.style.sites:
@@ -221,17 +254,46 @@ class SceneConfig:
                         raise ValueError(f"{where}: {ref!r} is not an earlier orbital record")
             else:
                 site(orbital.site, where, atom=True)
-            if isinstance(orbital, Hydrogenic) and not (
-                orbital.n >= 1 and 0 <= orbital.l < orbital.n and abs(orbital.m) <= orbital.l
+            if isinstance(orbital, (Hydrogenic, BondOrbital)) and not (
+                all(
+                    isinstance(v, Integral) and not isinstance(v, bool)
+                    for v in (orbital.n, orbital.l, orbital.m)
+                )
+                and orbital.n >= 1
+                and 0 <= orbital.l < orbital.n
+                and abs(orbital.m) <= orbital.l
             ):
                 raise ValueError(
                     f"{where}: invalid quantum numbers {orbital.n, orbital.l, orbital.m}"
                 )
+            if isinstance(orbital, BondOrbital):
+                if not isinstance(orbital.partner, Towards):
+                    raise TypeError(f"{where}: partner must be Towards(site, shift)")
+                site(orbital.partner.site, where, atom=True)
+                if orbital.partner.site == orbital.site:
+                    raise ValueError(f"{where}: a bond needs two different sites")
+                image(orbital.partner.shift, f"{where}: partner shift")
+                z = orbital.z_eff
+                if z is not None and (
+                    isinstance(z, bool)
+                    or not isinstance(z, Real)
+                    or not (math.isfinite(z) and z > 0)
+                ):
+                    raise ValueError(f"{where}: Z must be positive and finite")
+                if not isinstance(orbital.antibonding, bool):
+                    raise TypeError(f"{where}: antibonding must be a bool")
+                if orbital.normal is not None and (
+                    len(orbital.normal) != 3
+                    or not all(math.isfinite(v) for v in orbital.normal)
+                    or math.hypot(*orbital.normal) == 0
+                ):
+                    raise ValueError(f"{where}: normal must be three finite, nonzero components")
             if isinstance(orbital, Hybrid):
                 if orbital.hybrid not in HYBRIDS:
                     raise ValueError(f"{where}: hybrid must be one of {HYBRIDS}")
                 if isinstance(orbital.direction, Towards):
                     site(orbital.direction.site, where)
+                    image(orbital.direction.shift, f"{where}: towards shift")
             seen.add(orbital.id)
         for orbital_id in self.style.orbitals:
             if orbital_id not in seen:
@@ -273,8 +335,8 @@ def _key_in(item: list) -> BondKey:
 
 
 def _orbital_out(orbital: Orbital) -> dict:
-    if isinstance(orbital, Hydrogenic):
-        return _drop_none(
+    if isinstance(orbital, (Hydrogenic, BondOrbital)):
+        out = _drop_none(
             {
                 "id": orbital.id,
                 "kind": "hydrogenic",
@@ -285,6 +347,15 @@ def _orbital_out(orbital: Orbital) -> dict:
                 "z_eff": orbital.z_eff,
             }
         )
+        if isinstance(orbital, BondOrbital):
+            out.update(
+                kind="bond",
+                partner={"site": orbital.partner.site, "shift": list(orbital.partner.shift)},
+                antibonding=orbital.antibonding,
+            )
+            if orbital.normal is not None:
+                out["normal"] = list(orbital.normal)
+        return out
     if isinstance(orbital, Hybrid):
         direction = orbital.direction
         out = {"id": orbital.id, "kind": "hybrid", "site": orbital.site, "n": orbital.n}
@@ -305,6 +376,25 @@ def _orbital_in(data: dict) -> Orbital:
         _check_keys(data, {"id", "kind", "site", "n", "l", "m", "z_eff"}, where)
         return Hydrogenic(
             str(data["id"]), data["site"], data["n"], data["l"], data["m"], data.get("z_eff")
+        )
+    if kind == "bond":
+        _check_keys(
+            data,
+            {"id", "kind", "site", "partner", "n", "l", "m", "z_eff", "antibonding", "normal"},
+            where,
+        )
+        partner = data["partner"]
+        _check_keys(partner, {"site", "shift"}, f"{where}.partner")
+        return BondOrbital(
+            str(data["id"]),
+            data["site"],
+            Towards(partner["site"], tuple(partner.get("shift", (0, 0, 0)))),
+            data["n"],
+            data["l"],
+            data["m"],
+            data.get("z_eff"),
+            data.get("antibonding", False),
+            tuple(data["normal"]) if data.get("normal") is not None else None,
         )
     if kind == "hybrid":
         _check_keys(data, {"id", "kind", "site", "n", "hybrid", "towards", "direction"}, where)

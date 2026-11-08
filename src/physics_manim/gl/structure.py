@@ -729,11 +729,23 @@ class Structure(Group):
         """Orbital parts with a term centred on one of these sites (in the current model):
         a change of those sites leaves them describing atoms that are no longer there."""
         points = [np.asarray(self.model.site(i).position) for i in site_ids if self._has_site(i)]
+        cell, pbc = self.model.cell, self.model.pbc
+        periodic = cell is not None and any(pbc)
+        if periodic:
+            cell = np.asarray(cell, dtype=float)
+
+        def same_site(centre, point) -> bool:  # also through a periodic image (bond partners)
+            offset = np.subtract(centre, point)
+            if periodic:
+                shift = np.rint(np.linalg.solve(cell.T, offset)) * np.asarray(pbc)
+                offset = offset - shift @ cell
+            return bool(np.allclose(offset, 0, atol=1e-6))
+
         stale = {}
         for key, mob in self.orbitals.items():
             orbital = getattr(mob, "orbital", None)
             centres = [] if orbital is None else [atom.centre for atom, _ in orbital.terms]
-            if any(np.allclose(c, p, atol=1e-6) for c in centres for p in points):
+            if any(same_site(c, p) for c in centres for p in points):
                 stale[key] = mob
         return stale
 

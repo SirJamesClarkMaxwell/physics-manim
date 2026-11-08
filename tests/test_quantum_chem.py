@@ -7,17 +7,20 @@ from pathlib import Path
 import numpy as np
 import pytest
 import yaml
+from ase import Atoms
 from ase.build import bulk, molecule
 from ase.io import write
 from numpy.polynomial.legendre import leggauss
 from scipy.integrate import quad
 
 from physics_manim.core.config import (
+    BondOrbital,
     Combination,
     Hybrid,
     Hydrogenic,
     SceneConfig,
     Source,
+    Substitution,
     Towards,
     Vacancy,
     load,
@@ -652,6 +655,173 @@ def test_frames_within_the_axes_tolerance_are_accepted():
     for l in (1, 2, 4):
         orbital = oriented((0, 0, 0), l + 1, l, 1, 2.0, axes)
         assert {atom.m: c for atom, c in orbital.terms} == {1: pytest.approx(1, abs=1e-6)}
+
+
+@pytest.fixture
+def bond_config(tmp_path):
+    path = tmp_path / "pair.extxyz"
+    write(path, Atoms("CC", positions=[A_BOND, B_BOND + (6, 0, 0)], cell=(6, 6, 6), pbc=True))
+    return SceneConfig(Source.from_file(path))
+
+
+def test_bond_record_yaml_round_trip(bond_config, tmp_path):
+    records = (
+        BondOrbital("custom", 0, Towards(1, (-1, 0, 0)), 2, 1, -1, 3.1, True, (0, 1, 0)),
+        BondOrbital("default", 0, Towards(1), 2, 1, 0),
+    )
+    config = replace(bond_config, orbitals=records)
+    path = tmp_path / "bonds.yaml"
+    save(config, path)
+    assert load(path).orbitals == records
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    assert data["orbitals"][0]["kind"] == "bond"
+    default = data["orbitals"][1]
+    default.pop("antibonding")
+    default["partner"].pop("shift")
+    path.write_text(yaml.safe_dump(data), encoding="utf-8")
+    assert load(path).orbitals == records
+
+
+@pytest.mark.parametrize(
+    "fields,message",
+    [
+        ({"partner": Towards(99)}, "no site"),
+        ({"partner": Towards(0)}, "different sites"),
+        ({"m": 2}, "quantum numbers"),
+        ({"n": 1}, "quantum numbers"),
+        ({"m": 0.5}, "quantum numbers"),
+        ({"z_eff": 0}, "positive and finite"),
+        ({"z_eff": float("nan")}, "positive and finite"),
+        ({"antibonding": "false"}, "bool"),
+        ({"partner": Towards(1, (0.5, 0, 0))}, "three integers"),
+        ({"normal": (0, 0, 0)}, "normal"),
+        ({"normal": (0, float("inf"), 1)}, "normal"),
+        ({"z_eff": True}, "positive and finite"),
+        ({"partner": Towards(True)}, "integer"),
+        ({"site": True}, "integer"),
+    ],
+)
+def test_bond_record_validation(bond_config, fields, message):
+    record = replace(BondOrbital("bond", 0, Towards(1), 2, 1, 0), **fields)
+    with pytest.raises((ValueError, TypeError), match=message):
+        replace(bond_config, orbitals=(record,)).validate()
+
+
+@pytest.mark.parametrize("vacancy", [0, 1], ids=["site", "partner"])
+def test_bond_record_rejects_vacancy_centres(bond_config, vacancy):
+    config = replace(
+        bond_config,
+        edits=(Vacancy(vacancy),),
+        orbitals=(BondOrbital("bond", 0, Towards(1), 2, 1, 0),),
+    )
+    with pytest.raises(ValueError, match="vacancy"):
+        config.validate()
+
+
+@pytest.mark.parametrize(
+    "n,l,m,z,normal,partner_species",
+    [
+        (2, 1, 0, None, None, "C"),
+        (2, 1, 1, None, (0, 1, 0), "C"),
+        (3, 2, -2, 6, (0, 0, 1), "C"),
+        (2, 1, -1, None, (0, 1, 0), "N"),
+    ],
+    ids=["sigma", "pi", "delta", "heteronuclear"],
+)
+def test_bond_pair_resolves_in_its_frame(
+    bond_config, monkeypatch, n, l, m, z, normal, partner_species
+):
+    from physics_manim.core import quantum_chem
+    from physics_manim.core.axes import make_axes
+    from physics_manim.studio.document import add_bond_pair
+
+    config = replace(bond_config, edits=(Substitution(1, partner_species),))
+    config = add_bond_pair(config, 0, 1, n, l, m, z)
+    config = replace(config, orbitals=tuple(replace(o, normal=normal) for o in config.orbitals))
+    assert config.orbitals[0].partner.shift == (-1, 0, 0)
+    calls = []
+
+    def counted(*args, **kwargs):
+        calls.append(1)
+        return bond_orbitals(*args, **kwargs)
+
+    monkeypatch.setattr(quantum_chem, "bond_orbitals", counted)
+    resolved = list(orbitals_from_config(config).values())
+    assert len(calls) == 1  # one automatic integration for the two records
+    atoms = [
+        AtomicOrbital(centre, n, l, m, z_eff(species, n, l) if z is None else z)
+        for centre, species in [(A_BOND, "C"), (B_BOND, partner_species)]
+    ]
+    expected = bond_orbitals(*atoms, normal=normal)
+    points = np.random.default_rng(5).uniform(-2, 3, size=(200, 3))
+    for actual, wanted in zip(resolved, expected[2:]):
+        values = evaluate(wanted, points)
+        np.testing.assert_allclose(
+            evaluate(actual, points), values, rtol=0, atol=1e-10 * abs(values).max()
+        )
+    assert {a.z for a, _ in resolved[0].terms} == {a.z for a in atoms}
+    if partner_species == "C":
+        frame = make_axes("bond", A_BOND, B_BOND)
+        s, t = np.meshgrid(np.linspace(-2, 2, 21), np.linspace(-2, 2, 21))
+        plane = (A_BOND + B_BOND) / 2 + s[..., None] * frame.x + t[..., None] * frame.y
+        scale = abs(evaluate(resolved[1], points)).max()
+        assert abs(evaluate(resolved[1], plane)).max() <= 1e-6 * scale
+
+
+def test_images_along_axes_without_pbc_are_rejected(tmp_path):
+    """Round 20: a shift along a non-periodic axis would invent an atom."""
+    path = tmp_path / "cc.extxyz"
+    write(path, Atoms("CC", positions=[(0, 0, 0), (0, 0, 1.5)], cell=(6, 6, 6), pbc=False))
+    base = SceneConfig(Source.from_file(path))
+    for record in (
+        BondOrbital("bond", 0, Towards(1, (1, 0, 0)), 2, 1, 0),
+        Hybrid("h", 0, 2, "sp3", Towards(1, (0, 0, -1))),
+    ):
+        with pytest.raises(ValueError, match="without PBC"):
+            replace(base, orbitals=(record,)).validate()
+    replace(base, orbitals=(BondOrbital("bond", 0, Towards(1), 2, 1, 0),)).validate()
+
+
+def test_several_bond_pairs_in_one_config_resolve_to_their_own_pair(bond_config):
+    """Round 20: the pair cache keys on both atoms and the normal, not on the normal alone."""
+    from physics_manim.studio.document import add_bond_pair
+
+    config = add_bond_pair(bond_config, 0, 1, 2, 1, 0)  # sigma
+    config = add_bond_pair(config, 0, 1, 2, 1, 1)  # pi, same atoms, normal None
+    config = add_bond_pair(config, 1, 0, 2, 0, 0)  # sigma_ss, the other way round
+    resolved = orbitals_from_config(config)
+    points = np.random.default_rng(9).uniform(-2, 3, size=(200, 3))
+    shift = np.array(config.orbitals[0].partner.shift) @ np.diag((6.0, 6, 6))
+    b_image = B_BOND + (6, 0, 0) + shift
+    for (n, l, m, first, second), records in zip(
+        [
+            (2, 1, 0, A_BOND, b_image),
+            (2, 1, 1, A_BOND, b_image),
+            (2, 0, 0, B_BOND + (6, 0, 0), None),
+        ],
+        np.reshape(config.orbitals, (3, 2)),
+    ):
+        if second is None:  # site 1 toward site 0's image
+            back = np.array(records[0].partner.shift) @ np.diag((6.0, 6, 6))
+            second = A_BOND + back
+        z = z_eff("C", n, l)
+        pair = bond_orbitals(AtomicOrbital(first, n, l, m, z), AtomicOrbital(second, n, l, m, z))
+        for record, wanted in zip(records, (pair.bonding, pair.antibonding)):
+            values = evaluate(wanted, points)
+            np.testing.assert_allclose(
+                evaluate(resolved[record.id], points), values, atol=1e-10 * abs(values).max()
+            )
+
+
+def test_bond_record_keeps_the_automatic_grid_limit(bond_config, monkeypatch):
+    from physics_manim.core import quantum_chem
+
+    monkeypatch.setattr(quantum_chem, "MAX_GRID_POINTS", 1)
+    config = replace(
+        bond_config, orbitals=(BondOrbital("bond", 0, Towards(1, (-1, 0, 0)), 2, 1, 0),)
+    )
+    with pytest.raises(ValueError, match="pass a grid"):
+        orbitals_from_config(config)
 
 
 def test_bonding_is_the_sum_with_signs_and_inputs_are_checked():

@@ -1955,3 +1955,52 @@ Wszystkie 8 przyjęte:
   opisany w docstringu z liczbami recenzenta (91,5 % σss*, 89,5 % σpp*); arkusz używa
   progów 90 % każdego orbitalu.
 - **#8** Pojedyncza hybryda trzymana 2 s; czas filmu 60 s.
+
+## Runda 20 — codex, 2026-11-08: zestawy hybryd i pary σ/π/δ w Studio (F2d)
+
+Recenzent: `codex exec -s read-only`. Zakres: niezacommitowane zmiany F2d (kod napisał codex
+w trybie workspace-write) — rekord `BondOrbital` (config, YAML, walidacja), `hybrid_directions`,
+rozwiązywanie par w `orbitals_from_config`, `add_hybrid_set`, `add_bond_pair`, panel Orbitals,
+testy, sekcja PLAN F2d. Odpowiedź poniżej bez zmian.
+
+1. **[WAŻNE] „Add bond pair” może wybrać niewłaściwy obraz periodyczny.** Dowód: [document.py:532](D:/Programming/Python/manim/manim-ssp/src/physics_manim/studio/document.py:532) używa `nearest_shift`, który przeszukuje tylko 27 przesunięć wokół zaokrąglonych współrzędnych. Dla komórki `[(2,0,0),(9,2,0),(0,0,5)]`, PBC we wszystkich osiach i atomów `(0,0,0)`, `(3.25,0.7,0)` otrzymuję shift `(-1,0,0)` i długość **1,432655 Å**. Najbliższy obraz ma shift `(-2,0,0)` i długość **1,025914 Å**, potwierdzone przez ASE `find_mic`. Konsekwencja: nowa akcja zapisuje inną orientację i odległość wiązania niż deklarowane. Poprawka: użyć algorytmu minimum image z ASE w istniejącym helperze i dodać ten przypadek regresyjny.
+
+2. **[WAŻNE] Zmiana partnera periodycznego pozostawia nieaktualny orbital w scenie.** Dowód: resolver zapisuje przesunięte centrum w [quantum_chem.py:544](D:/Programming/Python/manim/manim-ssp/src/physics_manim/core/quantum_chem.py:544), natomiast `_orbitals_on` w [gl/structure.py:728](D:/Programming/Python/manim/manim-ssp/src/physics_manim/gl/structure.py:728) porównuje centra wyłącznie z pozycjami site’ów w komórce. Dla partnera `(7,0.6,1.1)`, komórki 6 Å i shift `(-1,0,0)` centrum orbitalu wynosi `(1,0.6,1.1)`. Bezpośrednie wykonanie istniejącej metody daje `_orbitals_on({1}) == {}`, chociaż zmiana pierwszego atomu poprawnie wykrywa orbital. Konsekwencja: `replace_model`/`commit`, także podczas animacji wakancji lub podstawienia partnera, zachowują orbital opisujący poprzedni atom. Poprawka: uwzględnić równoważność centrów przez obrazy PBC przy wykrywaniu nieaktualnych orbitali.
+
+3. **[WAŻNE] Walidacja dopuszcza obrazy w nieperiodycznych osiach.** Dowód: [config.py:263](D:/Programming/Python/manim/manim-ssp/src/physics_manim/core/config.py:263) sprawdza wyłącznie długość i całkowitość `shift`. Dla nieperiodycznej molekuły C–C w pudełku 6 Å, z atomami `(0,0,0)` i `(0,0,1.5)`, rekord z `Towards(1,(1,0,0))` przechodzi walidację i tworzy centrum **`(6,0,1.5)`**. Bez komórki analogiczny rekord kończy się dopiero błędem NumPy `matmul`. Konsekwencja: YAML może po cichu wprowadzić nieistniejący atom do modelu orbitalnego. Poprawka: odrzucać niezerowe składowe shift w osiach bez PBC, z komunikatem zawierającym ID orbitalu.
+
+4. **[DROBNE] Walidacja typów przepuszcza booleany jako parametry liczbowe.** Dowód: w [config.py:268](D:/Programming/Python/manim/manim-ssp/src/physics_manim/core/config.py:268) `z_eff=True` przechodzi `validate()`, lecz resolver zgłasza później `Z must be positive and finite`. Ponadto `partner.site=True` przechodzi walidację i zostaje rozwiązany jako site `1`. Oba przypadki można również zapisać w YAML. Konsekwencja: błędny dokument zostaje zaakceptowany albo wskazuje inny atom niż sugeruje typ danych. Poprawka: sprawdzać typ ID jako liczbę całkowitą bez `bool`, a Z jako liczbę rzeczywistą bez `bool`, przed sprawdzaniem wartości.
+
+5. **[DROBNE] Test cache nie wykrywa pomieszania różnych par w jednym configu.** Dowód: wszystkie cztery przypadki [test_quantum_chem.py:735](D:/Programming/Python/manim/manim-ssp/tests/test_quantum_chem.py:735) zawierają pojedynczą parę. Mutacja wykonana wyłącznie w pamięci — zastąpienie klucza przez `key = (record.normal,)` — **przeszła wszystkie cztery przypadki**. Następnie config zawierający σ i π z `normal=None` zwrócił identyczne orbitale dla obu rekordów. Obecna implementacja zwraca poprawnie różne orbitale. Konsekwencja: testy nie chronią istotnej własności nowego cache. Poprawka: jeden test z kilkoma różnymi parami oraz oboma stanami każdej pary w tym samym configu.
+
+Zweryfikowałem i potwierdziłem:
+
+- Cztery istniejące przypadki resolvera σ/π/δ i pary heterojądrowej, uruchomione bezpośrednio z testów ze strukturą w pamięci: zgodność z API, ładunki i warunek płaszczyzny środkowej przeszły. Łącznie około **10 s**.
+- Mutacje zamiany bonding/antibonding, pominięcia shift, normal oraz ramy przy dodawaniu zestawu zostały wykryte przez odpowiednie asercje.
+- sp/sp²/sp³ zgadzają się z API także dla LocalAxes z `x=(1+4e-7,0,0)`; maksymalny błąd macierzy Grama wyniósł **3,34·10⁻¹⁶**. Wielokrotne dodawanie zachowuje unikalność ID.
+- Zmiana i usunięcie osi pozostawiają zapisane kierunki bez zmian. To odpowiada zapisowi kierunków kartezjańskich opisanemu w PLAN F2d.
+- Serializacja rekordów domyślnych i niestandardowych, para O–H z jawnym Z, undo/redo, usunięcie rekordu, `_refers_to_sites` i odrzucenie wakancji przeszły sprawdzenia w pamięci.
+- Panel wykonał trzy klatki w rzeczywistym ImGui **1.93.0** bez błędów API. Sygnatury `combo`, pary disabled i użycie kolejności zaznaczenia są poprawne. Studio rysuje rozwiązane współczynniki bez ponownej normalizacji na siatce renderowania.
+- Równoległy `normal` przechodzi walidację configu; czytelny błąd pojawia się dopiero w resolverze. PLAN F2d nie zapewnia pełnego testu rozwiązania pary molekularnej: istniejący test O–H sprawdza głównie utworzenie rekordów i zapis Z.
+
+Nie zmieniłem plików ani nie odczytywałem treści prywatnego YAML. Pełną suitę zablokowały uprawnienia do cache i plików tymczasowych; nie sprawdziłem renderowania GPU.  
+Ryzyko przed przyjęciem F2d: błędna geometria obrazów periodycznych i pozostawianie nieaktualnych orbitali podczas zmian struktury.
+
+### Co weszło do kodu i planu
+
+Wszystkie 5 przyjęte, z testami regresji:
+
+- **#1** `nearest_shift` liczy obraz minimalny przez `ase.geometry.find_mic` (dotyczy też
+  „Add hybrid toward”). Test: komórka recenzenta, 1,0259 Å.
+- **#2** `Structure._orbitals_on` uznaje centrum orbitalu za leżące na site’cie także przez obraz
+  periodyczny (osie z PBC). Test: para przez granicę komórki znika po podstawieniu partnera.
+- **#3** Walidacja: przesunięcie `Towards` (partner pary i kierunek hybrydy) musi mieć zera
+  w osiach bez PBC. Test: molekuła w pudełku, oba rodzaje rekordów.
+- **#4** ID site’ów w walidacji muszą być liczbami całkowitymi, nie `bool` (TypeError); `z_eff`
+  pary — liczbą rzeczywistą, nie `bool`. Testy: `z_eff=True`, `site=True`, `Towards(True)`.
+- **#5** Test kilku par w jednym configu: σ i π na tych samych atomach (`normal=None`) oraz
+  σss w drugą stronę — każdy rekord równy swojej parze z `bond_orbitals`, oba stany.
+
+Poza recenzją: panel sprawdzony w prawdziwym oknie Studio (silnik testów ImGui): diament,
+„Add bond pair” na dwóch sąsiadach daje σ 2p / σ* 2p, „Add set” cztery sp³, wszystkie płaty
+narysowane, ok. 89 FPS w pasku stanu.

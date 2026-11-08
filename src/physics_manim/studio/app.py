@@ -124,6 +124,7 @@ class Studio:
         self.new_orbital = (2, 1, 0)  # n, l, m of the next hydrogen-like orbital
         self.new_z = 0.0  # its Z; 0 takes the element's tabulated Z_eff
         self.new_hybrid = (2, 2)  # n and the index in HYBRIDS of the next hybrid
+        self.new_hybrid_axes: str | None = None
 
     # --- state -------------------------------------------------------------------------------
 
@@ -1459,8 +1460,7 @@ class Studio:
         imgui.end_disabled()
 
     def orbitals(self) -> None:
-        """Orbital records (SPEC D17): hydrogen-like orbitals and directed hybrids on the
-        selected sites, combinations of chosen orbitals; isovalue, lobe colours, visibility."""
+        """Orbital records (SPEC D17): atomic orbitals, hybrids, bond pairs and combinations."""
         if self.document is None:
             return
         config = self.document.config
@@ -1502,6 +1502,32 @@ class Studio:
         imgui.end_disabled()
         imgui.set_item_tooltip(
             "Select the atom, then the site it points at (an atom or a vacancy)."
+        )
+        frames = [None, *(a.name for a in config.axes)]
+        if self.new_hybrid_axes not in frames:
+            self.new_hybrid_axes = None
+        imgui.same_line()
+        imgui.begin_disabled(len(pair) != 1 or host is None)
+        if imgui.button("Add set"):
+            n, kind = self.new_hybrid
+            self.act(edits.add_hybrid_set, host, n, HYBRIDS[kind], self.new_hybrid_axes)
+        imgui.end_disabled()
+        imgui.set_next_item_width(160)
+        changed, index = imgui.combo(
+            "axes##hybrid", frames.index(self.new_hybrid_axes), ["global", *frames[1:]]
+        )
+        if changed:
+            self.new_hybrid_axes = frames[index]
+        imgui.separator_text("Add bond pair")
+        imgui.text("Uses n l m and Z above")
+        imgui.same_line()
+        imgui.begin_disabled(len(pair) != 2 or len(chosen) != 2)
+        if imgui.button("Add bond pair"):
+            self.act(edits.add_bond_pair, pair[0], pair[1], *self.new_orbital, self.new_z or None)
+        imgui.end_disabled()
+        imgui.set_item_tooltip(
+            "Select two atoms in order: first = site, second = partner. "
+            "m is in the bond frame (z along the bond). Adds bonding and antibonding orbitals."
         )
         imgui.separator_text("Orbitals")
         if not config.orbitals:

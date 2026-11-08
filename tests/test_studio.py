@@ -1303,6 +1303,41 @@ def test_a_structural_change_drops_the_orbitals_of_changed_sites(poscar):
     assert structure.orbitals[config.orbitals[1].id] in structure.submobjects
 
 
+def test_nearest_image_beyond_the_rounded_neighbours(tmp_path):
+    """Round 20: a very skewed cell whose nearest image is two cells from the rounded one."""
+    from ase import Atoms
+    from ase.geometry import find_mic
+
+    cell = np.array([(2.0, 0, 0), (9.0, 2.0, 0), (0, 0, 5.0)])
+    atoms = Atoms("C2", positions=[(0, 0, 0), (3.25, 0.7, 0)], cell=cell, pbc=True)
+    path = tmp_path / "skewed.vasp"
+    ase.io.write(path, atoms, format="vasp")
+    config = Document.open(path).config
+    shift = doc.nearest_shift(config, 0, 1)
+    model = config.structure()
+    offset = np.subtract(model.site(1).position, model.site(0).position)
+    best = find_mic(offset[None], cell, True)[1][0]
+    assert np.linalg.norm(offset + np.array(shift) @ cell) == pytest.approx(best)
+    assert best == pytest.approx(1.0259, abs=1e-4)
+
+
+def test_a_change_of_a_bond_partner_drops_the_pair_across_the_boundary(poscar):
+    """Round 20: a bond pair whose partner is an image still counts as on that partner."""
+    config = Document.open(poscar).config
+    model = config.structure()
+    host = 0
+    partner = next(
+        s.id
+        for s in model.sites
+        if s.id != host and doc.nearest_shift(config, host, s.id) != (0, 0, 0)
+    )
+    config = doc.add_bond_pair(config, host, partner, 2, 0, 0)
+    assert config.orbitals[0].partner.shift != (0, 0, 0)
+    structure = Structure.from_config(config)
+    change = structure.replace_model(structure.model.with_substitution(partner, "N"))
+    assert set(change["old_orbitals"]) == {o.id for o in config.orbitals}
+
+
 def test_nearest_image_in_a_skewed_cell(tmp_path):
     from ase import Atoms
 
@@ -1372,3 +1407,116 @@ def test_studio_refuses_orbitals_it_cannot_draw(xyz):
     with pytest.raises(ValueError, match="n >= 2"):
         doc.add_hybrid(config, 0, 1, "sp3", 1)
     doc.add_hybrid(config, 0, 2, "sp3", 1)  # O 2s, 2p are tabulated
+
+
+@pytest.mark.parametrize("kind,count", [("sp", 2), ("sp2", 3), ("sp3", 4)])
+@pytest.mark.parametrize("local", [False, True], ids=["global", "local"])
+def test_hybrid_sets_resolve_in_the_selected_frame(poscar, tmp_path, kind, count, local):
+    from physics_manim.core.quantum_chem import (
+        evaluate,
+        hybrid_directions,
+        hybrids,
+        orbitals_from_config,
+        overlap,
+        z_eff,
+    )
+
+    frame = LocalAxes("tilted", (7, 8, 9)).rotated_to((23, 41, 67))
+    original = replace(Document.open(poscar).config, axes=(frame,))
+    config = doc.add_hybrid_set(original, 5, 2, kind, frame.name if local else None)
+    assert original.orbitals == () and config is not original
+    assert [o.id for o in config.orbitals] == [f"{kind} @5 #{i}" for i in range(1, count + 1)]
+    assert all(
+        isinstance(o, configs.Hybrid) and isinstance(o.direction, tuple) for o in config.orbitals
+    )
+    configs.save(config, tmp_path / "set.yaml")
+    assert configs.load(tmp_path / "set.yaml").orbitals == config.orbitals
+    np.testing.assert_allclose(
+        [o.direction for o in config.orbitals], hybrid_directions(kind, frame if local else None)
+    )
+    resolved = list(orbitals_from_config(config).values())
+    gram = [[overlap(a, b) for b in resolved] for a in resolved]
+    np.testing.assert_allclose(gram, np.eye(count), atol=1e-12)
+    expected = hybrids(
+        config.structure().site(5).position,
+        2,
+        kind,
+        frame if local else None,
+        z_eff("C", 2, 0),
+        z_eff("C", 2, 1),
+    )
+    points = np.random.default_rng(2).normal(size=(40, 3))
+    for actual, wanted in zip(resolved, expected):
+        np.testing.assert_allclose(evaluate(actual, points), evaluate(wanted, points), atol=1e-12)
+    again = doc.add_hybrid_set(config, 5, 2, kind, frame.name if local else None)
+    assert len({o.id for o in again.orbitals}) == 2 * count
+    document = Document(original)
+    document.apply(config)
+    assert document.undo() and document.config is original
+    assert document.redo() and document.config is config
+
+
+def test_hybrid_set_rejects_invalid_inputs(poscar, xyz):
+    config = Document.open(poscar).config
+    with pytest.raises(ValueError, match="vacancy"):
+        doc.add_hybrid_set(doc.make_vacancies(config, [0]), 0, 2, "sp")
+    with pytest.raises(ValueError, match="n >= 2"):
+        doc.add_hybrid_set(config, 0, 1, "sp2")
+    with pytest.raises(ValueError, match="unknown axes"):
+        doc.add_hybrid_set(config, 0, 2, "sp3", "missing")
+    with pytest.raises(ValueError, match="unknown hybrid"):
+        doc.add_hybrid_set(config, 0, 2, "sp4")
+    with pytest.raises(ValueError, match="Z_eff"):
+        doc.add_hybrid_set(config, 0, 3, "sp")
+    # A molecule uses the same edit, and its hydrogen needs unavailable 2s/2p charges.
+    water = Document.open(xyz).config
+    assert len(doc.add_hybrid_set(water, 0, 2, "sp2").orbitals) == 3
+    with pytest.raises(ValueError, match="Z_eff"):
+        doc.add_hybrid_set(water, 1, 2, "sp")
+
+
+@pytest.mark.parametrize(
+    "n,l,m,z,symbol",
+    [
+        (2, 1, 0, None, "σ"),
+        (2, 1, -1, None, "π"),
+        (3, 2, 2, 6, "δ"),
+        (4, 3, -3, 6, "φ"),
+        (5, 4, 4, 6, "|m|=4"),
+    ],
+)
+def test_bond_pair_edit_names_images_and_undo(poscar, tmp_path, n, l, m, z, symbol):
+    original = Document.open(poscar).config
+    config = doc.add_bond_pair(original, 0, 7, n, l, m, z)
+    assert original.orbitals == () and config is not original
+    shell = f"{n}{doc.ORBITAL_LETTERS[l]}"
+    assert [o.id for o in config.orbitals] == [f"{symbol}{s} {shell} @0-7" for s in ("", "*")]
+    assert [o.antibonding for o in config.orbitals] == [False, True]
+    assert all(
+        o.partner == configs.Towards(7, doc.nearest_shift(config, 0, 7)) for o in config.orbitals
+    )
+    assert any(config.orbitals[0].partner.shift)
+    again = doc.add_bond_pair(config, 0, 7, n, l, m, z)
+    assert len({o.id for o in again.orbitals}) == 4
+    document = Document(original)
+    document.apply(config)
+    assert document.undo() and document.config is original
+    assert document.redo() and document.config is config
+    document.save(tmp_path / "pair.yaml")
+    assert configs.load(tmp_path / "pair.yaml").orbitals == config.orbitals
+    removed = doc.remove_orbital(config, config.orbitals[0].id)
+    assert removed.orbitals == config.orbitals[1:] and len(config.orbitals) == 2
+
+
+def test_bond_pair_edit_checks_both_atoms_and_shells(xyz):
+    config = Document.open(xyz).config
+    with pytest.raises(ValueError, match="Z_eff for H 2p"):
+        doc.add_bond_pair(config, 0, 1, 2, 1, 0)
+    explicit = doc.add_bond_pair(config, 0, 1, 2, 1, 0, 3)
+    assert all(o.z_eff == 3 for o in explicit.orbitals)
+    with pytest.raises(ValueError, match="vacancy"):
+        doc.add_bond_pair(doc.make_vacancies(config, [1]), 0, 1, 2, 1, 0, 3)
+    with pytest.raises(ValueError, match="different sites"):
+        doc.add_bond_pair(config, 0, 0, 2, 1, 0)
+    with pytest.raises(ValueError):
+        doc.add_bond_pair(config, 0, 1, 2, 1, 2, 3)
