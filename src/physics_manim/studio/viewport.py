@@ -244,9 +244,7 @@ class Viewport:
         hit = self.hit(x, y, bonds=False)
         return None if hit is None else hit[1]
 
-    def hit(
-        self, x: float, y: float, bonds: bool = True, *, atoms: bool = True
-    ) -> tuple | None:
+    def hit(self, x: float, y: float, bonds: bool = True, *, atoms: bool = True) -> tuple | None:
         """``("site", id, shift)`` or ``("bond", key)`` nearest the camera under the
         picture point ``(x, y)``; None for empty space.
 
