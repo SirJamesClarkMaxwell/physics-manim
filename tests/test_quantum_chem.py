@@ -446,3 +446,42 @@ def test_numeric_overlap_fallback_and_complex_matrix():
 def test_invalid_inputs_raise(call):
     with pytest.raises(ValueError):
         call()
+
+
+@pytest.mark.parametrize("t", [0, 0.25, 0.5, 0.75, 1])
+def test_interpolate_coefficients_norm_and_opposite_phases(t):
+    from physics_manim.core.quantum_chem import align_phases, interpolate_coefficients
+
+    S = np.array([[1, 0.25j], [-0.25j, 1.2]])
+    c = interpolate_coefficients([1, 0], [0.2j, 1], t, S)
+    assert np.vdot(c, S @ c) == pytest.approx(1, abs=1e-3)
+    start = np.array([1, 0.5j])
+    for phase in (-1, 1j, np.exp(0.7j)):
+        c = interpolate_coefficients(start, phase * start, t, S)
+        np.testing.assert_allclose(c, normalize(start, S), atol=1e-12)
+    a, b = align_phases([1, 0], [0.2j, 1], S)
+    assert np.vdot(a, S @ b).real >= 0
+    assert abs(np.vdot(a, S @ b).imag) < 1e-12
+
+
+def test_interpolate_coefficients_rejects_zero_and_invalid_inputs():
+    from physics_manim.core.quantum_chem import interpolate_coefficients
+
+    for start, end, S in [([0, 0], [1, 0], np.eye(2)), ([1, 0], [1, -1], np.ones((2, 2)))]:
+        with pytest.raises(ValueError, match="norm"):
+            interpolate_coefficients(start, end, 0.5, S)
+    for t in (-0.1, 1.1, np.nan):
+        with pytest.raises(ValueError, match="t must"):
+            interpolate_coefficients([1], [1], t, [[1]])
+
+
+def test_interpolated_field_norm_on_two_centres():
+    from physics_manim.core.quantum_chem import interpolate_coefficients
+
+    basis = [AtomicOrbital((x, 0, 0), 1, 0, 0) for x in (-0.37, 0.37)]
+    grid = Grid.around([a.centre for a in basis], 5, 0.15)
+    S = overlap_matrix(basis, grid)
+    for t in (0, 0.25, 0.5, 0.75, 1):
+        c = interpolate_coefficients([1, 0], [1, -1], t, S)
+        values = evaluate(Orbital(tuple(zip(basis, c))), grid.points())
+        assert grid.integrate(abs(values) ** 2) == pytest.approx(1, abs=1e-3)

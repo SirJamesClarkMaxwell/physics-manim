@@ -1,0 +1,200 @@
+"""Orbital isosurfaces using ManimGL's existing surface shader."""
+
+from __future__ import annotations
+
+import numpy as np
+from manimlib import Group, Surface, UpdateFromAlphaFunc
+
+from physics_manim.core.isosurface import Mesh, lobes
+from physics_manim.core.quantum_chem import (
+    Grid,
+    Orbital,
+    evaluate,
+    interpolate_coefficients,
+    normalize,
+    overlap_matrix,
+)
+
+
+class MeshSurface(Surface):
+    """Indexed mesh in Å, mapped by ``(position - origin) * scale``.
+
+    Draw opaque objects first. Sort each translucent surface with
+    ``always_sort_to_camera(camera)``; intersecting surfaces retain Manim's
+    draw-order artefacts because sorting is local to each surface.
+    """
+
+    def __init__(self, mesh: Mesh, *, scale=1.0, origin=(0, 0, 0), **kwargs):
+        self.scale_factor = float(scale)
+        self.origin = np.asarray(origin, dtype=float)
+        if not np.isfinite(self.scale_factor) or self.scale_factor <= 0:
+            raise ValueError("scale must be positive and finite")
+        if self.origin.shape != (3,) or not np.isfinite(self.origin).all():
+            raise ValueError("origin must contain three finite coordinates")
+        super().__init__(resolution=(0, 0), **kwargs)
+        self.set_mesh(mesh)
+
+    def init_points(self):
+        pass
+
+    @Surface.affects_data
+    def set_mesh(self, mesh: Mesh):
+        """Replace geometry and indices, retaining the surface's style and identity."""
+        vertices, normals, triangles = mesh.vertices, mesh.normals, mesh.triangles
+        if (
+            vertices.ndim != 2
+            or vertices.shape[1:] != (3,)
+            or normals.shape != vertices.shape
+            or not np.isfinite(vertices).all()
+            or not np.isfinite(normals).all()
+            or triangles.ndim != 2
+            or triangles.shape[1:] != (3,)
+            or not np.issubdtype(triangles.dtype, np.integer)
+            or np.any(triangles < 0)
+            or np.any(triangles >= len(vertices))
+        ):
+            raise ValueError("mesh must have finite vertices/normals and valid triangle indices")
+        lengths = np.linalg.norm(normals, axis=1)
+        if np.any(lengths == 0):
+            raise ValueError("mesh normals must be nonzero")
+        normals = normals / lengths[:, None]
+        axes = np.eye(3)[np.argmin(np.abs(normals), axis=1)]
+        u = np.cross(axes, normals)
+        u /= np.linalg.norm(u, axis=1)[:, None]
+        v = np.cross(normals, u)
+        self.set_points((vertices - self.origin) * self.scale_factor)
+        # The shader falls back below |cross(du, dv)| = 1e-10.
+        self.data["du_point"] = self.data["point"] + 0.01 * u
+        self.data["dv_point"] = self.data["point"] + 0.01 * v
+        self.triangle_indices = triangles.ravel().copy()
+        self.mesh = mesh
+        return self
+
+
+class OrbitalSurface(Group):
+    """Positive/negative isosurfaces of a real orbital on an explicit Å grid.
+
+    ``level`` has the field's units (Å**(-3/2) for normalized orbitals).
+    ``scale`` and ``origin`` follow Structure.point. Remeshing uses this mapping,
+    so supply it instead of shifting/scaling the group before an animation.
+    Normals use central differences of the analytic field at mesh vertices.
+    """
+
+    def __init__(
+        self,
+        orbital: Orbital,
+        grid: Grid,
+        level: float,
+        *,
+        colors=("#3399FF", "#FF8833"),
+        opacity=0.55,
+        scale=1.0,
+        origin=(0, 0, 0),
+        **kwargs,
+    ):
+        if len(colors) != 2:
+            raise ValueError("colors must contain the positive and negative lobe colors")
+        if not np.isfinite(opacity) or not 0 <= opacity <= 1:
+            raise ValueError("opacity must be in [0, 1]")
+        if not np.isfinite(level) or level <= 0:
+            raise ValueError("level must be positive and finite")
+        self.grid, self.level = grid, level
+        self.sample_points = grid.points()
+        empty = Mesh(np.empty((0, 3)), np.empty((0, 3)), np.empty((0, 3), dtype=int), 1)
+        surfaces = [
+            MeshSurface(empty, color=color, opacity=opacity, scale=scale, origin=origin)
+            for color in colors
+        ]
+        super().__init__(*surfaces, **kwargs)
+        self.positive, self.negative = surfaces
+        self.set_orbital(orbital)
+
+    def set_orbital(self, orbital: Orbital):
+        """Evaluate and remesh both lobes, retaining their mobject identities and styles."""
+        values = evaluate(orbital, self.sample_points)
+        if np.iscomplexobj(values) and np.any(values.imag != 0):
+            raise ValueError("signed lobe surfaces require a real orbital")
+
+        def gradient(points):
+            h = min(self.grid.step) * 0.01
+            return np.column_stack(
+                [
+                    (
+                        evaluate(orbital, points + axis * h) - evaluate(orbital, points - axis * h)
+                    ).real
+                    / (2 * h)
+                    for axis in np.eye(3)
+                ]
+            )
+
+        meshes = lobes(values.real, self.grid.origin, self.grid.step, self.level, gradient)
+        for surface, source in zip((self.positive, self.negative), meshes):
+            surface.set_mesh(source)
+        self.orbital = orbital
+        return self
+
+    def always_sort_to_camera(self, camera):
+        """Sort triangles within each lobe; intersections retain draw-order artefacts."""
+        # shortcut: sorting is per lobe; revisit if B2's intersection artefacts are rejected.
+        for surface in (self.positive, self.negative):
+            surface.always_sort_to_camera(camera)
+        return self
+
+
+class ShowOrbital(UpdateFromAlphaFunc):
+    """Reveal a normalized orbital by fading its remeshed lobes into view.
+
+    The field keeps unit norm: appearance is controlled by opacity, since a
+    normalized coefficient interpolation cannot start at the zero function.
+    """
+
+    def __init__(self, mobject: OrbitalSurface, **kwargs):
+        S = overlap_matrix([mobject.orbital], mobject.grid)
+        factor = normalize([1.0], S)[0]
+        orbital = Orbital(tuple((a, factor * c) for a, c in mobject.orbital.terms))
+        opacities = [surface.get_opacity() for surface in mobject.submobjects]
+
+        def update(mob, alpha):
+            alpha = self.rate_func(self.time_spanned_alpha(alpha))
+            mob.set_orbital(orbital)
+            for surface, opacity in zip(mob.submobjects, opacities):
+                surface.set_opacity(alpha * opacity)
+
+        super().__init__(mobject, update, **kwargs)
+
+
+class Hybridize(UpdateFromAlphaFunc):
+    """Interpolate an atomic expansion into a directed hybrid (e.g. 2s → sp3).
+
+    Supply a target from core.quantum_chem.hybrid; both expansions share the
+    union of their atomic bases. Each frame is normalized on the mobject's grid.
+    """
+
+    def __init__(self, mobject: OrbitalSurface, target: Orbital, **kwargs):
+        basis = list(dict.fromkeys(a for item in (mobject.orbital, target) for a, _ in item.terms))
+        coefficients = []
+        for item in (mobject.orbital, target):
+            coefficients.append([sum(c for a, c in item.terms if a == atom) for atom in basis])
+        S = overlap_matrix([Orbital(((a, 1.0),)) for a in basis], mobject.grid)
+        # Validate endpoints before the animation can change the visible object.
+        interpolate_coefficients(*coefficients, 0, S)
+
+        def update(mob, alpha):
+            t = self.rate_func(self.time_spanned_alpha(alpha))
+            coeffs = interpolate_coefficients(*coefficients, t, S)
+            mob.set_orbital(Orbital(tuple(zip(basis, coeffs))))
+
+        super().__init__(mobject, update, **kwargs)
+
+
+class CombineOrbitals(Hybridize):
+    """Grow phi_A ± phi_B from phi_A, including the sampled inter-centre overlap.
+
+    ``antibonding=True`` chooses subtraction. Relative phases of the supplied
+    orbitals define bonding/antibonding; point directed hybrids toward each other.
+    """
+
+    def __init__(self, mobject: OrbitalSurface, other: Orbital, *, antibonding=False, **kwargs):
+        sign = -1 if antibonding else 1
+        target = Orbital(mobject.orbital.terms + tuple((a, sign * c) for a, c in other.terms))
+        super().__init__(mobject, target, **kwargs)

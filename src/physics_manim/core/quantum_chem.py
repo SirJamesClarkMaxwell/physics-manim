@@ -387,3 +387,28 @@ def orbitals_from_config(config: SceneConfig) -> dict[str, Orbital]:
                 raise TypeError(f"unsupported orbital record {record!r}")
         orbitals[record.id] = orbital
     return orbitals
+
+
+def align_phases(start, end, S) -> tuple[np.ndarray, np.ndarray]:
+    """Normalize endpoints in a common basis and maximize their real overlap.
+
+    The starting phase is retained. Orthogonal endpoints retain their supplied
+    phases; otherwise the end is multiplied by the conjugate overlap phase.
+    """
+    start, end = normalize(start, S), normalize(end, S)
+    product = np.vdot(start, np.asarray(S) @ end)
+    if abs(product) > 0:
+        end = end * (np.conjugate(product) / abs(product))
+    return start, np.real_if_close(end)
+
+
+def interpolate_coefficients(start, end, t: float, S) -> np.ndarray:
+    """Phase-aligned linear interpolation, normalized by sqrt(c† S c).
+
+    ``t`` is in [0, 1]. Zero-norm endpoints or frames raise ValueError.
+    Opposite global phases describe the same orbital and never cancel.
+    """
+    if not np.isfinite(t) or not 0 <= t <= 1:
+        raise ValueError("t must be finite and in [0, 1]")
+    start, end = align_phases(start, end, S)
+    return normalize((1 - t) * start + t * end, S)
