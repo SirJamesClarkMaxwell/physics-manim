@@ -1,0 +1,35 @@
+# Source: F. A. Cotton, Chemical Applications of Group Theory, 3rd ed. (1990),
+# C3v and Td character tables.
+# Class fingerprints: element order, determinant, trace, number of elements.
+{
+  "C3v": {
+    "crystallographic_symbol": "3m",
+    "classes": [
+      {"name": "E", "order": 1, "det": 1, "trace": 3, "size": 1},
+      {"name": "C3", "order": 3, "det": 1, "trace": 0, "size": 2},
+      {"name": "sigma_v", "order": 2, "det": -1, "trace": 1, "size": 3}
+    ],
+    "irreps": [
+      {"name": "A1", "dimension": 1, "characters": [1, 1, 1]},
+      {"name": "A2", "dimension": 1, "characters": [1, 1, -1]},
+      {"name": "E", "dimension": 2, "characters": [2, -1, 0]}
+    ]
+  },
+  "Td": {
+    "crystallographic_symbol": "-43m",
+    "classes": [
+      {"name": "E", "order": 1, "det": 1, "trace": 3, "size": 1},
+      {"name": "C3", "order": 3, "det": 1, "trace": 0, "size": 8},
+      {"name": "C2", "order": 2, "det": 1, "trace": -1, "size": 3},
+      {"name": "S4", "order": 4, "det": -1, "trace": -1, "size": 6},
+      {"name": "sigma_d", "order": 2, "det": -1, "trace": 1, "size": 6}
+    ],
+    "irreps": [
+      {"name": "A1", "dimension": 1, "characters": [1, 1, 1, 1, 1]},
+      {"name": "A2", "dimension": 1, "characters": [1, 1, 1, -1, -1]},
+      {"name": "E", "dimension": 2, "characters": [2, -1, 2, 0, 0]},
+      {"name": "T1", "dimension": 3, "characters": [3, 0, -1, 1, -1]},
+      {"name": "T2", "dimension": 3, "characters": [3, 0, -1, -1, 1]}
+    ]
+  }
+}
