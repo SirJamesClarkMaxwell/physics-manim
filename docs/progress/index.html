@@ -142,9 +142,9 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
 {
   "updated": "2026-11-08",
   "branch": "dev",
-  "commit": "a1a037e",
-  "now": "F2b (pełny katalog orbitali) zrobiony: dowolne n, l, m, zestawy sp/sp²/sp³ w dowolnych osiach, pary σ/π/δ; F6d, F2a, F3, F4 czekają na Twoją ocenę; następna F5 (film NV⁻)",
-  "tests": "473 zielonych",
+  "commit": "e0ca246",
+  "now": "F2c (poprawki wizualizacji orbitali) zrobione: płaty nieprzezroczyste, próg 90 %, oś wiązania z, arkusz walidacyjny i przekroje 2D, testy 1–9; w toku F2d — zestawy hybryd i pary σ/π/δ w panelu Orbitals Studio",
+  "tests": "563 zielonych",
   "phases": [
     {
       "id": "F0",
@@ -751,9 +751,59 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
           true
         ]
       ]
+    },
+    {
+      "id": "F2c",
+      "name": "Poprawki wizualizacji orbitali",
+      "status": "done",
+      "budget": "—",
+      "goal": "Twoje zgłoszenie: sp, sp², σ/σ*, π/π*, δ/δ* mają wynikać z funkcji falowych — osobne powierzchnie ±, wspólny próg, trzy widoki, przekroje 2D, testy.",
+      "criteria": [
+        [
+          "Testy 1–9 i trzy rozróżniające (węzeł symetrii / rozłączenie progiem / płat zakryty) przechodzą",
+          true
+        ],
+        [
+          "Składowe {ψ > c}/{ψ < −c} przy progu 90 %: σss 1/0, σss* 1/1, σpp 1/2, σpp* 2/2, π 1/1, π* 2/2, δ 2/2, δ* 4/4",
+          true
+        ],
+        [
+          "Arkusze i przekroje obejrzane: σ*, π* z płaszczyzną z = 0, δ cztery obszary faz, sp duży/mały płat, sp² 120°",
+          true
+        ],
+        [
+          "Film F2b bez uciętych płatów, stany końcowe ≥ 2 s",
+          true
+        ],
+        [
+          "Twoja ocena",
+          false
+        ]
+      ]
     }
   ],
   "demos": [
+    {
+      "phase": "F2c",
+      "title": "Arkusz: orbitale molekularne w trzech widokach",
+      "text": "Każdy z σss, σss*, σpp, σpp*, π, π*, δ, δ*: perspektywa, wzdłuż wiązania (z), prostopadle. Niebieski ψ > 0, pomarańczowy ψ < 0, próg 90 % w podpisie. `manimgl examples/f2b_catalog.py OrbitalSheet -w -s`.",
+      "image": "posters/f2c-molecular-sheet.jpg",
+      "source": "examples/f2b_catalog.py"
+    },
+    {
+      "phase": "F2c",
+      "title": "Arkusz: hybrydy pojedynczo i w zestawach",
+      "text": "sp(±z) i sp² 0°/120°/240° osobno; zestawy z dużymi płatami półprzezroczystymi (jedna siatka sortowana od tyłu), bo małe płaty leżą wewnątrz dużych płatów sąsiednich hybryd. Mały ujemny rdzeń przy jądrze to węzeł radialny 2s (fizyczny).",
+      "image": "posters/f2c-hybrids-sheet.jpg",
+      "source": "examples/f2b_catalog.py"
+    },
+    {
+      "phase": "F2c",
+      "title": "Przekroje 2D ze znakiem ψ",
+      "text": "Prosto z funkcji falowych: płaszczyzna z osią wiązania (dla δ: x = y) i płaszczyzna przez atom A. Kontury ±próg (= powierzchnie 3D), przerywane ψ = 0 (węzły). `python examples/f2b_sections.py`.",
+      "image": "posters/f2c-sections-molecular.jpg",
+      "source": "examples/f2b_sections.py"
+    },
     {
       "phase": "F6d",
       "title": "Studio: pasek DS, osie lokalne i orbital",
@@ -774,13 +824,13 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
       "image": "posters/b2-four-views.png"
     },
     {
-      "phase": "F2b",
-      "title": "Katalog orbitali: sp, sp², σ/σ*, π/π*, δ/δ*",
-      "text": "2s i 2p węgla zamieniają się w dwie hybrydy sp (±z), potem w trzy sp² co 120°. Następnie trzy pary na dwóch centrach w odległości 1.545 Å: σ z 2p (duży płat między atomami, σ* z płaszczyzną węzłową), π z 2p (płaty nad i pod osią) i δ z 3d (Z = 6, wybór ilustracyjny). Przejście wiążący → antywiążący bez skoku. Kolory: + niebieski, − pomarańczowy; każda hybryda kończy z dużym płatem dodatnim.",
+      "phase": "F2c",
+      "title": "Katalog orbitali po poprawkach: sp, sp², σss, σpp, π, δ (+ antywiążące)",
+      "text": "Wiązanie wzdłuż z, centra ±R/2, płaty nieprzezroczyste na progu 90 % prawdopodobieństwa. 2s + 2p → dwie hybrydy sp, potem każda osobno (duży płat +, mały −, przeciwne kierunki); to samo dla sp² (co 120°). Pary: σss (H 1s, 0.741 Å), σpp i π (C 2p, 1.545 Å), δ (3d, Z = 6): atomowe → wiążący → antywiążący, z obrotem kamery. Podpisy z kombinacją, np. „σpp: pz(A) − pz(B)”. 60 s.",
       "video": "demos/f2b-catalog.mp4",
       "poster": "posters/f2b-catalog.jpg",
       "source": "examples/f2b_catalog.py",
-      "code": "\"\"\"F2b: sp and sp2 hybrids, then sigma, pi and delta bonding / antibonding pairs.\n\nRender: ``manimgl examples/f2b_catalog.py CatalogDemo -w -l``.\nLengths are in Å. The diamond C–C separation 1.545 Å is sqrt(3)/4 times\nthe conventional lattice parameter 3.567 Å, rounded to three decimals\n(Ashcroft & Mermin, Solid State Physics, diamond structure).\nCarbon 2s/2p charges come from the bundled Clementi–Raimondi table via z_eff.\nThe 3d pair uses illustrative Z = 6 at the same separation, not a carbon shell.\nQuantum numbers specify 2s, 2p and 3d; Cartesian vectors specify centres and axes.\nAll grid bounds and resolutions, camera angles, display scale, nucleus radius,\nfont size and timings are explicit illustrative choices. The illustrative\nisovalue 0.12 Å**(-3/2) matches f2a. Scripted duration is 27.5 s.\n\"\"\"\n\nimport numpy as np\nfrom manimlib import UL, FadeOut, Group, Sphere, Text, ThreeDScene\n\nfrom physics_manim.core.quantum_chem import (\n    AtomicOrbital,\n    Grid,\n    Orbital,\n    bond_orbitals,\n    hybrids,\n    overlap,\n    z_eff,\n)\nfrom physics_manim.gl import CombineOrbitals, Hybridize, OrbitalSurface, ShowOrbital\n\nCC_ANGSTROM = 1.545\nD_Z = 6.0  # Illustrative choice: compact 3d lobes at a carbon-like separation, not tabulated Z_eff.\n\n\nclass CatalogDemo(ThreeDScene):\n    def construct(self):\n        self.frame.reorient(-25, 65)\n        grid = Grid((-2.5,) * 3, (5 / 47,) * 3, (48,) * 3)\n        z_s, z_p = z_eff(\"C\", 2, 0), z_eff(\"C\", 2, 1)\n        for kind, title, shells in (\n            (\"sp\", \"sp\", ((0, 0), (1, 0))),\n            (\"sp2\", \"sp²\", ((0, 0), (1, 1), (1, -1))),\n        ):\n            label = Text(title, font_size=30).to_corner(UL).fix_in_frame()\n            atoms = [AtomicOrbital((0, 0, 0), 2, l, m, z_s if l == 0 else z_p) for l, m in shells]\n            targets = hybrids((0, 0, 0), 2, kind, None, z_s, z_p)\n            # Each start takes the sign of its overlap with its target: Hybridize keeps the\n            # start's phase, so every hybrid then ends with its large lobe positive.\n            starts = [Orbital(((a, np.sign(overlap(a, t))),)) for a, t in zip(atoms, targets)]\n            orbitals = [OrbitalSurface(start, grid, 0.12, scale=1.5) for start in starts]\n            nucleus = Sphere(radius=0.12, color=\"#AAAAAA\")\n            self.add(nucleus, label)\n            for mob in orbitals:\n                mob.always_sort_to_camera(self.camera)\n            self.play(*(ShowOrbital(mob) for mob in orbitals), run_time=1)\n            self.wait(0.5)\n            self.play(\n                *(Hybridize(mob, target) for mob, target in zip(orbitals, targets)), run_time=2\n            )\n            self.wait(0.5)\n            self.remove(nucleus, label, *orbitals)\n\n        centres = [(-CC_ANGSTROM / 2, 0, 0), (CC_ANGSTROM / 2, 0, 0)]\n        grid = Grid(\n            (-CC_ANGSTROM / 2 - 2.5, -2.5, -2.5),\n            ((CC_ANGSTROM + 5) / 47, 5 / 47, 5 / 47),\n            (48,) * 3,\n        )\n        for title, n, l, m, z in (\n            (\"σ / σ*\", 2, 1, 0, z_p),\n            (\"π / π*\", 2, 1, 1, z_p),\n            (\"δ / δ*\", 3, 2, -2, D_Z),\n        ):\n            bond = bond_orbitals(\n                AtomicOrbital(centres[0], n, l, m, z),\n                AtomicOrbital(centres[1], n, l, m, z),\n                normal=(0, 0, 1),\n                grid=grid,\n            )\n            label = Text(title, font_size=30).to_corner(UL).fix_in_frame()\n            nuclei = Group(\n                *(Sphere(radius=0.12, color=\"#AAAAAA\").move_to(1.5 * np.array(p)) for p in centres)\n            )\n            pair = [OrbitalSurface(h, grid, 0.12, scale=1.5) for h in (bond.first, bond.second)]\n            self.add(nuclei, label)\n            for mob in pair:\n                mob.always_sort_to_camera(self.camera)\n            self.play(*(ShowOrbital(mob) for mob in pair), run_time=1)\n            self.wait(0.5)\n            self.play(CombineOrbitals(pair[0], bond.second), FadeOut(pair[1]), run_time=2)\n            self.wait(0.5)\n            # bonding -> antibonding: the second orbital's share passes through zero and returns\n            # with the opposite sign, so the mid-plane node appears without a jump.\n            self.play(Hybridize(pair[0], bond.antibonding), run_time=2)\n            self.wait(0.5)\n            self.remove(nuclei, label, *pair)\n"
+      "code": "\"\"\"F2b: sp and sp2 hybrids, then sigma, pi and delta bonding / antibonding pairs.\n\nAnimation:  ``manimgl examples/f2b_catalog.py CatalogDemo -w --hd``.\nValidation: ``manimgl examples/f2b_catalog.py OrbitalSheet -w -s --hd`` writes one PNG per\npanel and the two contact sheets to ``$F2B_SHEET_DIR`` (default ``media/f2b_sheet``).\n\nEvery surface is an isosurface of an explicit real wavefunction from examples/f2b_gallery.py\n(hybrids at the origin; diatomics with centres (0, 0, ∓R/2), bond along z), at the level that\nencloses 90 % of its sampled probability (CatalogDemo keeps the bonding orbital's level for\nthe antibonding one, so the morph has no jump: 91.5 % of sigma_ss*, 89.5 % of sigma_pp*).\nBlue is psi > 0, orange psi < 0, nuclei grey.\nLobes are opaque, so the depth buffer is exact; hybrid sets, whose minor lobes lie inside the\nother hybrids' major lobes, show those major lobes as one translucent mesh sorted back to\nfront (sheet) or one hybrid at a time (animation).\nCamera angles, display scale, light offset, nucleus radius, fonts, panel size and timings\nare explicit illustrative choices. Scripted CatalogDemo duration is 60 s.\n\"\"\"\n\nimport os\nimport runpy\nfrom pathlib import Path\n\nimport numpy as np\nfrom manimlib import DL, UL, FadeOut, Group, Sphere, Text, ThreeDScene\nfrom PIL import Image\n\nfrom physics_manim.core.quantum_chem import AtomicOrbital, Orbital, overlap\nfrom physics_manim.gl import CombineOrbitals, Hybridize, OrbitalSurface, ShowOrbital, merged_lobes\n\nGALLERY = runpy.run_path(str(Path(__file__).with_name(\"f2b_gallery.py\")))\nSCALE = 1.5  # scene units per Å\n# sp lies along z: a near side view. sp2 lies in the xy plane: an oblique top view whose\n# camera azimuth (theta - 90°) falls between hybrids, so none points at the camera.\nHYBRID_VIEWS = {\"sp\": (-35, 80), \"sp²\": (-100, 40)}\nVIEWS = {\"perspective\": (-35, 65), \"along bond (z)\": (0, 0), \"perpendicular\": (-20, 90)}\nFORMULAS = {\n    \"sp(+z)\": \"(φs + pz)/√2\",\n    \"sp(−z)\": \"(φs − pz)/√2\",\n    \"sp² 0°\": \"φs/√3 + √(2/3) px\",\n    \"sp² 120°\": \"φs/√3 + √(2/3)(px cos120° + py sin120°)\",\n    \"sp² 240°\": \"φs/√3 + √(2/3)(px cos240° + py sin240°)\",\n    \"σss\": \"bonding  1s(A) + 1s(B)\",\n    \"σss*\": \"antibonding  1s(A) − 1s(B)\",\n    \"σpp\": \"bonding  pz(A) − pz(B)\",\n    \"σpp*\": \"antibonding  pz(A) + pz(B)\",\n    \"π\": \"bonding  px(A) + px(B)\",\n    \"π*\": \"antibonding  px(A) − px(B)\",\n    \"δ\": \"bonding  dxy(A) + dxy(B)\",\n    \"δ*\": \"antibonding  dxy(A) − dxy(B)\",\n}\nSLUG = str.maketrans(\n    {\n        \"σ\": \"sigma\",\n        \"π\": \"pi\",\n        \"δ\": \"delta\",\n        \"*\": \"_star\",\n        \"²\": \"2\",\n        \"°\": \"\",\n        \"−\": \"minus\",\n        \"+\": \"plus\",\n        \"(\": \"_\",\n        \")\": \"\",\n        \" \": \"_\",\n    }\n)\n\n\ndef light_from_camera(scene) -> None:\n    \"\"\"Put the light above-left of the camera, so every view is lit from the front.\"\"\"\n    rotation = scene.frame.get_orientation().as_matrix()\n    scene.camera.light_source.move_to(scene.frame.get_center() + rotation @ (-6.0, 6.0, 12.0))\n\n\ndef nuclei(centres) -> Group:\n    return Group(\n        *(Sphere(radius=0.1, color=\"#AAAAAA\").move_to(SCALE * np.array(c)) for c in centres)\n    )\n\n\ndef caption(title: str, detail: str) -> Group:\n    head = Text(title, font_size=40).to_corner(UL)\n    line = Text(detail, font_size=26).next_to(\n        head, np.array((0, -1, 0)), aligned_edge=np.array((-1, 0, 0))\n    )\n    return Group(head, line).fix_in_frame()\n\n\nclass OrbitalSheet(ThreeDScene):\n    \"\"\"Static panels: every hybrid and set, every molecular orbital in three views.\"\"\"\n\n    def panel(self, name, mobjects, centres, angles, title, detail, level):\n        self.clear()\n        self.frame.reorient(*angles)\n        light_from_camera(self)\n        for mob in mobjects:\n            if not isinstance(mob, OrbitalSurface):  # a merged translucent set\n                mob.sort_faces_back_to_front(\n                    self.frame.get_implied_camera_location() - mob.get_center()\n                )\n        legend = (\n            Text(\n                f\"blue ψ > 0   orange ψ < 0   |ψ| = {level:.3f} Å^-3/2 (90 % inside)\", font_size=22\n            )\n            .to_corner(DL)\n            .fix_in_frame()\n        )\n        self.add(nuclei(centres), *mobjects, caption(title, detail), legend)\n        self.update_frame(force_draw=True)\n        path = self.out / f\"{name.translate(SLUG)}.png\"\n        self.get_image().convert(\"RGB\").save(path)\n        return path\n\n    def construct(self):\n        self.out = Path(os.environ.get(\"F2B_SHEET_DIR\", \"media/f2b_sheet\"))\n        self.out.mkdir(parents=True, exist_ok=True)\n        hybrid, molecular = GALLERY[\"hybrid_cases\"](), GALLERY[\"molecular_cases\"]()\n        surfaces = {\n            label: OrbitalSurface(case.orbital, case.grid, case.level, scale=SCALE)\n            for label, case in {**hybrid, **molecular}.items()\n        }\n        rows = []\n        for set_name, labels in GALLERY[\"HYBRID_SETS\"].items():\n            row = []\n            for label in labels:\n                case = hybrid[label]\n                row.append(\n                    self.panel(\n                        label,\n                        [surfaces[label]],\n                        case.centres,\n                        HYBRID_VIEWS[set_name],\n                        label,\n                        FORMULAS[label],\n                        case.level,\n                    )\n                )\n            # Minor lobes and the 2s cores opaque, major lobes translucent around them.\n            minors = [surfaces[label].negative for label in labels]\n            merged = merged_lobes(*(surfaces[label].positive for label in labels))\n            case = hybrid[labels[0]]\n            set_views = {\"perspective\": HYBRID_VIEWS[set_name]}\n            if set_name == \"sp²\":\n                set_views[\"along z\"] = (0, 0)\n            for view, angles in set_views.items():\n                row.append(\n                    self.panel(\n                        f\"{set_name} set {view}\",\n                        [*minors, merged],\n                        case.centres,\n                        angles,\n                        f\"{set_name} set — {view}\",\n                        \", \".join(labels) + \" (major lobes translucent)\",\n                        case.level,\n                    )\n                )\n            rows.append(row)\n        contact_sheet(rows, self.out / \"hybrids_sheet.png\")\n\n        rows = []\n        for base in (\"σss\", \"σpp\", \"π\", \"δ\"):\n            row = []\n            for label in (base, base + \"*\"):\n                case = molecular[label]\n                for view, angles in VIEWS.items():\n                    row.append(\n                        self.panel(\n                            f\"{label} {view}\",\n                            [surfaces[label]],\n                            case.centres,\n                            angles,\n                            f\"{label} — {view}\",\n                            FORMULAS[label],\n                            case.level,\n                        )\n                    )\n            rows.append(row)\n        contact_sheet(rows, self.out / \"molecular_sheet.png\")\n\n\ndef contact_sheet(rows, path, width=640):\n    \"\"\"Tile panel PNGs row by row at ``width`` pixels each, on the scene background.\"\"\"\n    first = Image.open(rows[0][0])\n    height = round(width * first.height / first.width)\n    sheet = Image.new(\n        \"RGB\", (width * max(map(len, rows)), height * len(rows)), first.getpixel((0, 0))\n    )\n    for r, row in enumerate(rows):\n        for c, panel in enumerate(row):\n            sheet.paste(\n                Image.open(panel).resize((width, height), Image.LANCZOS), (c * width, r * height)\n            )\n    sheet.save(path)\n\n\nclass CatalogDemo(ThreeDScene):\n    def construct(self):\n        hybrid, molecular = GALLERY[\"hybrid_cases\"](), GALLERY[\"molecular_cases\"]()\n        z_s, z_p = GALLERY[\"Z_S\"], GALLERY[\"Z_P\"]\n        for set_name, labels, shells in (\n            (\"sp\", GALLERY[\"HYBRID_SETS\"][\"sp\"], ((0, 0), (1, 0))),\n            (\"sp²\", GALLERY[\"HYBRID_SETS\"][\"sp²\"], ((0, 0), (1, 1), (1, -1))),\n        ):\n            cases = [hybrid[label] for label in labels]\n            grid, level = cases[0].grid, cases[0].level\n            atoms = [AtomicOrbital((0, 0, 0), 2, l, m, z_s if l == 0 else z_p) for l, m in shells]\n            # Each start takes the sign of its overlap with its target: Hybridize keeps the\n            # start's phase, so every hybrid then ends with its large lobe positive.\n            starts = [Orbital(((a, np.sign(overlap(a, c.orbital))),)) for a, c in zip(atoms, cases)]\n            orbitals = [OrbitalSurface(start, grid, level, scale=SCALE) for start in starts]\n            self.frame.reorient(*HYBRID_VIEWS[set_name])\n            light_from_camera(self)\n            label = caption(set_name, \"atomic 2s, 2p\")\n            self.add(nuclei(cases[0].centres), label)\n            self.play(*(ShowOrbital(mob) for mob in orbitals), run_time=1)\n            self.wait(0.5)\n            self.play(*(Hybridize(mob, c.orbital) for mob, c in zip(orbitals, cases)), run_time=2)\n            self.remove(label)\n            label = caption(f\"{set_name} set\", \", \".join(labels))\n            self.add(label)\n            self.wait(1)\n            # One hybrid at a time: the minor lobes sit inside the other hybrids' major lobes.\n            # Swapped, not faded: a transparent surface still writes depth and would cut the\n            # one shown.\n            for case, mob in zip(cases, orbitals):\n                self.remove(label, *orbitals)\n                label = caption(case.label, FORMULAS[case.label])\n                self.add(mob, label)\n                self.wait(2)\n            self.remove(label)\n            label = caption(f\"{set_name} set\", \", \".join(labels))\n            self.add(*orbitals, label)\n            self.wait(0.5)\n            self.clear()\n\n        for base in (\"σss\", \"σpp\", \"π\", \"δ\"):\n            bonding, antibonding = molecular[base], molecular[base + \"*\"]\n            grid, level = bonding.grid, bonding.level  # one isovalue for both: same basis and norm\n            pair = [OrbitalSurface(part, grid, level, scale=SCALE) for part in bonding.parts]\n            self.frame.reorient(*VIEWS[\"perspective\"])\n            light_from_camera(self)\n            label = caption(base, \"atomic orbitals on A (z < 0) and B (z > 0)\")\n            self.add(nuclei(bonding.centres), label)\n            self.play(*(ShowOrbital(mob) for mob in pair), run_time=1)\n            self.wait(0.5)\n            self.play(CombineOrbitals(pair[0], bonding.parts[1]), FadeOut(pair[1]), run_time=2)\n            self.remove(label, pair[1])\n            label = caption(base, FORMULAS[base])\n            self.add(label)\n            self.play(self.frame.animate.increment_theta(np.radians(40)), run_time=2)\n            # bonding -> antibonding: B's share passes through zero and returns with the opposite\n            # sign, so the mid-plane node appears without a jump.\n            self.play(Hybridize(pair[0], antibonding.orbital), run_time=2)\n            self.remove(label)\n            label = caption(base + \"*\", FORMULAS[base + \"*\"])\n            self.add(label)\n            self.play(self.frame.animate.increment_theta(np.radians(-40)), run_time=2)\n            self.wait(0.5)\n            self.clear()\n"
     },
     {
       "phase": "F4",
@@ -914,12 +964,16 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
   ],
   "toReview": [
     {
+      "title": "Orbitale po F2c",
+      "text": "Film F2b i trzy obrazki F2c w Demach. Czy kształty i fazy są teraz takie, jak oczekiwałeś (sp: duży/mały płat; sp² co 120°; π ≠ π*; δ cztery płaty)? Rdzeń 2s przy jądrze zostawiłem (wodoropodobne 2s, tak jak HF 2s węgla, ma węzeł radialny) — zostawić czy pokazywać 2s bez węzła (Slater)? W Studio orbitale są nadal półprzezroczyste (0.55) i mają ten sam problem głębi — dać je nieprzezroczyste?"
+    },
+    {
       "title": "Studio po F6c i F6d",
       "text": "`uv run physics-studio examples/data/nacl.yaml`. Nowe (jak w DS): strzałki obracają widok o krok wokół osi ekranu (Alt trzymany: ciągle; Home/End/PgUp/PgDn: 90°), Q/E rolka, Shift+strzałki przesuwają, =/− zoom, kropka centruje na zaznaczeniu; 1/2/3 = widok wzdłuż a/b/c (gdy są osie lokalne: ich x/y/z; Shift+1/2/3 zawsze a/b/c), Alt+1/2/3 = a*/b*/c*. Osie lokalne („empty”): Shift+A albo prawy klik → Add → osie (globalne, wakancja → zaznaczenie, site 1 → site 2); panel osi; H ukrywa zaznaczone (site'y, wiązania, osie), Alt+H pokazuje; I odwraca zaznaczenie; zwykłe zaznaczanie to teraz T (Q jest rolką, jak w DS); F12 zapisuje PNG. Panel Orbitals: zaznacz atom i drugi site → „Add hybrid toward”. Czy obracanie jest takie, jak chciałeś? Co jeszcze z DS?"
     },
     {
       "title": "B2: przezroczystość orbitali (4 widoki)",
-      "text": "Obrazek w Demach i `reports/B2.md`. Czy przecięcia płatów ± wyglądają akceptowalnie, czy potrzebny własny shader (OIT)?"
+      "text": "Obrazek w Demach i `reports/B2.md`. Czy przecięcia płatów ± wyglądają akceptowalnie, czy potrzebny własny shader (OIT)? Po F2c: płaty domyślnie nieprzezroczyste; nakładające się zestawy jako jedna posortowana siatka."
     },
     {
       "title": "Katalog orbitali (F2b)",
@@ -935,6 +989,21 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
     }
   ],
   "updates": [
+    {
+      "date": "2026-11-08",
+      "title": "F2c: poprawki wizualizacji orbitali",
+      "items": [
+        "Diagnoza liczbowa: matematyka orbitali była poprawna (normy, ortogonalność, fazy σpp = pz(A) − pz(B), π = px(A) + px(B), δ = dxy(A) + dxy(B)).",
+        "Główna przyczyna: ManimGL zapisuje głębię także dla półprzezroczystych powierzchni, więc płat rysowany pierwszy zasłaniał płaty za nim. Płaty są teraz nieprzezroczyste.",
+        "Kamera: wiązanie wzdłuż z, trzy widoki; hybrydy nie celują już w kamerę. Kolaż z F2b miał klatki w trakcie przejść.",
+        "Próg izopowierzchni z ułamka prawdopodobieństwa (90 %), `enclosed_level`.",
+        "Arkusz walidacyjny, przekroje 2D, testy 1–9 + trzy rozróżniające (codex napisał testy).",
+        "Runda 19 (codex): 8 uwag, wszystkie przyjęte (m.in. poprawiona moja diagnoza pustego płata)."
+      ],
+      "commits": [
+        "e0ca246"
+      ]
+    },
     {
       "date": "2026-11-08",
       "title": "F2b: pełny katalog orbitali",
@@ -1155,6 +1224,10 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
     }
   ],
   "reviews": [
+    [
+      "2026-11-08",
+      "Runda 19: poprawki wizualizacji orbitali (F2c). 8 uwag, przyjęte: podmiana zamiast wygaszania hybryd w filmie, diagnoza pustego płata poprawiona (ManimGL trzyma styl w `_data_defaults`), `merged_lobes` z wyświetlanej geometrii i kolorów, próg bez przepełnień, opisany wspólny próg pary w filmie, 2 s na hybrydę."
+    ],
     [
       "2026-11-08",
       "Runda 18: kod F2b. 7 uwag, przyjęte z testami: normalizacja na siatce animacji, znak par heterojądrowych z overlapu, ramy w tolerancji LocalAxes, długość `normal`, limit siatki automatycznej, test kryterium 3 na całej siatce, jawne l ≤ 80."
