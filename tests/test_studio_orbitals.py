@@ -168,3 +168,47 @@ def test_preset_records_round_trip_through_the_studio_document(water, tmp_path):
     assert loaded.orbitals == config.orbitals
     assert all(isinstance(o, PresetOrbital) for o in loaded.orbitals)
     assert loaded.style.orbitals == config.style.orbitals
+
+
+# --- F6e E2: periodic images -----------------------------------------------------------------
+
+
+def test_periodic_images_close_the_cell_with_every_bond(nacl):
+    plain = Structure.from_config(nacl)
+    closed = Structure.from_config(nacl, periodic_images=True)
+    assert not plain.images
+    assert len(closed.atoms) + len(closed.images) == 125  # 5 x 5 x 5 ions
+    assert len(closed.bonds) + len(closed.image_bonds) == 3 * 5 * 5 * 4
+    cell = np.array(nacl.structure().cell)
+    for (site, shift), mob in closed.images.items():
+        assert any(shift) and set(shift) <= {0, 1}
+        expected = closed.point(np.add(nacl.structure().site(site).position, np.dot(shift, cell)))
+        assert np.allclose(mob.get_center(), expected, atol=1e-6)
+
+
+def test_images_follow_pbc_axes_and_skewed_cells(tmp_path):
+    from ase import Atoms
+
+    slab = Atoms("C", positions=[(0, 0, 0)], cell=[(2, 0, 0), (1, 2, 0), (0, 0, 10)])
+    slab.pbc = (True, True, False)
+    path = tmp_path / "slab.xyz"  # extended XYZ keeps the PBC flags
+    ase.io.write(path, slab, format="extxyz")
+    config = SceneConfig(source=Source.from_file(path))
+    images = Structure.from_config(config, periodic_images=True).images
+    assert set(images) == {(0, (1, 0, 0)), (0, (0, 1, 0)), (0, (1, 1, 0))}  # not along z
+
+
+def test_an_image_is_picked_as_its_site_with_its_shift(nacl):
+    view = Viewport(Camera(**film_camera(resolution=(480, 270))))
+    view.periodic_images = True
+    view.show(nacl)
+    view.frame.reorient(0, 0)
+    structure = view.structure
+    cell = np.array(nacl.structure().cell)
+    picked = 0
+    for site, shift in structure.images:
+        point = structure.point(np.add(nacl.structure().site(site).position, np.dot(shift, cell)))
+        x, y = view.project_all([point])[0][:2]
+        hit = view.hit(x, y)
+        picked += hit == ("site", site, shift)
+    assert picked > 0  # images on top are hit as (site, shift); the rest lie behind atoms

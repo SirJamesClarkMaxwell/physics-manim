@@ -118,8 +118,9 @@ class Viewport:
         self.transition = None  # (from, to, start time) of a stepped camera move
         self.periodic_bonds = True  # editor view state, independent of the saved config
         self.orbital_preview: set[str] = set()  # orbitals drawn coarse while a slider drags
+        self.periodic_images = False  # image atoms on the far faces (view state, not saved)
         self.shown_config: SceneConfig | None = None  # what the structure was built from
-        self.shown_start = (False, True)  # (start, periodic_bonds) of that build
+        self.shown_start = None  # (start, periodic_bonds, periodic_images) of that build
 
     @property
     def extent(self) -> tuple[float, float]:
@@ -134,14 +135,15 @@ class Viewport:
         if (
             self.structure is not None
             and shown is not None
-            and (start, self.periodic_bonds) == self.shown_start
+            and (start, self.periodic_bonds, self.periodic_images) == self.shown_start
             and _orbitals_only(shown, config)
         ):
             self.structure.orbital_preview = set(self.orbital_preview)
             self.structure.update_orbitals(config)
             self.shown_config = config
             return
-        self.shown_config, self.shown_start = config, (start, self.periodic_bonds)
+        self.shown_config = config
+        self.shown_start = (start, self.periodic_bonds, self.periodic_images)
         # depth_test=True: what ThreeDScene.add does (as_in_3d_scene), given to new parts only
         self.structure = Structure.from_config(
             config,
@@ -152,6 +154,7 @@ class Viewport:
             periodic_bonds=self.periodic_bonds,
             orbital_preview=self.orbital_preview,
             detached_orbitals=True,
+            periodic_images=self.periodic_images,
         )
         drawn = {id(m) for m in self.structure.get_family()}
         self.hulls = {k: v for k, v in self.hulls.items() if k in drawn}  # let old parts go
@@ -310,6 +313,27 @@ class Viewport:
             candidates += [
                 (("site", i, (0, 0, 0)), [body])
                 for (i, body), ok in zip(sites, gap <= 1.05 * reach)
+                if ok
+            ]
+        images = [
+            (key, getattr(mob, "body", mob))
+            for key, mob in structure.images.items()
+            if atoms and (mob.has_points() or mob.submobjects)
+        ]
+        if images:  # an image is hit as its site, with the lattice shift it was drawn at
+            model, sheet = structure.model, structure.sheet
+            cell = np.array(model.cell, dtype=float)
+            points = [
+                structure.point(np.add(model.site(i).position, np.dot(shift, cell)))
+                for (i, shift), _ in images
+            ]
+            near = self.project_all(points)
+            radius = np.array([sheet.site(model.site(i)).radius for (i, _), _ in images])
+            reach = radius * structure.scale_factor * near[:, 3]
+            gap = np.hypot(x - near[:, 0], (y - near[:, 1]) * up / across)
+            candidates += [
+                (("site", i, shift), [body])
+                for ((i, shift), body), ok in zip(images, gap <= 1.05 * reach)
                 if ok
             ]
         spans = _bond_spans(structure) if bonds else None

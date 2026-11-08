@@ -1666,7 +1666,7 @@ def test_toolbar_bounds_scroll_and_tool_hooks(gui, monkeypatch, width, scale):
     from physics_manim.studio.app import Studio
 
     studio = Studio()
-    studio.view = SimpleNamespace()
+    studio.view = SimpleNamespace(periodic_images=False)
     studio.view_box = (0, 0, width, 600)
     monkeypatch.setattr(studio, "crystal_direction", lambda which: (1, 0, 0))
     monkeypatch.setattr(hello_imgui, "im_texture_id_from_asset", lambda path: 1)

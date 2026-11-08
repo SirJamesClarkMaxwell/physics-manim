@@ -39,6 +39,7 @@ from physics_manim.core.config import (
     SceneConfig,
     Towards,
 )
+from physics_manim.core.lattice import DISTANCE as LATTICE_DISTANCE
 from physics_manim.core.lattice import closed_cell
 from physics_manim.core.quantum_chem import Grid, Orbital, evaluate, orbitals_from_config
 from physics_manim.core.style import (
@@ -378,6 +379,7 @@ class Structure(Group):
         orbital_kinds: dict[str, str] | None = None,
         orbital_preview=(),
         detached_orbitals: bool = False,
+        periodic_images: bool = False,
         **kwargs,
     ):
         super().__init__(**kwargs)
@@ -389,6 +391,9 @@ class Structure(Group):
         # whole family again when any part changes, so an orbital being edited would make it
         # read every atom and bond each frame (F6e: ~12 ms on 64 ions).
         self.detached_orbitals = detached_orbitals
+        # Image atoms on the cell's far faces and at the far ends of bonds across them (an
+        # extension of Defect-Studio, which completes the cell only in its creation previews).
+        self.periodic_images = periodic_images
         self.volumes = tuple(volumes)  # definitions, with their start values
         # where each volume is now (no start values): the mask comes from these
         self.volume_states = {
@@ -416,8 +421,20 @@ class Structure(Group):
         if found is None or found[0] != inputs:
             found = (inputs, self.all_bonds(model))
         self.found_bonds = found
+        # (site ID, lattice shift) -> image atom; (bond key, shift of its first end) -> bond
+        self.images: dict[tuple[int, tuple[int, int, int]], Mobject] = {}
+        self.image_bonds: dict[tuple, Mobject] = {}
+        shifts = []
+        if periodic_images and model.cell is not None and any(model.pbc):
+            shifts = self.image_shifts(model)
+        drawn = {(s.id, (0, 0, 0)) for s in model.sites} | set(shifts)
         for bond in found[1]:
+            # with images, a bond across the boundary is drawn where both its ends are
+            if shifts and (bond.b, tuple(bond.shift)) not in drawn:
+                continue
             self.bonds[bond.key] = self.make_bond(model, bond)
+        if shifts:
+            self.make_images(model, found[1], shifts)
         self.orbitals: dict[str, Mobject] = {
             key: self.make_orbital(key, orbital) for key, orbital in (orbitals or {}).items()
         }
@@ -434,7 +451,16 @@ class Structure(Group):
 
     def _set_all_parts(self) -> None:
         orbitals = [] if self.detached_orbitals else list(self.orbitals.values())
-        _set_parts(self, [*self.atoms.values(), *self.bonds.values(), *orbitals])
+        _set_parts(
+            self,
+            [
+                *self.atoms.values(),
+                *self.bonds.values(),
+                *self.images.values(),
+                *self.image_bonds.values(),
+                *orbitals,
+            ],
+        )
         self.see_through_last()
 
     def update_orbitals(self, config: SceneConfig) -> None:
@@ -470,6 +496,8 @@ class Structure(Group):
         spare = {("site", i): mob for i, mob in reuse.atoms.items()}
         spare.update({("bond", k): mob for k, mob in reuse.bonds.items()})
         spare.update({("orbital", k): mob for k, mob in reuse.orbitals.items()})
+        spare.update({("image", *k): mob for k, mob in reuse.images.items()})
+        spare.update({("image bond", *k): mob for k, mob in reuse.image_bonds.items()})
         return spare
 
     def _part(self, key, inputs: tuple, build, paint, paintable=None) -> Mobject:
@@ -543,6 +571,87 @@ class Structure(Group):
         return bonds
 
     # --- builders ------------------------------------------------------------------------------
+
+    def image_shifts(self, model: core.Structure) -> list[tuple[int, tuple]]:
+        """(site, shift) of every image drawn: copies of sites on a cell face, edge or
+        corner onto the opposite ones, as ``closed_cell`` and Defect-Studio's
+        ``AddBoundaryImageAtoms`` do (periodic axes only)."""
+        cell = np.array(model.cell, dtype=float)
+        inverse = np.linalg.inv(cell)
+        volume = abs(np.linalg.det(cell))
+        height = [
+            volume / np.linalg.norm(np.cross(cell[(i + 1) % 3], cell[(i + 2) % 3]))
+            for i in range(3)
+        ]
+        found = {}
+        for site in model.sites:
+            frac = np.asarray(site.position) @ inverse
+            steps = []
+            for axis in range(3):
+                near = LATTICE_DISTANCE / height[axis]
+                if not model.pbc[axis]:
+                    steps.append((0,))
+                elif abs(frac[axis]) < near:
+                    steps.append((0, 1))
+                elif abs(frac[axis] - 1) < near:
+                    steps.append((0, -1))
+                else:
+                    steps.append((0,))
+            for step in itertools.product(*steps):
+                if any(step):
+                    found[(site.id, step)] = None
+        return list(found)
+
+    def make_images(self, model: core.Structure, bonds, shifts) -> None:
+        """Image atoms (style, vacancy, visibility and hide-volume mask of their site) and the
+        bonds between drawn atoms that the cell's own bonds do not already draw."""
+        cell = np.array(model.cell, dtype=float)
+        for site_id, shift in shifts:
+            site = model.site(site_id)
+            moved = replace(site, position=tuple(np.add(site.position, np.dot(shift, cell))))
+            style, tex = self.sheet.site(site), self.sheet.label_tex(site)
+            masked = site_id in self.masked
+            self.images[(site_id, shift)] = self._part(
+                ("image", site_id, shift),
+                ((moved, replace(style, color=None), tex, masked), style.color),
+                lambda moved=moved, style=style, tex=tex, masked=masked: self._make_site(
+                    moved, style, tex, masked
+                ),
+                lambda mob, style=style: mob.set_color(_hex(style.color)),
+                lambda mob, style=style: not hasattr(mob, "body") and style.mode != "wireframe",
+            )
+        drawn = {(i, (0, 0, 0)) for i in self.atoms} | set(self.images)
+        segments = {frozenset({(b.a, (0, 0, 0)), (b.b, tuple(b.shift))}) for b in bonds}
+        for bond in bonds:
+            for site_id, start in shifts:
+                if site_id != bond.a:
+                    continue
+                end = tuple(int(x) for x in np.add(start, bond.shift))
+                pair = frozenset({(bond.a, start), (bond.b, end)})
+                if (bond.b, end) not in drawn or pair in segments:
+                    continue
+                segments.add(pair)
+                self.image_bonds[(bond.key, start)] = self.make_image_bond(model, bond, start)
+
+    def make_image_bond(self, model: core.Structure, bond: core.Bond, start) -> Mobject:
+        """``bond`` drawn from the image of its first site at lattice shift ``start``."""
+        style, paint = self.sheet.bond(model, bond), self.sheet.bond_paint(model, bond)
+        masked = bond.a in self.masked or bond.b in self.masked
+        offset = np.dot(start, np.array(model.cell, dtype=float)) * self.scale_factor
+        ends = (model.site(bond.a).position, model.site(bond.b).position, model.cell, start)
+        shape = (bond, style, tuple(t for t, _ in paint), masked, ends)
+        opacity = style.opacity if style.opacity is not None else 1.0
+
+        def repaint(mob) -> None:
+            for piece in mob.submobjects:
+                self._paint_piece(piece, paint, opacity)
+
+        return self._part(
+            ("image bond", bond.key, start),
+            (shape, tuple(c for _, c in paint)),
+            lambda: self._make_bond(model, bond, style, paint, masked).shift(offset),
+            repaint,
+        )
 
     def match_scene(self, mob: Mobject) -> Mobject:
         """Give a part made after the scene added the structure what the scene gave the

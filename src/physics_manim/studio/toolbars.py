@@ -201,6 +201,17 @@ class ToolbarMixin:
         if glyph("Home", fa.ICON_FA_HOUSE, "Reset the view: default angle, fit the drawn sites"):
             view.home()
         gap()
+        on = view.periodic_images
+        if on:
+            imgui.push_style_color(
+                imgui.Col_.button, imgui.get_style_color_vec4(imgui.Col_.button_active)
+            )
+        if glyph("Images", fa.ICON_FA_CUBES, "Periodic images: atoms on the far faces of the cell"):
+            view.periodic_images = not on
+            self.shown, self.hover_key = None, None
+        if on:
+            imgui.pop_style_color()
+        same()
         if glyph("Overlays", fa.ICON_FA_EYE, "Viewport Overlays"):
             imgui.open_popup("overlays")
         if imgui.begin_popup("overlays"):
@@ -224,6 +235,15 @@ class ToolbarMixin:
         if changed:
             self.view.periodic_bonds = periodic
             self.view.show(self.document.config, start=self.show_start)
+            self.hover_key = None
+        changed, images = imgui.checkbox("Periodic images", self.view.periodic_images)
+        _tooltip(
+            "Image atoms on the cell's far faces and at the far end of bonds across it "
+            "(not saved; clicking one selects its atom)."
+        )
+        if changed:
+            self.view.periodic_images = images
+            self.shown = None
             self.hover_key = None
         self.show_lengths = imgui.checkbox("Bond lengths", self.show_lengths)[1]
         self.show_cell = imgui.checkbox("Cell", self.show_cell)[1]
