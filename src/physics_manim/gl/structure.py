@@ -45,6 +45,7 @@ from physics_manim.core.style import (
     StyleLayer,
     StyleSheet,
     global_layer,
+    orbital_drawing,
     package_layer,
     paint_at,
     pattern_segments,
@@ -260,6 +261,10 @@ def _sort_to(frame):
 _RESOLVED: dict = {}  # (orbital records, structure) -> orbitals, for editors' rebuilds
 
 
+def _orbital_kinds(config: SceneConfig) -> dict[str, str]:
+    return {r.id: "preset" if isinstance(r, PresetOrbital) else "legacy" for r in config.orbitals}
+
+
 def _config_orbitals(config: SceneConfig) -> dict[str, Orbital]:
     """The config's orbital records resolved on its structure (a combination's norm takes a
     grid integral): kept for the last few record sets, since an editor rebuilds the view after
@@ -370,10 +375,20 @@ class Structure(Group):
         start_volumes: bool = False,
         reuse: Structure | None = None,
         orbitals: dict[str, Orbital] | None = None,
+        orbital_kinds: dict[str, str] | None = None,
+        orbital_preview=(),
+        detached_orbitals: bool = False,
         **kwargs,
     ):
         super().__init__(**kwargs)
         self.model = model
+        # "preset" for the Defect-Studio orbital records (F6e); other kinds keep their F2 look
+        self.orbital_kinds = dict(orbital_kinds or {})
+        self.orbital_preview = set(orbital_preview)  # drawn from every second sample (drags)
+        # An editor draws the orbitals as mobjects of their own: manimgl reads the data of a
+        # whole family again when any part changes, so an orbital being edited would make it
+        # read every atom and bond each frame (F6e: ~12 ms on 64 ions).
+        self.detached_orbitals = detached_orbitals
         self.volumes = tuple(volumes)  # definitions, with their start values
         # where each volume is now (no start values): the mask comes from these
         self.volume_states = {
@@ -415,8 +430,30 @@ class Structure(Group):
         self._spare, self._settle = {}, []
         if reuse is not None:  # manimgl keeps parents: the old structure lets go of its parts
             _set_parts(reuse, [])
-        _set_parts(self, [*self.atoms.values(), *self.bonds.values(), *self.orbitals.values()])
+        self._set_all_parts()
+
+    def _set_all_parts(self) -> None:
+        orbitals = [] if self.detached_orbitals else list(self.orbitals.values())
+        _set_parts(self, [*self.atoms.values(), *self.bonds.values(), *orbitals])
         self.see_through_last()
+
+    def update_orbitals(self, config: SceneConfig) -> None:
+        """Only the orbital records or their styles of ``config`` differ from what is drawn:
+        rebuild the orbitals alone (unchanged ones are kept, a new colour or opacity is
+        painted onto the old mesh)."""
+        self.sheet = config.style_sheet()
+        self.orbital_kinds = _orbital_kinds(config)
+        self._spare = {("orbital", k): mob for k, mob in self.orbitals.items()}
+        self._settle = []
+        orbitals = {k: self.make_orbital(k, o) for k, o in _config_orbitals(config).items()}
+        for mob, inputs, paint in self._settle:
+            if paint is not None:
+                paint(mob)
+            mob.inputs = inputs
+        self._spare, self._settle = {}, []
+        self.orbitals = orbitals
+        self.orbital_config = config
+        self._set_all_parts()
 
     def _spare_parts(self, reuse: Structure | None) -> dict:
         """Parts of ``reuse`` this structure may take over: each is taken only when everything
@@ -475,6 +512,7 @@ class Structure(Group):
             volumes=config.hide_volumes,
             start_volumes=start,
             orbitals=None if base else _config_orbitals(config),
+            orbital_kinds=_orbital_kinds(config),
             **kwargs,
         )
         mob.orbital_config = config
@@ -546,41 +584,84 @@ class Structure(Group):
         )
 
     def make_orbital(self, key: str, orbital: Orbital) -> Mobject:
-        """Both lobes of an orbital record, styled by the sheet's orbital entry (isovalue,
-        lobe colours, visibility). Not masked by hide volumes: those hide sites."""
-        from physics_manim.gl.orbitals import OrbitalSurface  # imports this module's package
+        """Both lobes of an orbital record, styled by the sheet's orbital entry (isovalue or
+        iso, lobe colours, opacity, resolution, shading, visibility). Not masked by hide
+        volumes: those hide sites."""
+        from physics_manim.gl.orbitals import (  # imports this module's package
+            MeshSurface,
+            OrbitalSurface,
+            orbital_level,
+            paint_signed,
+            sample_orbital,
+            signed_mesh,
+        )
 
         style = self.sheet.orbital(key)
-        level = style.isovalue or ORBITAL_LEVEL
+        drawing = orbital_drawing(self.orbital_kinds.get(key, "legacy"), style)
         colors = style.colors or ORBITAL_COLORS
+        opacity = drawing.opacity
+        if drawing.step is not None and drawing.iso is None:  # records from before F6e
+            level = drawing.isovalue
+
+            def build() -> Mobject:
+                if style.visible is False or not orbital.terms:
+                    return Group()
+                mob = OrbitalSurface(
+                    orbital,
+                    _orbital_grid(orbital, level),
+                    level,
+                    colors=tuple(_hex(c) for c in colors),
+                    opacity=opacity,
+                    scale=self.scale_factor,
+                    origin=self.origin,
+                )
+                if self.frame is not None:
+                    for lobe in mob.submobjects:
+                        lobe.add_updater(_sort_to(self.frame))
+                return mob
+
+            def paint(mob) -> None:
+                for surface, color in zip(mob.submobjects, colors):
+                    surface.set_color(_hex(color), opacity)
+
+            return self._part(
+                ("orbital", key),
+                ((orbital, level, style.visible), (colors, opacity)),
+                build,
+                paint,
+                lambda mob: isinstance(mob, OrbitalSurface),
+            )
+
+        preview = key in self.orbital_preview
 
         def build() -> Mobject:
             if style.visible is False or not orbital.terms:
                 return Group()
-            mob = OrbitalSurface(
-                orbital,
-                _orbital_grid(orbital, level),
-                level,
-                colors=tuple(_hex(c) for c in colors),
-                opacity=ORBITAL_OPACITY,
-                scale=self.scale_factor,
-                origin=self.origin,
+            samples = sample_orbital(orbital, drawing.resolution, drawing.step)
+            level = orbital_level(samples, drawing.isovalue, drawing.iso)
+            mesh, signs = signed_mesh(
+                samples.coarse() if preview else samples, level, drawing.smooth
             )
-            if self.frame is not None:
-                for lobe in mob.submobjects:
-                    lobe.add_updater(_sort_to(self.frame))
+            if not len(mesh.triangles):
+                return Group()
+            # one mesh for both lobes, so a translucent orbital sorts all its triangles
+            mob = MeshSurface(mesh, scale=self.scale_factor, origin=self.origin)
+            mob.signs, mob.orbital = signs, orbital
+            paint_signed(mob, signs, colors, opacity)
+            if opacity < 1 and self.frame is not None:
+                mob.add_updater(_sort_to(self.frame))
             return mob
 
         def paint(mob) -> None:
-            for surface, color in zip(mob.submobjects, colors):
-                surface.set_color(_hex(color))
+            paint_signed(mob, mob.signs, colors, opacity)
 
+        shape = (orbital, drawing.isovalue, drawing.iso, drawing.resolution, drawing.step)
         return self._part(
             ("orbital", key),
-            ((orbital, level, style.visible), colors),
+            ((*shape, drawing.smooth, preview, style.visible, opacity < 1), (colors, opacity)),
             build,
             paint,
-            lambda mob: isinstance(mob, OrbitalSurface),
+            lambda mob: hasattr(mob, "signs"),
         )
 
     def _make_site(self, site: core.Site, style, tex, masked: bool) -> Mobject:
@@ -810,6 +891,7 @@ class Structure(Group):
                 ),
             )
             resolved = orbitals_from_config(config, model)
+            self.orbital_kinds = _orbital_kinds(config)
             stale = {
                 key: mob
                 for key, mob in self.orbitals.items()
@@ -823,7 +905,8 @@ class Structure(Group):
         for key in stale:
             self.orbitals.pop(key, None)
         self.orbitals.update(rebuilt)
-        self.add(*rebuilt.values())
+        if not self.detached_orbitals:
+            self.add(*rebuilt.values())
         if config is not None:
             self.orbital_config = config
         self.model = change["model"]

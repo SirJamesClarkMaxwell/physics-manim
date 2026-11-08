@@ -609,3 +609,158 @@ def set_orbital_style(config: SceneConfig, orbital_id: str, **fields) -> SceneCo
     else:
         styles[orbital_id] = entry
     return replace(config, style=replace(config.style, orbitals=styles))
+
+
+# --- Defect-Studio orbital presets (F6e E1) --------------------------------------------------
+
+# Defect-Studio's catalogue (OrbitalPresets.cpp): groups in menu order, and each preset's
+# label and its members' labels (OrbitalPresetMemberDisplayName).
+PRESET_GROUPS = (
+    ("Atomic", ("s", "p", "d", "f")),
+    ("Hybrids", ("sp", "sp2", "sp3")),
+    ("Bonding", ("sigma", "pi", "delta")),
+    ("Antibonding", ("sigma*", "pi*", "delta*")),
+    (
+        "Hybrid bonds",
+        ("sp-sigma", "sp-sigma*", "sp2-sigma", "sp2-sigma*", "sp3-sigma", "sp3-sigma*"),
+    ),
+)
+PRESET_LABELS = {
+    "s": "s", "p": "p", "d": "d", "f": "f", "sp": "sp", "sp2": "sp²", "sp3": "sp³",
+    "sigma": "σ", "sigma*": "σ*", "pi": "π", "pi*": "π*", "delta": "δ", "delta*": "δ*",
+    "sp-sigma": "sp-σ", "sp-sigma*": "sp-σ*", "sp2-sigma": "sp²-σ", "sp2-sigma*": "sp²-σ*",
+    "sp3-sigma": "sp³-σ", "sp3-sigma*": "sp³-σ*",
+}  # fmt: skip
+MEMBER_LABELS = {
+    "s": ("s",),
+    "p": ("p_z", "p_x", "p_y"),
+    "d": ("d_z²", "d_xz", "d_yz", "d_x²-y²", "d_xy"),
+    "f": ("f_z³", "f_xz²", "f_yz²", "f_z(x²-y²)", "f_xyz", "f_x(x²-3y²)", "f_y(3x²-y²)"),
+    "sp": ("sp #1 (+z)", "sp #2 (-z)"),
+    "sp2": ("sp² #1 (+z)", "sp² #2 (120°)", "sp² #3 (240°)"),
+    "sp3": ("sp³ #1 (+z)", "sp³ #2", "sp³ #3", "sp³ #4"),
+    "pi": ("π_x", "π_y"),
+    "pi*": ("π*_x", "π*_y"),
+    "delta": ("δ_x²-y²", "δ_xy"),
+    "delta*": ("δ*_x²-y²", "δ*_xy"),
+}
+
+
+def preset_member_label(preset: str, member: int) -> str:
+    labels = MEMBER_LABELS.get(preset)
+    return labels[member] if labels else PRESET_LABELS[preset]
+
+
+def _preset_subshells(preset: str, n: int) -> tuple[int, ...]:
+    """The l values a preset needs a charge for on one centre."""
+    kind = preset.rstrip("*")
+    if kind.startswith("sp"):
+        return (0, 1)
+    if kind == "sigma":
+        return (0,) if n == 1 else (1,)
+    return ({"s": 0, "p": 1, "d": 2, "f": 3, "pi": 1, "delta": 2}[kind],)
+
+
+def missing_charges(config: SceneConfig, preset: str, sites) -> list[str]:
+    """Subshells (e.g. ``"C 3d"``) of the anchored ``sites`` the Clementi-Raimondi table does
+    not cover for ``preset``: they need an explicit Z (D17)."""
+    from physics_manim.core.config import OrbitalCenter
+
+    structure = config.structure()
+    missing = []
+    for site in sites:
+        species = structure.site(site).species
+        n = OrbitalCenter(site=site).shell(structure, preset)
+        for l in _preset_subshells(preset, n):
+            try:
+                z_eff(species, n, l)
+            except ValueError:
+                missing.append(f"{species} {n}{'spdf'[l]}")
+    return sorted(set(missing))
+
+
+def _anchored_center(config: SceneConfig, preset: str, site: int, shift, z: float | None):
+    from physics_manim.core.config import OrbitalCenter
+
+    center = OrbitalCenter(site=site, shift=tuple(shift))
+    if z is not None and missing_charges(config, preset, [site]):
+        center = replace(center, z=float(z))  # only where the table has no value (D17)
+    return center
+
+
+def add_presets(
+    config: SceneConfig, preset: str, members, groups, z: float | None = None
+) -> SceneConfig:
+    """Defect-Studio's Add > Orbital on the selection: one orbital per anchor group and
+    member. ``groups`` lists (site, shift) pairs: one per group for a one-centre preset, two
+    for a two-centre one. ``z`` is used only on centres whose subshell is not in the table."""
+    from physics_manim.core.config import PRESET_MEMBERS, SINGLE_CENTER_PRESETS, PresetOrbital
+
+    if preset not in PRESET_MEMBERS:
+        raise ValueError(f"unknown preset {preset!r}")
+    count = 1 if preset in SINGLE_CENTER_PRESETS else 2
+    records = list(config.orbitals)
+    for group in groups:
+        group = [(int(site), tuple(shift)) for site, shift in group]
+        if len(group) != count:
+            raise ValueError(f"{PRESET_LABELS[preset]} needs {count} atom(s) per orbital")
+        if count == 2 and group[0][0] == group[1][0] and group[0][1] == group[1][1]:
+            raise ValueError("pick two different atoms")
+        missing = missing_charges(config, preset, [s for s, _ in group])
+        if missing and z is None:
+            raise ValueError(f"no tabulated Z_eff for {', '.join(missing)}; give Z")
+        centers = tuple(_anchored_center(config, preset, s, shift, z) for s, shift in group)
+        where = "-".join(str(s) for s, _ in group)
+        for member in members:
+            stem = f"{preset_member_label(preset, member)} @{where}"
+            taken = replace(config, orbitals=tuple(records))
+            records.append(PresetOrbital(_orbital_name(taken, stem), preset, centers, member))
+    result = replace(config, orbitals=tuple(records))
+    result.validate()
+    return result
+
+
+def add_free_preset(
+    config: SceneConfig, preset: str, members, position, n: int, z: float
+) -> SceneConfig:
+    """A one-centre preset at a free position (nothing selected): n and Z are explicit."""
+    from physics_manim.core.config import SINGLE_CENTER_PRESETS, OrbitalCenter, PresetOrbital
+
+    if preset not in SINGLE_CENTER_PRESETS:
+        raise ValueError("select two atoms for a two-centre orbital")
+    center = OrbitalCenter(position=tuple(float(x) for x in position), n=int(n), z=float(z))
+    records = list(config.orbitals)
+    for member in members:
+        taken = replace(config, orbitals=tuple(records))
+        stem = preset_member_label(preset, member)
+        records.append(PresetOrbital(_orbital_name(taken, stem), preset, (center,), member))
+    result = replace(config, orbitals=tuple(records))
+    result.validate()
+    return result
+
+
+def set_orbital_record(config: SceneConfig, orbital_id: str, record) -> SceneConfig:
+    """Replace the record ``orbital_id`` by ``record`` (same ID): the properties panel."""
+    if record.id != orbital_id:
+        raise ValueError("the record keeps its ID")
+    index = next((i for i, o in enumerate(config.orbitals) if o.id == orbital_id), None)
+    if index is None:
+        raise ValueError(f"no orbital {orbital_id!r}")
+    orbitals = list(config.orbitals)
+    orbitals[index] = record
+    result = replace(config, orbitals=tuple(orbitals))
+    result.validate()
+    return result
+
+
+def detach_orbital(config: SceneConfig, orbital_id: str, index: int | None = None) -> SceneConfig:
+    """Free one centre (or every centre) of a preset where it is now (DS: G detaches)."""
+    from physics_manim.core.config import detach_center
+
+    record = next(o for o in config.orbitals if o.id == orbital_id)
+    structure = config.structure()
+    centers = tuple(
+        detach_center(c, structure, record.preset) if index in (None, i) else c
+        for i, c in enumerate(record.centers)
+    )
+    return set_orbital_record(config, orbital_id, replace(record, centers=centers))

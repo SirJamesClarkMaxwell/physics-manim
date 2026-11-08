@@ -1,85 +1,124 @@
-"""Orbital panel and style editor for Physics Studio."""
+"""Orbitals as Defect-Studio scene objects (F6e E1): the Add > Orbital menu
+(``RendererPanelOrbitalMenu.cpp``), the orbital list and the properties of the selected
+orbital (``ObjectPropertiesPanelOrbital.cpp``)."""
 
 from __future__ import annotations
+
+from dataclasses import replace
 
 import numpy as np
 from imgui_bundle import imgui
 
-from physics_manim.core.config import HYBRIDS
+from physics_manim.core.config import (
+    PRESET_MEMBERS,
+    SINGLE_CENTER_PRESETS,
+    PresetOrbital,
+    change_preset,
+)
+from physics_manim.core.style import Iso, orbital_drawing
 from physics_manim.studio import document as edits
+
+ALL_PRESETS = [p for _, group in edits.PRESET_GROUPS for p in group]
+ISO_MODES = ("enclosed", "fraction", "absolute")
+RESOLUTIONS = (24, 32, 48, 64, 96)
 
 
 class OrbitalPanelMixin:
-    def orbitals(self) -> None:
-        """Orbital records (SPEC D17): atomic orbitals, hybrids, bond pairs and combinations."""
+    # --- Add > Orbital (DS DrawOrbitalAddMenu) ---------------------------------------------
+
+    def orbital_add_menu(self) -> None:
+        """The catalogue: one orbital per selected atom (or per two atoms for a two-centre
+        preset), members in a submenu with "All lobes"; added orbitals become the selection."""
         if self.document is None:
             return
         config = self.document.config
         structure = self.model()[0]
-        chosen = [i for i in self.ordered_selection() if not structure.site(i).is_vacancy]
-        host = chosen[0] if chosen else None
-        imgui.separator_text("Add on the selected atom")
-        n, l, m = self.new_orbital
-        imgui.set_next_item_width(140)
-        changed, values = imgui.input_int3("n l m", [n, l, m])
-        if changed:
-            n = max(1, values[0])
-            l = int(np.clip(values[1], 0, n - 1))
-            self.new_orbital = (n, l, int(np.clip(values[2], -l, l)))
-        imgui.same_line()
-        imgui.set_next_item_width(70)
-        _, self.new_z = imgui.input_float("Z", self.new_z, 0, 0, "%.3f")
-        imgui.set_item_tooltip("0: Z_eff of the element (Clementi-Raimondi); other shells need Z.")
-        imgui.same_line()
-        imgui.begin_disabled(host is None)
-        if imgui.button("Add orbital"):
-            self.act(edits.add_hydrogenic, host, *self.new_orbital, self.new_z or None)
+        hits = [(i, s) for i, s in self.ordered_hits() if not structure.site(i).is_vacancy]
+        sites = [i for i, _ in hits]
+        imgui.begin_disabled(not hits)
+        label = (
+            "Anchor on the selected atoms (none selected)"
+            if not hits
+            else f"Anchor on {len(hits)} selected atom{'s' if len(hits) > 1 else ''}"
+        )
+        _, self.orbital_anchor = imgui.checkbox(label, self.orbital_anchor)
         imgui.end_disabled()
-        shell, kind = self.new_hybrid
-        imgui.set_next_item_width(60)
-        changed, shell = imgui.input_int("n##hybrid", shell, 0)
-        imgui.same_line()
-        imgui.set_next_item_width(70)
-        picked, kind = imgui.combo("##kind", kind, list(HYBRIDS))
-        if changed or picked:
-            self.new_hybrid = (max(1, shell), kind)
-        imgui.same_line()
-        pair = self.ordered_selection()
-        target = pair[1] if len(pair) == 2 and host == pair[0] else None
-        imgui.begin_disabled(target is None)
-        if imgui.button("Add hybrid toward"):
-            n, kind = self.new_hybrid
-            self.act(edits.add_hybrid, host, n, HYBRIDS[kind], target)
-        imgui.end_disabled()
+        anchor = self.orbital_anchor and bool(hits)
+        imgui.set_next_item_width(90)
+        _, self.orbital_z = imgui.input_float("Z for shells outside the table", self.orbital_z)
         imgui.set_item_tooltip(
-            "Select the atom, then the site it points at (an atom or a vacancy)."
+            "Clementi-Raimondi covers occupied shells only (D17); other shells and free "
+            "orbitals need an explicit Z. 0 = none."
         )
-        frames = [None, *(a.name for a in config.axes)]
-        if self.new_hybrid_axes not in frames:
-            self.new_hybrid_axes = None
-        imgui.same_line()
-        imgui.begin_disabled(len(pair) != 1 or host is None)
-        if imgui.button("Add set"):
-            n, kind = self.new_hybrid
-            self.act(edits.add_hybrid_set, host, n, HYBRIDS[kind], self.new_hybrid_axes)
-        imgui.end_disabled()
-        imgui.set_next_item_width(160)
-        changed, index = imgui.combo(
-            "axes##hybrid", frames.index(self.new_hybrid_axes), ["global", *frames[1:]]
-        )
-        if changed:
-            self.new_hybrid_axes = frames[index]
-        imgui.separator_text("Add bond pair")
-        imgui.text("Uses n l m and Z above")
-        imgui.same_line()
-        imgui.begin_disabled(len(pair) != 2 or len(chosen) != 2)
-        if imgui.button("Add bond pair"):
-            self.act(edits.add_bond_pair, pair[0], pair[1], *self.new_orbital, self.new_z or None)
-        imgui.end_disabled()
-        imgui.set_item_tooltip(
-            "Select two atoms in order: first = site, second = partner. "
-            "m is in the bond frame (z along the bond). Adds bonding and antibonding orbitals."
-        )
+        z = self.orbital_z if self.orbital_z > 0 else None
+        if not anchor:
+            imgui.text_disabled("The orbital goes to the centre of the view (needs Z).")
+        for group, presets in edits.PRESET_GROUPS:
+            imgui.separator_text(group)
+            for preset in presets:
+                two = preset not in SINGLE_CENTER_PRESETS
+                need = ""
+                if two and (not anchor or len(hits) != 2):
+                    need = " (needs 2 atoms)"
+                elif anchor and z is None:
+                    missing = edits.missing_charges(config, preset, sites)
+                    need = f" (needs Z: {', '.join(missing)})" if missing else ""
+                elif not anchor and z is None:
+                    need = " (needs Z)"
+                text = edits.PRESET_LABELS[preset] + need
+                members = range(len(PRESET_MEMBERS[preset]))
+                imgui.begin_disabled(bool(need))
+                if len(members) == 1:
+                    if imgui.menu_item_simple(text):
+                        self.add_orbitals(preset, [0], hits, anchor, z)
+                elif imgui.begin_menu(text):
+                    for member in members:
+                        if imgui.menu_item_simple(edits.preset_member_label(preset, member)):
+                            self.add_orbitals(preset, [member], hits, anchor, z)
+                    imgui.separator()
+                    groups = (len(hits) if anchor and not two else 1) or 1
+                    if imgui.menu_item_simple(f"All lobes ({len(members) * groups})"):
+                        self.add_orbitals(preset, list(members), hits, anchor, z)
+                    imgui.end_menu()
+                imgui.end_disabled()
+
+    def add_orbitals(self, preset, members, hits, anchor: bool, z) -> None:
+        before = {o.id for o in self.document.config.orbitals}
+        if anchor and preset in SINGLE_CENTER_PRESETS:
+            self.act(edits.add_presets, preset, members, [[h] for h in hits], z)
+        elif anchor:
+            self.act(edits.add_presets, preset, members, [hits], z)
+        else:
+            centre = self.view.structure.origin + (
+                self.view.frame.get_center() / self.view.structure.scale_factor
+            )
+            n = max(2, edits.configs.preset_minimum(preset))
+            self.act(edits.add_free_preset, preset, members, centre, n, z)
+        added = [o.id for o in self.document.config.orbitals if o.id not in before]
+        if added:  # DS: the new orbitals are selected, the atoms are not
+            self.orbital_selection = added
+            self.selection, self.bond_selection, self.hits, self.order = set(), set(), [], []
+
+    def orbital_add_popup(self) -> None:
+        """The same menu under the vertical toolbar's "add orbital" button."""
+        if self.want_orbital_menu:
+            imgui.open_popup("##add orbital")
+            self.want_orbital_menu = False
+        if imgui.begin_popup("##add orbital"):
+            self.orbital_add_menu()
+            imgui.end_popup()
+
+    # --- the list ------------------------------------------------------------------------------
+
+    def orbitals(self) -> None:
+        """Orbital records (SPEC D17): visibility, selection and linear combinations. New
+        orbitals come from Add > Orbital (Shift+A, a right click or the toolbar)."""
+        if self.document is None:
+            return
+        config = self.document.config
+        if imgui.button("Add orbital..."):
+            self.want_orbital_menu = True
+        imgui.set_item_tooltip("Defect-Studio's catalogue; also Shift+A > Orbital.")
         imgui.separator_text("Orbitals")
         if not config.orbitals:
             imgui.text_disabled("None yet.")
@@ -112,21 +151,166 @@ class OrbitalPanelMixin:
         imgui.end_disabled()
         imgui.end_disabled()
         imgui.set_item_tooltip("Ctrl + click picks several orbitals; normalised when drawn.")
-        if len(picked) == 1:
-            self.orbital_editor(picked[0], sheet.orbital(picked[0]))
 
-    def orbital_editor(self, key: str, style) -> None:
-        from physics_manim.gl.structure import ORBITAL_COLORS, ORBITAL_LEVEL
+    # --- properties (DS ObjectPropertiesPanelOrbital) ---------------------------------------
 
+    def orbital_properties(self, key: str) -> None:
+        config = self.document.config
+        record = next((o for o in config.orbitals if o.id == key), None)
+        if record is None:
+            return
         imgui.push_id(f"orbital:{key}")
-        imgui.separator_text(key)
-        level = style.isovalue or ORBITAL_LEVEL
-        changed, level = imgui.drag_float("isovalue", level, 0.002, 0.005, 2.0, "%.3f")
-        imgui.set_item_tooltip("|psi| where the lobes are drawn, Å^-3/2")
+        imgui.text(key)
+        if isinstance(record, PresetOrbital):
+            self.preset_fields(record)
+        else:
+            self.legacy_fields(record)
+        self.orbital_look(key, record)
+        if imgui.button("Delete orbital (Del)"):
+            self.delete_orbitals([key])
+        imgui.pop_id()
+
+    def preset_fields(self, record: PresetOrbital) -> None:
+        structure = self.model()[0]
+        key = record.id
+
+        def put(new, preview=None):
+            self.act(edits.set_orbital_record, key, new, preview=preview)
+
+        labels = [edits.PRESET_LABELS[p] for p in ALL_PRESETS]
+        changed, index = imgui.combo("preset", ALL_PRESETS.index(record.preset), labels)
+        if changed:
+            put(change_preset(record, ALL_PRESETS[index], structure))
+        members = [
+            edits.preset_member_label(record.preset, m)
+            for m in range(len(PRESET_MEMBERS[record.preset]))
+        ]
+        if len(members) > 1:
+            changed, member = imgui.combo("lobe", record.member, members)
+            if changed:
+                put(replace(record, member=member))
+        minimum = edits.configs.preset_minimum(record.preset)
+        for i, center in enumerate(record.centers):
+            imgui.push_id(i)
+            where = (
+                f"atom {center.site}" + (f" {center.shift}" if any(center.shift) else "")
+                if center.site is not None
+                else "free ({:.2f}, {:.2f}, {:.2f}) Å".format(*center.position)
+            )
+            imgui.separator_text(f"centre {i + 1}: {where}")
+            anchored = center.site is not None
+            changed, keep = imgui.checkbox("anchored to the atom", anchored)
+            if changed and not keep:
+                self.act(edits.detach_orbital, key, i)
+            imgui.set_item_tooltip("Detach: the centre stays where it is (DS; G also detaches).")
+            if not anchored:
+                changed, position = imgui.drag_float3(
+                    "position (Å)", list(center.position), 0.01, -1e4, 1e4, "%.3f"
+                )
+                if changed:
+                    centers = list(record.centers)
+                    centers[i] = replace(center, position=tuple(position))
+                    put(replace(record, centers=tuple(centers)), preview=f"{key} position {i}")
+            n = center.shell(structure, record.preset)
+            imgui.set_next_item_width(90)
+            changed, n_new = imgui.input_int("n", n)
+            if changed and n_new >= minimum:
+                centers = list(record.centers)
+                centers[i] = replace(center, n=n_new)
+                put(replace(record, centers=tuple(centers)))
+            table = center.z is None
+            imgui.same_line()
+            changed, use_table = imgui.checkbox("Z from table", table)
+            imgui.set_item_tooltip("Clementi-Raimondi, per atom and subshell (D17)")
+            if changed and anchored:
+                centers = list(record.centers)
+                centers[i] = replace(center, z=None if use_table else 1.0)
+                try:
+                    put(replace(record, centers=tuple(centers)))
+                except ValueError as error:
+                    self.message = str(error)
+            if not table and not isinstance(center.z, tuple):
+                imgui.set_next_item_width(90)
+                changed, z = imgui.drag_float("Z", float(center.z), 0.01, 0.05, 100.0, "%.3f")
+                if changed:
+                    centers = list(record.centers)
+                    centers[i] = replace(center, z=round(z, 4))
+                    put(replace(record, centers=tuple(centers)), preview=f"{key} Z {i}")
+            imgui.pop_id()
+        imgui.separator_text("orientation")
+        two = record.preset not in SINGLE_CENTER_PRESETS
+        imgui.begin_disabled(two)
+        changed, rotation = imgui.drag_float3(
+            "rotation (deg)", list(record.rotation), 0.5, -360, 360, "%.1f"
+        )
+        imgui.end_disabled()
+        if two:
+            imgui.set_item_tooltip("A two-centre orbital follows its bond (DS).")
+        if changed:
+            put(replace(record, rotation=tuple(rotation)), preview=f"{key} rotation")
+        changed, flipped = imgui.checkbox("flip phase", record.phase_flipped)
+        if changed:
+            put(replace(record, phase_flipped=flipped))
+
+    def legacy_fields(self, record) -> None:
+        """Records from before F6e: their own fields, read only (kind, site, n l m, Z)."""
+        fields = {k: v for k, v in vars(record).items() if k != "id"}
+        for name, value in fields.items():
+            imgui.text_disabled(f"{name}: {value}")
+
+    def orbital_look(self, key: str, record) -> None:
+        from physics_manim.gl.structure import ORBITAL_COLORS
+
+        style = self.document.config.style_sheet().orbital(key)
+        kind = "preset" if isinstance(record, PresetOrbital) else "legacy"
+        drawing = orbital_drawing(kind, style)
+        imgui.separator_text("look")
+        mode = "absolute" if drawing.isovalue is not None else drawing.iso.mode
+        changed, index = imgui.combo("iso", ISO_MODES.index(mode), list(ISO_MODES))
+        imgui.set_item_tooltip(
+            "enclosed: the surface holds this share of the probability (both phases show);\n"
+            "fraction: this share of the peak |psi| (DS isoFraction); absolute: |psi| in Å^-3/2"
+        )
+        if changed and ISO_MODES[index] != mode:
+            new = ISO_MODES[index]
+            if new == "absolute":
+                self.act(edits.set_orbital_style, key, iso=None, isovalue=0.05)
+            else:
+                value = 0.9 if new == "enclosed" else 0.2
+                self.act(edits.set_orbital_style, key, iso=Iso(new, value), isovalue=None)
+        dragging = False
+        if mode == "absolute":
+            changed, level = imgui.drag_float(
+                "isovalue", drawing.isovalue, 0.001, 0.0005, 5.0, "%.4f"
+            )
+            dragging = imgui.is_item_active()
+            if changed and level > 0:
+                self.act(
+                    edits.set_orbital_style, key, preview=f"{key} iso", isovalue=round(level, 5)
+                )
+        else:
+            changed, value = imgui.slider_float("iso value", drawing.iso.value, 0.01, 0.99)
+            dragging = imgui.is_item_active()
+            if changed:
+                iso = Iso(drawing.iso.mode, round(float(np.clip(value, 0.01, 0.99)), 4))
+                self.act(edits.set_orbital_style, key, preview=f"{key} iso", iso=iso)
+        self.preview_orbital(key, dragging)
+        changed, opacity = imgui.slider_float("opacity", drawing.opacity, 0.05, 1.0)
         if changed:
             self.act(
-                edits.set_orbital_style, key, preview=f"{key} isovalue", isovalue=round(level, 4)
+                edits.set_orbital_style, key, preview=f"{key} opacity", opacity=round(opacity, 3)
             )
+        if drawing.resolution is not None:
+            current = min(RESOLUTIONS, key=lambda r: abs(r - drawing.resolution))
+            changed, index = imgui.combo(
+                "resolution", RESOLUTIONS.index(current), [str(r) for r in RESOLUTIONS]
+            )
+            imgui.set_item_tooltip("points along the longest side of the sampled box (DS: 48)")
+            if changed:
+                self.act(edits.set_orbital_style, key, resolution=RESOLUTIONS[index])
+        changed, smooth = imgui.checkbox("smooth shading", drawing.smooth)
+        if changed:
+            self.act(edits.set_orbital_style, key, smooth=smooth)
         colors = style.colors or ORBITAL_COLORS
         for index, label in enumerate(("+ lobe", "- lobe")):
             changed, color = imgui.color_edit3(label, list(colors[index]))
@@ -135,8 +319,35 @@ class OrbitalPanelMixin:
                 new[index] = tuple(round(c, 4) for c in color)
                 self.act(edits.set_orbital_style, key, preview=f"{key} colours", colors=tuple(new))
         if imgui.button("Default look"):
-            self.act(edits.set_orbital_style, key, isovalue=None, colors=None)
-        imgui.same_line()
-        if imgui.button("Delete orbital"):
-            self.act(edits.remove_orbital, key)
-        imgui.pop_id()
+            self.act(
+                edits.set_orbital_style,
+                key,
+                isovalue=None,
+                iso=None,
+                colors=None,
+                opacity=None,
+                resolution=None,
+                smooth=None,
+            )
+
+    def preview_orbital(self, key: str, dragging: bool) -> None:
+        """Draw ``key`` from every second sample while its isovalue is dragged; full
+        resolution again once the slider lets go."""
+        view = self.view
+        if view is None:
+            return
+        wanted = {key} if dragging else view.orbital_preview - {key}
+        if wanted != view.orbital_preview:
+            view.orbital_preview = wanted
+            self.shown = None  # rebuild even when the config is the same
+
+    def delete_orbitals(self, keys) -> None:
+        """Delete orbitals (and nothing else) in one undo step."""
+
+        def remove(config, keys):
+            for key in keys:
+                config = edits.remove_orbital(config, key)
+            return config
+
+        self.act(remove, list(keys))
+        self.orbital_selection = [k for k in self.orbital_selection if k not in keys]

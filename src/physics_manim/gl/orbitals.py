@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 import numpy as np
 from manimlib import Group, Surface, UpdateFromAlphaFunc
 
-from physics_manim.core.isosurface import Mesh, lobes
+from physics_manim.core.isosurface import Mesh, enclosed_level, lobes
 from physics_manim.core.quantum_chem import (
     Grid,
     Orbital,
@@ -213,6 +215,92 @@ def merged_lobes(*lobes: MeshSurface, opacity: float = 0.4) -> MeshSurface:
     rgba[:, 3] = opacity
     result.set_rgba_array(rgba)
     return result
+
+
+@dataclass(frozen=True)
+class Samples:
+    """psi of one orbital on an endpoint-inclusive grid; ``peak`` also counts the values at
+    the centres, so an s orbital's cusp does not depend on where the grid points fall."""
+
+    grid: Grid
+    values: np.ndarray
+    peak: float
+
+    def coarse(self) -> Samples:
+        """Every second sample (a quick preview while a slider is dragged)."""
+        values = self.values[::2, ::2, ::2]
+        grid = Grid(self.grid.origin, tuple(2 * s for s in self.grid.step), values.shape)
+        return Samples(grid, values, self.peak)
+
+
+_SAMPLES: dict = {}  # (orbital, resolution, step) -> Samples; the latest few
+
+
+def sample_orbital(orbital: Orbital, resolution: int | None, step: float | None) -> Samples:
+    """psi on a cube around the orbital's centres: ``resolution`` points along its longest
+    side (or ``step`` Å apart). As in Defect-Studio the box reaches where |psi| has fallen to
+    2% of its peak (SuggestOrbitalExtent), growing until no face carries more."""
+    key = (orbital, resolution, step)
+    if key in _SAMPLES:
+        return _SAMPLES[key]
+    centres = np.array([atom.centre for atom, _ in orbital.terms])
+    peak_at_centres = np.abs(evaluate(orbital, centres)).max()
+    margin = 3.0
+    for _ in range(8):
+        span = np.ptp(centres, axis=0).max() + 2 * margin
+        spacing = span / (resolution - 1) if resolution else max(step, span / 100)
+        grid = Grid.around(centres, margin, spacing)
+        values = evaluate(orbital, grid.points()).real
+        peak = max(np.abs(values).max(), peak_at_centres)
+        faces = np.concatenate(
+            [values[[0, -1]].ravel(), values[:, [0, -1]].ravel(), values[:, :, [0, -1]].ravel()]
+        )
+        if np.abs(faces).max() <= 0.02 * peak:
+            break
+        margin *= 1.4
+    if len(_SAMPLES) >= 16:
+        _SAMPLES.pop(next(iter(_SAMPLES)))
+    _SAMPLES[key] = Samples(grid, values, float(peak))
+    return _SAMPLES[key]
+
+
+def orbital_level(samples: Samples, isovalue: float | None, iso) -> float:
+    """The drawn |psi|: an absolute isovalue, the level enclosing ``iso.value`` of the sampled
+    probability, or ``iso.value`` of the peak."""
+    if isovalue is not None:
+        return isovalue
+    if iso.mode == "enclosed":
+        return enclosed_level(samples.values, iso.value)
+    return iso.value * samples.peak
+
+
+def signed_mesh(samples: Samples, level: float, smooth: bool = True) -> tuple[Mesh, np.ndarray]:
+    """Both lobes as one mesh, and each vertex's sign (+1 positive lobe, -1 negative).
+    ``smooth=False`` gives every triangle its own vertices and face normal (flat shading)."""
+    parts = lobes(samples.values, samples.grid.origin, samples.grid.step, level)
+    offsets = np.cumsum([0] + [len(p.vertices) for p in parts])
+    vertices = np.concatenate([p.vertices for p in parts])
+    normals = np.concatenate([p.normals for p in parts])
+    triangles = np.concatenate([p.triangles + o for p, o in zip(parts, offsets)])
+    signs = np.repeat([1, -1], [len(p.vertices) for p in parts])
+    if not smooth and len(triangles):
+        corners = vertices[triangles]
+        face = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
+        face /= np.maximum(np.linalg.norm(face, axis=1), 1e-30)[:, None]
+        # outward like the smooth normals: flip faces that point against them
+        face *= np.sign(np.einsum("ij,ij->i", face, normals[triangles].sum(axis=1)))[:, None]
+        vertices, signs = corners.reshape(-1, 3), signs[triangles].ravel()
+        normals = np.repeat(face, 3, axis=0)
+        triangles = np.arange(len(vertices)).reshape(-1, 3)
+    return Mesh(vertices, normals, triangles.astype(int), 1), signs
+
+
+def paint_signed(surface: MeshSurface, signs: np.ndarray, colors, opacity: float) -> None:
+    """Per-vertex colours by lobe sign: ``colors`` = (positive, negative) RGB in [0, 1]."""
+    rgba = np.empty((len(signs), 4))
+    rgba[:, :3] = np.where((signs > 0)[:, None], colors[0], colors[1])
+    rgba[:, 3] = opacity
+    surface.set_rgba_array(rgba)
 
 
 class ShowOrbital(UpdateFromAlphaFunc):

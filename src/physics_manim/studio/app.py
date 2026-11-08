@@ -108,10 +108,10 @@ class Studio(ToolbarMixin, OrbitalPanelMixin, OverlaysMixin):
         self.vertical_toolbar_box = (0.0, 0.0, 0.0, 0.0)
         self.idling = None  # the runner's idling setting while a transition runs
         self.orbital_selection: list[str] = []  # orbital IDs, in the order clicked
-        self.new_orbital = (2, 1, 0)  # n, l, m of the next hydrogen-like orbital
-        self.new_z = 0.0  # its Z; 0 takes the element's tabulated Z_eff
-        self.new_hybrid = (2, 2)  # n and the index in HYBRIDS of the next hybrid
-        self.new_hybrid_axes: str | None = None
+        self.orbital_anchor = True  # Add > Orbital: on the selected atoms (DS checkbox)
+        self.orbital_z = 0.0  # Z for shells outside the Clementi-Raimondi table; 0 = none
+        self.want_orbital_menu = False  # the vertical toolbar's "add orbital" button
+        self.tool_callbacks["add_orbital"] = lambda: setattr(self, "want_orbital_menu", True)
 
     # --- state -------------------------------------------------------------------------------
 
@@ -396,8 +396,11 @@ class Studio(ToolbarMixin, OrbitalPanelMixin, OverlaysMixin):
             self.hidden_axes.add(self.axes)
 
     def delete_selected(self) -> None:
-        """Delete: sites become vacancies, bonds hidden, a volume or local axes removed."""
-        if self.selection:
+        """Delete: sites become vacancies, bonds hidden, orbitals, a volume or local axes
+        removed."""
+        if self.orbital_selection and not self.selection and not self.bond_selection:
+            self.delete_orbitals(self.orbital_selection)
+        elif self.selection:
             self.act(edits.make_vacancies, sorted(self.selection))
         elif self.bond_selection:
             self.act(edits.hide_bonds, sorted(self.bond_selection))
@@ -573,6 +576,7 @@ class Studio(ToolbarMixin, OrbitalPanelMixin, OverlaysMixin):
             draw.pop_clip_rect()
         self.toolbar(corner)
         self.add_menu()
+        self.orbital_add_popup()
 
     def keep_awake(self, moving: bool) -> None:
         """A camera transition must not wait for input: no idling while it runs, the runner's
@@ -676,6 +680,7 @@ class Studio(ToolbarMixin, OrbitalPanelMixin, OverlaysMixin):
         if not (io.key_ctrl or io.key_shift):
             self.selection, self.bond_selection = set(), set()
             self.hits = []
+            self.orbital_selection = []
             if kind != "volume":
                 self.volume = None
             if kind != "axes":
@@ -684,6 +689,12 @@ class Studio(ToolbarMixin, OrbitalPanelMixin, OverlaysMixin):
             self.volume = key
         elif kind == "axes":
             self.axes = key
+        elif kind == "orbital":
+            on = key in self.orbital_selection
+            if io.key_ctrl and on:
+                self.orbital_selection.remove(key)
+            elif not on:
+                self.orbital_selection.append(key)
         elif kind is not None:
             chosen = self.selection if kind == "site" else self.bond_selection
             if io.key_ctrl:
@@ -803,7 +814,10 @@ class Studio(ToolbarMixin, OrbitalPanelMixin, OverlaysMixin):
             if not chosen:
                 return
         if not chosen:
-            if self.bond_selection:
+            if self.orbital_selection and not self.bond_selection:
+                for key in self.orbital_selection[-1:]:  # the last clicked, as in DS
+                    self.orbital_properties(key)
+            elif self.bond_selection:
                 self.bond_properties()
             elif self.volume is not None:
                 volume = next(

@@ -441,6 +441,18 @@ def _integration_grid(orbitals) -> Grid:
     return grid
 
 
+def _preset_grid(orbitals, points: int = 2 * 10**6) -> Grid:
+    """The automatic grid, its step widened until it holds about ``points`` points: a
+    drawn preset (F6e) normalises well enough on it, also when its centres have very
+    different Z (Cl 3p next to Na 3p at Z = 2.5 asks for 3e7 points otherwise)."""
+    atoms = [a for orbital in orbitals for a, c in _terms(orbital) if c != 0]
+    padding = max((a.n + 12) * a.n * A0_ANGSTROM / a.z for a in atoms)
+    step = min(a.n * A0_ANGSTROM / a.z for a in atoms) / 4
+    centres = np.array([a.centre for a in atoms])
+    volume = np.prod(np.ptp(centres, axis=0) + 2 * padding)
+    return Grid.around(centres, padding, max(step, (volume / points) ** (1 / 3)))
+
+
 def overlap(a: AtomicOrbital | Orbital, b: AtomicOrbital | Orbital, grid: Grid | None = None):
     """Integral conj(a)*b; exact orthogonality where known, trapezoidal otherwise.
 
@@ -635,7 +647,7 @@ def preset_orbital(record: PresetOrbital, structure: Structure) -> Orbital:
             basis = (directed(0, kind, direction), directed(1, kind, -direction))
             coefficients = normalize(
                 [1.0, -1.0 if record.preset.endswith("*") else 1.0],
-                overlap_matrix(basis, _integration_grid(basis)),
+                overlap_matrix(basis, _preset_grid(basis)),
             )
             orbital = Orbital(
                 tuple(
@@ -654,7 +666,8 @@ def preset_orbital(record: PresetOrbital, structure: Structure) -> Orbital:
                 if preset == "sigma"
                 else [1 if preset == "pi" else 2] * 2
             )
-            pair = bond_orbitals(*(atom(i, l, m) for i, l in enumerate(angular)), normal=normal)
+            pair_atoms = [atom(i, l, m) for i, l in enumerate(angular)]
+            pair = bond_orbitals(*pair_atoms, normal=normal, grid=_preset_grid(pair_atoms))
             orbital = pair.antibonding if record.preset.endswith("*") else pair.bonding
     if record.phase_flipped:
         orbital = Orbital(tuple((a, -c) for a, c in orbital.terms))

@@ -21,6 +21,7 @@ from scipy.spatial import ConvexHull, QhullError
 from scipy.spatial.transform import Rotation, Slerp
 
 from physics_manim.core.config import SceneConfig
+from physics_manim.gl.orbitals import MeshSurface
 from physics_manim.gl.structure import Structure
 
 ORIENTATION = (-30, 70)  # manimgl ThreeDScene.default_frame_orientation, degrees
@@ -116,6 +117,9 @@ class Viewport:
         self.revision = 0  # counts the pictures drawn: hover results keyed by it stay valid
         self.transition = None  # (from, to, start time) of a stepped camera move
         self.periodic_bonds = True  # editor view state, independent of the saved config
+        self.orbital_preview: set[str] = set()  # orbitals drawn coarse while a slider drags
+        self.shown_config: SceneConfig | None = None  # what the structure was built from
+        self.shown_start = (False, True)  # (start, periodic_bonds) of that build
 
     @property
     def extent(self) -> tuple[float, float]:
@@ -124,7 +128,20 @@ class Viewport:
     def show(self, config: SceneConfig, start: bool = False) -> None:
         """Rebuild the drawn structure from ``config`` (the camera stays where it is);
         ``start=True`` shows the hide volumes where their animations start. Parts whose inputs
-        did not change are taken over from the previous structure."""
+        did not change are taken over from the previous structure. When only orbitals (or
+        their styles) changed, only they are rebuilt."""
+        shown = self.shown_config
+        if (
+            self.structure is not None
+            and shown is not None
+            and (start, self.periodic_bonds) == self.shown_start
+            and _orbitals_only(shown, config)
+        ):
+            self.structure.orbital_preview = set(self.orbital_preview)
+            self.structure.update_orbitals(config)
+            self.shown_config = config
+            return
+        self.shown_config, self.shown_start = config, (start, self.periodic_bonds)
         # depth_test=True: what ThreeDScene.add does (as_in_3d_scene), given to new parts only
         self.structure = Structure.from_config(
             config,
@@ -133,6 +150,8 @@ class Viewport:
             reuse=self.structure,
             depth_test=True,
             periodic_bonds=self.periodic_bonds,
+            orbital_preview=self.orbital_preview,
+            detached_orbitals=True,
         )
         drawn = {id(m) for m in self.structure.get_family()}
         self.hulls = {k: v for k, v in self.hulls.items() if k in drawn}  # let old parts go
@@ -158,8 +177,11 @@ class Viewport:
         it)."""
         self.advance()
         camera, structure = self.camera, self.structure
+        orbitals = [] if structure is None else list(structure.orbitals.values())
         if structure is not None:
             structure.update(0)
+            for orbital in orbitals:
+                orbital.update(0)
         frame = self.frame
         state = (
             structure,
@@ -170,11 +192,14 @@ class Viewport:
             camera.light_source.get_location().tobytes(),
             tuple(camera.background_rgba),
         )
-        changed = structure is not None and structure._data_has_changed
+        state += (tuple(map(id, orbitals)),)
+        changed = structure is not None and (
+            structure._data_has_changed or any(m._data_has_changed for m in orbitals)
+        )
         if changed or state != self.drawn:
             with self._drawing():
                 if structure is not None:
-                    camera.capture(structure)
+                    camera.capture(structure, *orbitals)
                 else:
                     camera.clear()
                 camera.blit(camera.fbo, camera.draw_fbo)
@@ -244,9 +269,20 @@ class Viewport:
         hit = self.hit(x, y, bonds=False)
         return None if hit is None else hit[1]
 
-    def hit(self, x: float, y: float, bonds: bool = True, *, atoms: bool = True) -> tuple | None:
-        """``("site", id, shift)`` or ``("bond", key)`` nearest the camera under the
-        picture point ``(x, y)``; None for empty space.
+    def hit(
+        self,
+        x: float,
+        y: float,
+        bonds: bool = True,
+        *,
+        atoms: bool = True,
+        orbitals: bool = False,
+    ) -> tuple | None:
+        """``("site", id, shift)``, ``("bond", key)`` or ``("orbital", id)`` nearest the
+        camera under the picture point ``(x, y)``; None for empty space.
+
+        Orbitals are hit on their drawn triangles (Defect-Studio's ray against the cached
+        isosurface), so a node or a gap between lobes is a miss.
 
         The ray from the camera through the point is clipped against the convex hull of each
         drawn body (sphere, polyhedron, bond cylinder or dot; a wireframe counts as filled), so
@@ -298,6 +334,14 @@ class Viewport:
                     enter = self._enter(body, origin, ray)
                 if enter is not None and (best is None or enter < best[0]):
                     best = (enter, key)
+        if orbitals:
+            for key, mob in structure.orbitals.items():
+                for part in mob.get_family():
+                    if not (isinstance(part, MeshSurface) and part.has_points()):
+                        continue
+                    enter = _ray_mesh(part, origin, ray)
+                    if enter is not None and (best is None or enter < best[0]):
+                        best = (enter, ("orbital", key))
         return None if best is None else best[1]
 
     def _near_line(self, x, y, line, origin, ray) -> float | None:
@@ -513,3 +557,45 @@ def _segment_distance(p, a, b, extent) -> float:
     ab = b - a
     t = np.clip((p - a) @ ab / (ab @ ab), 0, 1) if ab @ ab > 0 else 0.0
     return float(np.linalg.norm(p - (a + t * ab)))
+
+
+def _ray_mesh(surface, origin, ray) -> float | None:
+    """The ray parameter ``t`` (point = origin + t * ray) where the ray first meets one of
+    the surface's triangles, or None: a bounding-box test, then Moller-Trumbore on every
+    triangle at once."""
+    points = surface.get_points()
+    low, high = points.min(axis=0), points.max(axis=0)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        ends = np.stack([(low - origin) / ray, (high - origin) / ray])
+    flat = ray == 0  # parallel to a pair of faces: inside the slab or never
+    if np.any(flat & ((origin < low) | (origin > high))):
+        return None
+    near = ends.min(axis=0)[~flat].max(initial=-np.inf)
+    far = ends.max(axis=0)[~flat].min(initial=np.inf)
+    if near > far or far < 0:
+        return None
+    a, b, c = (points[surface.triangle_indices.reshape(-1, 3)[:, k]] for k in range(3))
+    e1, e2 = b - a, c - a
+    p = np.cross(ray, e2)
+    det = np.einsum("ij,ij->i", e1, p)
+    ok = np.abs(det) > 1e-14
+    inv = np.where(ok, 1.0 / np.where(ok, det, 1.0), 0.0)
+    offset = origin - a
+    u = np.einsum("ij,ij->i", offset, p) * inv
+    q = np.cross(offset, e1)
+    v = (q @ ray) * inv
+    t = np.einsum("ij,ij->i", e2, q) * inv
+    hit = ok & (u >= 0) & (v >= 0) & (u + v <= 1) & (t > 0)
+    return float(t[hit].min()) if hit.any() else None
+
+
+def _orbitals_only(old: SceneConfig, new: SceneConfig) -> bool:
+    """``new`` is ``old`` with other orbital records or orbital styles (or no change)."""
+    from dataclasses import replace
+
+    if old.orbitals == new.orbitals and old.style.orbitals == new.style.orbitals:
+        return old == new
+    return (
+        replace(old, orbitals=new.orbitals, style=replace(old.style, orbitals=new.style.orbitals))
+        == new
+    )

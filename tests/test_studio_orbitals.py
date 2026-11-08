@@ -1,0 +1,170 @@
+"""F6e E1: Defect-Studio orbital presets in the studio (menu edits, drawing, picking)."""
+
+from dataclasses import replace
+from pathlib import Path
+
+import ase.io
+import numpy as np
+import pytest
+from ase.build import molecule
+from manimlib import Camera
+
+from physics_manim.core.config import PresetOrbital, SceneConfig, Source
+from physics_manim.core.quantum_chem import AtomicOrbital, Orbital, orbitals_from_config
+from physics_manim.core.style import Iso
+from physics_manim.gl import orbitals as gl_orbitals
+from physics_manim.gl.structure import Structure
+from physics_manim.studio import document as doc
+from physics_manim.studio.viewport import Viewport, _ray_mesh, film_camera
+
+NACL = Path(__file__).parents[1] / "examples/data/nacl.vasp"
+ORIGIN = (0, 0, 0)
+
+
+@pytest.fixture
+def nacl():
+    return SceneConfig(source=Source.from_file(NACL))
+
+
+@pytest.fixture
+def water(tmp_path):
+    path = tmp_path / "water.xyz"
+    ase.io.write(path, molecule("H2O"))
+    return SceneConfig(source=Source.from_file(path))
+
+
+def test_one_centre_presets_go_on_every_selected_atom(nacl):
+    chlorines = [[(i, ORIGIN)] for i in (1, 3, 5)]
+    config = doc.add_presets(nacl, "p", [0], chlorines)
+    added = config.orbitals
+    assert [o.centers[0].site for o in added] == [1, 3, 5]
+    assert {o.member for o in added} == {0}
+    config = doc.add_presets(config, "p", [0, 1, 2], chlorines)  # "All lobes" on three atoms
+    assert len(config.orbitals) == 3 + 9
+    assert len({o.id for o in config.orbitals}) == 12  # names stay unique
+
+
+def test_two_centre_presets_need_two_atoms_and_report_missing_charges(nacl):
+    with pytest.raises(ValueError, match="2 atom"):
+        doc.add_presets(nacl, "sigma", [0], [[(3, ORIGIN)]])
+    assert doc.missing_charges(nacl, "sigma", [3, 34]) == ["Na 3p"]
+    assert doc.missing_charges(nacl, "pi", [3, 1]) == []
+    with pytest.raises(ValueError, match="Na 3p"):
+        doc.add_presets(nacl, "sigma", [0], [[(3, ORIGIN), (34, ORIGIN)]])
+    config = doc.add_presets(nacl, "sigma", [0], [[(3, ORIGIN), (34, ORIGIN)]], z=2.5)
+    chlorine, sodium = config.orbitals[0].centers
+    assert chlorine.z is None and sodium.z == 2.5  # explicit Z only where the table has none
+    orbitals_from_config(config)  # resolves (normalised on a capped grid)
+
+
+def test_free_preset_needs_n_and_z(water):
+    config = doc.add_free_preset(water, "d", [1], (0.5, 0, 0), n=3, z=2.0)
+    center = config.orbitals[0].centers[0]
+    assert center.site is None and center.n == 3 and center.z == 2.0
+    with pytest.raises(ValueError):
+        doc.add_free_preset(water, "sigma", [0], (0, 0, 0), n=2, z=1.0)
+
+
+def test_record_edits_keep_the_id_and_detach_in_place(water):
+    config = doc.add_presets(water, "p", [1], [[(0, ORIGIN)]])
+    key = config.orbitals[0].id
+    record = config.orbitals[0]
+    config = doc.set_orbital_record(config, key, replace(record, member=2, phase_flipped=True))
+    assert config.orbitals[0].member == 2 and config.orbitals[0].phase_flipped
+    with pytest.raises(ValueError, match="ID"):
+        doc.set_orbital_record(config, key, replace(record, id="other"))
+    before = orbitals_from_config(config)[key]
+    config = doc.detach_orbital(config, key)
+    center = config.orbitals[0].centers[0]
+    assert center.site is None and center.z is not None
+    after = orbitals_from_config(config)[key]
+    points = np.random.default_rng(0).normal(size=(50, 3))
+    from physics_manim.core.quantum_chem import evaluate
+
+    assert np.allclose(evaluate(before, points), evaluate(after, points))
+
+
+def _structure(config, **kwargs):
+    return Structure.from_config(config, **kwargs)
+
+
+def test_opacity_repaints_and_isovalue_reuses_the_samples(water, monkeypatch):
+    config = doc.add_presets(water, "p", [0], [[(0, ORIGIN)]])
+    key = config.orbitals[0].id
+    first = _structure(config)
+    mesh = first.orbitals[key]
+    assert isinstance(mesh, gl_orbitals.MeshSurface)
+    calls = []
+    original = gl_orbitals.evaluate
+    monkeypatch.setattr(gl_orbitals, "evaluate", lambda *a: calls.append(1) or original(*a))
+    lighter = doc.set_orbital_style(config, key, opacity=0.4)
+    second = _structure(lighter, reuse=first)
+    assert second.orbitals[key] is mesh  # the same mesh, painted again
+    assert np.allclose(mesh.data["rgba"][:, 3], 0.4)
+    tighter = doc.set_orbital_style(lighter, key, iso=Iso("enclosed", 0.5))
+    third = _structure(tighter, reuse=second)
+    assert third.orbitals[key] is not mesh  # remeshed ...
+    assert calls == []  # ... from the samples already taken
+
+
+@pytest.mark.parametrize("n", [2, 3])
+def test_enclosed_default_shows_both_phases_of_s(water, n):
+    config = doc.add_free_preset(water, "s", [0], (0, 0, 0), n=n, z=1.0)
+    key = config.orbitals[0].id
+    mob = _structure(config).orbitals[key]
+    assert set(np.unique(mob.signs)) == {-1, 1}
+
+
+def test_the_survey_sigma_3p_shows_its_negative_phase(nacl):
+    config = doc.add_presets(nacl, "sigma", [0], [[(3, ORIGIN), (34, ORIGIN)]], z=2.5)
+    mob = _structure(config).orbitals[config.orbitals[0].id]
+    assert (mob.signs < 0).sum() > 0.1 * len(mob.signs)
+
+
+def test_orbital_rays_hit_lobes_and_miss_the_node():
+    pz = Orbital(((AtomicOrbital((0, 0, 0), 2, 1, 0, 1.0), 1.0),))
+    samples = gl_orbitals.sample_orbital(pz, 48, None)
+    mesh, _ = gl_orbitals.signed_mesh(
+        samples, gl_orbitals.orbital_level(samples, None, Iso("enclosed", 0.9))
+    )
+    surface = gl_orbitals.MeshSurface(mesh)
+    along_x = np.array([-1.0, 0, 0])
+    assert _ray_mesh(surface, np.array([20.0, 0, 2.0]), along_x) is not None  # upper lobe
+    assert _ray_mesh(surface, np.array([20.0, 0, 0.0]), along_x) is None  # nodal plane z = 0
+    near = _ray_mesh(surface, np.array([0, 0, 20.0]), np.array([0, 0, -1.0]))
+    far = _ray_mesh(surface, np.array([0, 0, 20.0]), np.array([0, 0, -2.0]))
+    assert near == pytest.approx(2 * far)  # t counts in units of the ray, nearest crossing
+
+
+def test_editing_an_orbital_keeps_the_structure_and_draws_it_apart(water):
+    view = Viewport(Camera(**film_camera(resolution=(320, 180))))
+    config = doc.add_presets(water, "p", [0], [[(0, ORIGIN)]])
+    key = config.orbitals[0].id
+    view.show(config)
+    structure, mob = view.structure, view.structure.orbitals[key]
+    assert mob not in structure.get_family()  # its own render batch
+    view.show(doc.set_orbital_style(config, key, opacity=0.3))
+    assert view.structure is structure  # atoms and bonds are not read again
+    view.orbital_preview = {key}
+    view.show(doc.set_orbital_style(config, key, iso=Iso("enclosed", 0.6)))
+    assert view.structure is structure
+    coarse = len(view.structure.orbitals[key].get_points())
+    view.orbital_preview = set()
+    view.show(doc.set_orbital_style(config, key, iso=Iso("enclosed", 0.6)))
+    assert len(view.structure.orbitals[key].get_points()) > coarse  # full resolution again
+    view.show(doc.set_style(config, "species", ["O"], radius=0.4))
+    assert view.structure is not structure  # anything else rebuilds as before
+    view.render()
+
+
+def test_preset_records_round_trip_through_the_studio_document(water, tmp_path):
+    config = doc.add_presets(water, "sp3", [0, 1, 2, 3], [[(0, ORIGIN)]])
+    config = doc.set_orbital_style(config, config.orbitals[0].id, opacity=0.5, resolution=32)
+    from physics_manim.core import config as configs
+
+    path = tmp_path / "scene.yaml"
+    configs.save(config, path)
+    loaded = configs.load(path)
+    assert loaded.orbitals == config.orbitals
+    assert all(isinstance(o, PresetOrbital) for o in loaded.orbitals)
+    assert loaded.style.orbitals == config.style.orbitals

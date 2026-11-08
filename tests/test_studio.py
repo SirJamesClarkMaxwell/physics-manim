@@ -1719,7 +1719,7 @@ def test_toolbar_bounds_scroll_and_tool_hooks(gui, monkeypatch, width, scale):
     assert vb <= corner.y + 600 and vr < right
     assert fired == ["move"] * 3
     disabled = [name for name, tip, enabled, _ in calls if not enabled and tip == "coming in F6e"]
-    assert set(disabled) == {"measure_distance", "measure_angle", "rotate", "scale", "add_orbital"}
+    assert set(disabled) == {"measure_distance", "measure_angle", "rotate", "scale"}
     assert next(size for name, _, _, size in calls if name == "a") == pytest.approx(35 * scale)
     if width == 240:
         assert scroll[-1] > 0

@@ -335,6 +335,9 @@ class ToolbarMixin:
         imgui.set_item_tooltip("Select two sites; z points from the first clicked to the second.")
         if len(self.document.config.axes) > added:
             self.select_hit(("axes", self.document.config.axes[-1].name))
+        if imgui.begin_menu("Orbital"):
+            self.orbital_add_menu()
+            imgui.end_menu()
         imgui.separator_text("Hide volume")
         for kind in KINDS:
             if imgui.menu_item_simple(kind.capitalize()):
