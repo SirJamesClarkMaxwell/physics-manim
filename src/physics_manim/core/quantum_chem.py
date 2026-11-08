@@ -1,0 +1,389 @@
+"""Hydrogenic orbitals and directed hybrids, in Cartesian angstrom coordinates.
+
+Radial functions use the positive phase near the nucleus and have units Å**(-3/2).
+Real harmonics use m = +1, -1, 0 for p_x, p_y, p_z. Linear combinations retain
+their supplied phases and coefficients; only config Combination records are normalized.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from functools import cache
+from numbers import Integral, Number, Real
+from pathlib import Path
+
+import numpy as np
+import yaml
+from scipy.special import eval_genlaguerre, gammaln, lpmv
+
+from physics_manim.core.config import Combination, Hybrid, Hydrogenic, SceneConfig, Towards
+from physics_manim.core.structure import Structure, Vec3
+
+A0_ANGSTROM = 0.529177210544  # CODATA 2022.
+
+
+def _integer(value, name: str, minimum: int = 0) -> None:
+    if isinstance(value, bool) or not isinstance(value, Integral) or value < minimum:
+        raise ValueError(f"{name} must be an integer >= {minimum}, got {value!r}")
+
+
+def _quantum_numbers(n: int, l: int) -> None:
+    _integer(n, "n", 1)
+    _integer(l, "l")
+    if l >= n:
+        raise ValueError(f"l must be smaller than n, got n={n}, l={l}")
+
+
+def _vector(value, name: str) -> Vec3:
+    array = np.asarray(value, dtype=float)
+    if array.shape != (3,) or not np.all(np.isfinite(array)):
+        raise ValueError(f"{name} must contain three finite Cartesian components")
+    return tuple(array.tolist())
+
+
+@cache
+def _charges() -> dict:
+    path = Path(__file__).with_name("data") / "zeff.yaml"
+    return yaml.safe_load(path.read_text(encoding="utf-8"))
+
+
+def z_eff(symbol: str, n: int, l: int) -> float:
+    """Bundled Clementi–Raimondi charge; unavailable shells require an explicit Z."""
+    _quantum_numbers(n, l)
+    shell = f"{n}{'spdfghiklmnoqrtuvwxyz'[l]}" if l < 20 else f"(n={n}, l={l})"
+    try:
+        return _charges()[symbol][shell]
+    except KeyError:
+        raise ValueError(f"no tabulated Z_eff for {symbol} {shell}; supply Z explicitly") from None
+
+
+def radial(n: int, l: int, z: float, r_angstrom):
+    """Normalized R_nl(r): integral R**2 r**2 dr = 1, with r in Å and Z > 0."""
+    _quantum_numbers(n, l)
+    if isinstance(z, bool) or not isinstance(z, Real) or not np.isfinite(z) or z <= 0:
+        raise ValueError("Z must be positive and finite")
+    radius = np.asarray(r_angstrom, dtype=float)
+    if not np.all(np.isfinite(radius)) or np.any(radius < 0):
+        raise ValueError("r_angstrom must be finite and nonnegative")
+    scale = 2 * z / (n * A0_ANGSTROM)
+    rho = scale * radius
+    log_norm = (3 * np.log(scale) + gammaln(n - l) - np.log(2 * n) - gammaln(n + l + 1)) / 2
+    return np.exp(log_norm - rho / 2) * rho**l * eval_genlaguerre(n - l - 1, 2 * l + 1, rho)
+
+
+def real_ylm(l: int, m: int, xyz):
+    """Real, orthonormal spherical harmonic on points of shape (..., 3).
+
+    From Condon–Shortley Y_l^|m|: sqrt(2) (-1)^m times its real (m > 0)
+    or imaginary (m < 0) part. At the origin only Y_00 is nonzero.
+    """
+    _integer(l, "l")
+    if isinstance(m, bool) or not isinstance(m, Integral) or abs(m) > l:
+        raise ValueError(f"m must be an integer in [-l, l], got l={l}, m={m}")
+    xyz = np.asarray(xyz, dtype=float)
+    if xyz.shape[-1:] != (3,) or not np.all(np.isfinite(xyz)):
+        raise ValueError("xyz must be finite Cartesian points of shape (..., 3)")
+    if l == 0:
+        return np.full(xyz.shape[:-1], 1 / np.sqrt(4 * np.pi))
+    radius = np.linalg.norm(xyz, axis=-1)
+    unit = np.divide(xyz, radius[..., None], out=np.zeros_like(xyz), where=radius[..., None] > 0)
+    if l == 1:
+        return np.sqrt(3 / (4 * np.pi)) * unit[..., {1: 0, -1: 1, 0: 2}[m]]
+    order = abs(m)
+    norm = np.sqrt(
+        (2 * l + 1) / (4 * np.pi) * np.exp(gammaln(l - order + 1) - gammaln(l + order + 1))
+    )
+    value = norm * lpmv(order, l, np.clip(unit[..., 2], -1, 1))
+    if m:
+        phi = np.arctan2(unit[..., 1], unit[..., 0])
+        value = (
+            value
+            * np.sqrt(2)
+            * (-1.0) ** m
+            * (np.cos(order * phi) if m > 0 else np.sin(order * phi))
+        )
+    return np.where(radius > 0, value, 0.0)
+
+
+@dataclass(frozen=True)
+class Grid:
+    """Endpoint-inclusive Cartesian grid: values[ix, iy, iz], lengths in Å.
+
+    Integration uses the tensor product composite trapezoidal rule.
+    """
+
+    origin: Vec3
+    step: Vec3
+    shape: tuple[int, int, int]
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "origin", _vector(self.origin, "origin"))
+        object.__setattr__(self, "step", _vector(self.step, "step"))
+        if any(s <= 0 for s in self.step):
+            raise ValueError("grid steps must be positive")
+        if len(self.shape) != 3:
+            raise ValueError("grid shape must have three axes")
+        for count in self.shape:
+            _integer(count, "grid shape", 2)
+        object.__setattr__(self, "shape", tuple(self.shape))
+
+    def points(self) -> np.ndarray:
+        """Cartesian points with shape (nx, ny, nz, 3)."""
+        axes = [
+            np.linspace(o, o + s * (n - 1), n)
+            for o, s, n in zip(self.origin, self.step, self.shape)
+        ]
+        return np.stack(np.meshgrid(*axes, indexing="ij"), axis=-1)
+
+    @classmethod
+    def around(cls, centres, padding_angstrom: float, step_angstrom: float) -> Grid:
+        """Cover centres plus positive padding; actual steps are <= step_angstrom."""
+        centres = np.atleast_2d(np.asarray(centres, dtype=float))
+        if (
+            centres.ndim != 2
+            or centres.shape[1] != 3
+            or not len(centres)
+            or not np.all(np.isfinite(centres))
+        ):
+            raise ValueError("centres must be a nonempty finite array of shape (N, 3)")
+        if not np.isfinite(padding_angstrom) or padding_angstrom <= 0:
+            raise ValueError("padding_angstrom must be positive and finite")
+        if not np.isfinite(step_angstrom) or step_angstrom <= 0:
+            raise ValueError("step_angstrom must be positive and finite")
+        origin = centres.min(axis=0) - padding_angstrom
+        extent = centres.max(axis=0) + padding_angstrom - origin
+        intervals = np.ceil(extent / step_angstrom).astype(int)
+        return cls(tuple(origin), tuple(extent / intervals), tuple(intervals + 1))
+
+    def integrate(self, values):
+        """Integrate samples of exactly this grid's shape (also accepts complex fields)."""
+        values = np.asarray(values)
+        if values.shape != self.shape:
+            raise ValueError(f"expected field shape {self.shape}, got {values.shape}")
+        for step in self.step:
+            values = np.trapezoid(values, dx=step, axis=0)
+        return values
+
+
+@dataclass(frozen=True)
+class AtomicOrbital:
+    """A normalized real hydrogenic orbital centred at a Cartesian position in Å."""
+
+    centre: Vec3
+    n: int
+    l: int
+    m: int
+    z: float = 1.0
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "centre", _vector(self.centre, "centre"))
+        radial(self.n, self.l, self.z, 0.0)
+        real_ylm(self.l, self.m, (0.0, 0.0, 1.0))
+
+
+@dataclass(frozen=True)
+class Orbital:
+    """Flat atomic expansion, without implicit normalization or orthogonalization."""
+
+    terms: tuple[tuple[AtomicOrbital, complex], ...]
+
+    def __post_init__(self) -> None:
+        terms = tuple((atom, coefficient) for atom, coefficient in self.terms)
+        for atom, coefficient in terms:
+            if not isinstance(atom, AtomicOrbital):
+                raise TypeError("orbital terms must contain AtomicOrbital instances")
+            if not isinstance(coefficient, Number) or not np.isfinite(coefficient):
+                raise ValueError("orbital coefficients must be finite numbers")
+        object.__setattr__(self, "terms", terms)
+
+
+def _terms(orbital: AtomicOrbital | Orbital):
+    return ((orbital, 1.0),) if isinstance(orbital, AtomicOrbital) else orbital.terms
+
+
+def evaluate(orbital: AtomicOrbital | Orbital, points) -> np.ndarray:
+    """Evaluate any atomic, hybrid or combination orbital on Cartesian points (..., 3)."""
+    points = np.asarray(points, dtype=float)
+    if points.shape[-1:] != (3,) or not np.all(np.isfinite(points)):
+        raise ValueError("points must be finite Cartesian points of shape (..., 3)")
+    value = np.zeros(points.shape[:-1])
+    for atom, coefficient in _terms(orbital):
+        if coefficient == 0:
+            continue
+        offset = points - atom.centre
+        value = value + coefficient * radial(
+            atom.n, atom.l, atom.z, np.linalg.norm(offset, axis=-1)
+        ) * real_ylm(atom.l, atom.m, offset)
+    return value
+
+
+def hybrid(
+    centre, n: int, direction, kind: str = "sp3", z_s: float = 1.0, z_p: float = 1.0
+) -> Orbital:
+    """Directed a*s + b*p(u); separate s/p charges preserve per-shell screening.
+
+    For sp, sp2, sp3, a**2 = 1/2, 1/3, 1/4 respectively, and b**2 = 1-a**2.
+    The direction is normalized, with no change to other hybrids on this centre.
+    """
+    if kind not in ("sp", "sp2", "sp3"):
+        raise ValueError(f"unknown hybrid {kind!r}; expected sp, sp2 or sp3")
+    direction = np.array(_vector(direction, "direction"))
+    length = np.linalg.norm(direction)
+    if length == 0:
+        raise ValueError("hybrid direction must be nonzero")
+    a = 1 / np.sqrt({"sp": 2, "sp2": 3, "sp3": 4}[kind])
+    p = np.sqrt(1 - a * a) * direction / length
+    return Orbital(
+        ((AtomicOrbital(centre, n, 0, 0, z_s), a),)
+        + tuple((AtomicOrbital(centre, n, 1, m, z_p), c) for m, c in zip((1, -1, 0), p))
+    )
+
+
+def directions_to_neighbours(structure: Structure, site_id: int, count: int) -> np.ndarray:
+    """Unit vectors to the first ``count`` neighbours in the first shell, including images.
+
+    A vacancy is a valid central site. To place dangling hybrids on its neighbours,
+    use Hybrid records there with Towards(vacancy, -neighbour.shift).
+    """
+    _integer(count, "count", 1)
+    shells = structure.neighbor_shells(site_id, 1)
+    if not shells or len(shells[0].neighbors) < count:
+        raise ValueError(f"site {site_id} has fewer than {count} neighbours in its first shell")
+    vectors = np.array(
+        [
+            structure.bond_vector(site_id, neighbour.id, neighbour.shift)
+            for neighbour in shells[0].neighbors[:count]
+        ]
+    )
+    lengths = np.linalg.norm(vectors, axis=1)
+    if np.any(lengths == 0):
+        raise ValueError("neighbour direction must be nonzero")
+    return vectors / lengths[:, None]
+
+
+def _integration_grid(orbitals) -> Grid:
+    atoms = [
+        atom for orbital in orbitals for atom, coefficient in _terms(orbital) if coefficient != 0
+    ]
+    if not atoms:
+        raise ValueError("cannot build an integration grid for zero orbitals")
+    # shortcut: uniform grids can be costly for very different orbital scales; supply a grid then.
+    padding = max((atom.n + 12) * atom.n * A0_ANGSTROM / atom.z for atom in atoms)
+    step = min(atom.n * A0_ANGSTROM / atom.z for atom in atoms) / 4
+    return Grid.around([atom.centre for atom in atoms], padding, step)
+
+
+def overlap(a: AtomicOrbital | Orbital, b: AtomicOrbital | Orbital, grid: Grid | None = None):
+    """Integral conj(a)*b; exact orthogonality where known, trapezoidal otherwise.
+
+    With an explicit grid, always use sampled integration. Without one, the analytic
+    cases are same-centre angular orthogonality or a common Z hydrogenic basis.
+    Other cases get an automatically sized grid; pass a grid to control accuracy.
+    """
+    if grid is None:
+        value = 0.0
+        for first, ca in _terms(a):
+            for second, cb in _terms(b):
+                if first.centre != second.centre:
+                    return overlap(a, b, _integration_grid((a, b)))
+                if (first.l, first.m) != (second.l, second.m):
+                    continue
+                if first.z != second.z:
+                    return overlap(a, b, _integration_grid((a, b)))
+                if first.n == second.n:
+                    value += np.conjugate(ca) * cb
+        return value
+    return overlap_matrix((a, b), grid)[0, 1]
+
+
+def overlap_matrix(orbitals, grid: Grid) -> np.ndarray:
+    """Hermitian Gram matrix sampled on the supplied grid, without orthogonalization."""
+    points = grid.points()
+    fields = [evaluate(orbital, points) for orbital in orbitals]
+    matrix = np.empty(
+        (len(fields), len(fields)), dtype=np.result_type(*[f.dtype for f in fields], float)
+    )
+    for i, first in enumerate(fields):
+        for j in range(i + 1):
+            matrix[i, j] = grid.integrate(first.conj() * fields[j])
+            matrix[j, i] = matrix[i, j].conjugate()
+    return matrix
+
+
+def _metric(S) -> np.ndarray:
+    S = np.asarray(S)
+    if (
+        S.ndim != 2
+        or S.shape[0] != S.shape[1]
+        or not np.all(np.isfinite(S))
+        or not np.allclose(S, S.conj().T, rtol=1e-12, atol=1e-12)
+    ):
+        raise ValueError("S must be a finite Hermitian square matrix")
+    return S
+
+
+def normalize(coeffs, S) -> np.ndarray:
+    """Divide coefficients by sqrt(c† S c), rejecting zero or invalid norms."""
+    S = _metric(S)
+    coeffs = np.asarray(coeffs)
+    if coeffs.shape != (len(S),) or not np.all(np.isfinite(coeffs)):
+        raise ValueError("coefficients must be finite and match S")
+    norm = np.vdot(coeffs, S @ coeffs).real
+    if not np.isfinite(norm) or norm <= 0:
+        raise ValueError("orbital has zero or negative norm")
+    return coeffs / np.sqrt(norm)
+
+
+def lowdin(S) -> np.ndarray:
+    """Symmetric Löwdin S**(-1/2); reject non-positive or numerically singular S."""
+    values, vectors = np.linalg.eigh(_metric(S))
+    if not len(values) or values[0] <= np.finfo(float).eps * len(values) * values[-1]:
+        raise ValueError("S must be positive definite and nonsingular")
+    return (vectors * values**-0.5) @ vectors.conj().T
+
+
+def orbitals_from_config(config: SceneConfig) -> dict[str, Orbital]:
+    """Resolve records on config.structure(), normalizing combinations on a covering grid."""
+    structure = config.validate()
+    orbitals = {}
+    for record in config.orbitals:
+        if isinstance(record, Combination):
+            basis = [orbitals[ref] for ref, _ in record.terms]
+            if not basis:
+                raise ValueError(f"orbital {record.id!r} has zero norm (no terms)")
+            S = overlap_matrix(basis, _integration_grid(basis))
+            coefficients = normalize([c for _, c in record.terms], S)
+            orbital = Orbital(
+                tuple(
+                    (atom, c * coefficient)
+                    for item, c in zip(basis, coefficients)
+                    for atom, coefficient in item.terms
+                )
+            )
+        else:
+            site = structure.site(record.site)
+            if isinstance(record, Hydrogenic):
+                charge = (
+                    z_eff(site.species, record.n, record.l)
+                    if record.z_eff is None
+                    else record.z_eff
+                )
+                orbital = Orbital(
+                    ((AtomicOrbital(site.position, record.n, record.l, record.m, charge), 1.0),)
+                )
+            elif isinstance(record, Hybrid):
+                direction = record.direction
+                if isinstance(direction, Towards):
+                    direction = structure.bond_vector(site.id, direction.site, direction.shift)
+                orbital = hybrid(
+                    site.position,
+                    record.n,
+                    direction,
+                    record.hybrid,
+                    z_eff(site.species, record.n, 0),
+                    z_eff(site.species, record.n, 1),
+                )
+            else:
+                raise TypeError(f"unsupported orbital record {record!r}")
+        orbitals[record.id] = orbital
+    return orbitals

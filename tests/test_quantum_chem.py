@@ -1,0 +1,474 @@
+"""F2a orbital acceptance, including optional read-only Defect-Studio reference data."""
+
+import base64
+from dataclasses import FrozenInstanceError, replace
+from pathlib import Path
+
+import numpy as np
+import pytest
+import yaml
+from ase.build import bulk, molecule
+from ase.io import write
+from numpy.polynomial.legendre import leggauss
+from scipy.integrate import quad
+
+from physics_manim.core.config import (
+    Combination,
+    Hybrid,
+    Hydrogenic,
+    SceneConfig,
+    Source,
+    Towards,
+    Vacancy,
+    load,
+    save,
+)
+from physics_manim.core.quantum_chem import (
+    A0_ANGSTROM,
+    AtomicOrbital,
+    Grid,
+    Orbital,
+    directions_to_neighbours,
+    evaluate,
+    hybrid,
+    lowdin,
+    normalize,
+    orbitals_from_config,
+    overlap,
+    overlap_matrix,
+    radial,
+    real_ylm,
+    z_eff,
+)
+from physics_manim.core.structure import Structure
+
+DS_ELEMENTS = Path(
+    "D:/STUDIA/Fizyka/02_Master-Studies/Defect-Studio-mgr/install/app/assets/atoms/elements"
+)
+TETRAHEDRON = np.array([(1, 1, 1), (1, -1, -1), (-1, 1, -1), (-1, -1, 1)]) / np.sqrt(3)
+
+
+def carbon_hybrid(centre, direction, kind="sp3"):
+    return hybrid(centre, 2, direction, kind, z_eff("C", 2, 0), z_eff("C", 2, 1))
+
+
+def hybrid_axis(orbital):
+    coefficients = {atom.m: coefficient for atom, coefficient in orbital.terms if atom.l == 1}
+    vector = np.array([coefficients[m] for m in (1, -1, 0)])
+    return vector / np.linalg.norm(vector)
+
+
+def angle(first, second):
+    return np.degrees(np.arccos(np.clip(np.dot(first, second), -1, 1)))
+
+
+@pytest.fixture(scope="module")
+def vacancy_case():
+    # Same 3x3x3 conventional supercell as test_core.diamond, with a central vacancy.
+    structure = Structure.from_ase(bulk("C", "diamond", a=3.567, cubic=True).repeat((3, 3, 3)))
+    site = structure.nearest(structure.centre())
+    structure = structure.with_vacancy(site)
+    neighbours = structure.neighbor_shells(site, 1)[0].neighbors
+    orbitals = [
+        carbon_hybrid(
+            structure.site(neighbour.id).position,
+            structure.bond_vector(neighbour.id, site, tuple(-s for s in neighbour.shift)),
+        )
+        for neighbour in neighbours
+    ]
+    return structure, site, neighbours, orbitals
+
+
+@pytest.mark.parametrize("symbol", ["C", "N"])
+@pytest.mark.parametrize("l", [0, 1])
+def test_radial_normalization(symbol, l):
+    z = z_eff(symbol, 2, l)
+    integral, _ = quad(lambda r: radial(2, l, z, r) ** 2 * r**2, 0, np.inf, epsabs=1e-10)
+    assert integral == pytest.approx(1, abs=1e-6)
+    assert radial(2, l, z, 1e-9) > 0
+
+
+def test_hydrogen_ground_state_and_general_laguerre():
+    r = np.array([0, 0.1, 1.0])
+    np.testing.assert_allclose(radial(1, 0, 1, r), 2 * A0_ANGSTROM**-1.5 * np.exp(-r / A0_ANGSTROM))
+    for n in range(1, 7):
+        for l in range(n):
+            integral, _ = quad(lambda r, n=n, l=l: radial(n, l, 1, r) ** 2 * r**2, 0, np.inf)
+            assert integral == pytest.approx(1, abs=1e-6)
+
+
+@pytest.mark.parametrize("symbol", ["C", "N"])
+@pytest.mark.parametrize("l", [0, 1])
+def test_ds_radial_samples(symbol, l):
+    path = DS_ELEMENTS / f"{symbol}.atom.yaml"
+    if not path.exists():
+        pytest.skip("Defect-Studio element bundles are not available")
+    bundle = yaml.safe_load(path.read_text(encoding="utf-8"))
+    sample = next(row for row in bundle["radial_orbitals"] if row["n"] == 2 and row["l"] == l)
+    assert sample["method"] == "hydrogen_like"
+    assert sample["data_format"] == "float32_little_endian"
+    grid = sample["grid"]
+    radii_angstrom = np.linspace(grid["r_min"], grid["r_max"], grid["n_points"])
+    ds_samples = np.frombuffer(base64.b64decode(sample["samples_base64"]), dtype="<f4").astype(
+        float
+    )
+    assert len(ds_samples) == grid["n_points"] == sample["sample_count"]
+    # The radial norm with dr in Å is one: samples are Å^-3/2, not a0^-3/2.
+    assert np.trapezoid(ds_samples**2 * radii_angstrom**2, radii_angstrom) == pytest.approx(
+        1, abs=1e-6
+    )
+    ds_to_angstrom = 1.0  # Explicit unit conversion: DS already uses Å^-3/2.
+    reference = -ds_samples * ds_to_angstrom  # DS's global radial phase is reversed.
+    values = radial(2, l, z_eff(symbol, 2, l), radii_angstrom)
+    assert np.max(np.abs(values - reference)) <= 1e-4 * np.max(np.abs(reference))
+
+
+def test_charge_table_and_unknown_shell():
+    assert z_eff("C", 2, 0) == 3.217
+    assert z_eff("C", 2, 1) == 3.136
+    assert z_eff("N", 2, 0) == 3.847
+    assert z_eff("N", 2, 1) == 3.834
+    for symbol, n, l in [("C", 3, 0), ("He", 1, 0), ("C", 30, 25)]:
+        with pytest.raises(ValueError, match="no tabulated Z_eff.*supply Z explicitly"):
+            z_eff(symbol, n, l)
+
+
+def test_charge_table_contains_all_ds_shells():
+    if not DS_ELEMENTS.exists():
+        pytest.skip("Defect-Studio element bundles are not available")
+    bundled = Path(__file__).parents[1] / "src/physics_manim/core/data/zeff.yaml"
+    table = yaml.safe_load(bundled.read_text(encoding="utf-8"))
+    expected = {}
+    for path in DS_ELEMENTS.glob("*.atom.yaml"):
+        bundle = yaml.safe_load(path.read_text(encoding="utf-8"))
+        expected[bundle["element"]] = {
+            row["orbital"]: row["zeff"] for row in bundle["radial_orbitals"]
+        }
+        for row in bundle["radial_orbitals"]:
+            assert z_eff(bundle["element"], row["n"], row["l"]) == row["zeff"]
+    assert table == expected
+
+
+def test_real_harmonics_orthonormal():
+    cos_theta, weights = leggauss(16)
+    phi = np.arange(40) * 2 * np.pi / 40
+    xyz = np.stack(
+        np.broadcast_arrays(
+            np.sqrt(1 - cos_theta[:, None] ** 2) * np.cos(phi),
+            np.sqrt(1 - cos_theta[:, None] ** 2) * np.sin(phi),
+            cos_theta[:, None] * np.ones_like(phi),
+        ),
+        axis=-1,
+    )
+    fields = np.array([real_ylm(l, m, xyz) for l in range(5) for m in range(-l, l + 1)])
+    gram = np.einsum("aij,bij,i->ab", fields, fields, weights) * (2 * np.pi / len(phi))
+    np.testing.assert_allclose(gram, np.eye(25), atol=1e-6)
+
+
+def test_real_harmonics_cartesian_signs_and_origin():
+    scale = np.sqrt(3 / (4 * np.pi))
+    for m, axis in [(1, 0), (-1, 1), (0, 2)]:
+        assert real_ylm(1, m, np.eye(3)[axis]) == pytest.approx(scale)
+        assert real_ylm(1, m, -np.eye(3)[axis]) == pytest.approx(-scale)
+    x, y, z = np.array([1, 2, 3]) / np.sqrt(14)
+    dscale = np.sqrt(15 / (4 * np.pi))
+    assert real_ylm(2, -2, (x, y, z)) == pytest.approx(dscale * x * y)
+    assert real_ylm(np.int64(2), np.int64(-2), (x, y, z)) == pytest.approx(dscale * x * y)
+    assert real_ylm(2, -1, (x, y, z)) == pytest.approx(dscale * y * z)
+    assert real_ylm(2, 1, (x, y, z)) == pytest.approx(dscale * x * z)
+    assert real_ylm(0, 0, np.zeros(3)) == pytest.approx(1 / np.sqrt(4 * np.pi))
+    for l in range(1, 5):
+        for m in range(-l, l + 1):
+            assert real_ylm(l, m, np.zeros(3)) == 0
+
+
+def test_grid_contract_and_trapezoid():
+    grid = Grid((2, -1, 4), (0.2, 0.3, 0.4), (4, 5, 6))
+    points = grid.points()
+    assert points.shape == (4, 5, 6, 3)
+    np.testing.assert_allclose(points[0, 0, 0], grid.origin)
+    np.testing.assert_allclose(points[-1, -1, -1], (2.6, 0.2, 6.0))
+    np.testing.assert_allclose(points[1, 2, 3], (2.2, -0.4, 5.2))
+    volume = 0.6 * 1.2 * 2.0
+    assert grid.integrate(np.ones(grid.shape)) == pytest.approx(volume)
+    assert grid.integrate(points[..., 0]) == pytest.approx(2.3 * volume)
+    around = Grid.around([(1, 2, 3), (1.5, 4, -1)], 0.4, 0.3)
+    np.testing.assert_allclose(around.points()[0, 0, 0], (0.6, 1.6, -1.4))
+    np.testing.assert_allclose(around.points()[-1, -1, -1], (1.9, 4.4, 3.4))
+    assert np.all(np.array(around.step) <= 0.3)
+    with pytest.raises(ValueError, match="field shape"):
+        grid.integrate(np.ones((2, 2, 2)))
+    with pytest.raises(FrozenInstanceError):
+        grid.origin = (0, 0, 0)
+
+
+def test_atomic_evaluation_and_exact_overlap():
+    origin = (0, 0, 0)
+    basis = [
+        AtomicOrbital(origin, n, l, m, 2)
+        for n in range(1, 4)
+        for l in range(n)
+        for m in range(-l, l + 1)
+    ]
+    S = [[overlap(a, b) for b in basis] for a in basis]
+    np.testing.assert_allclose(S, np.eye(len(basis)), atol=1e-14)
+    atom = AtomicOrbital((1, 2, 3), 2, 1, 1, 2)
+    point = np.array([1.2, 2.1, 2.9])
+    offset = point - atom.centre
+    expected = radial(2, 1, 2, np.linalg.norm(offset)) * real_ylm(1, 1, offset)
+    assert evaluate(atom, point) == pytest.approx(expected)
+    assert evaluate(Orbital(((atom, 2j),)), point) == pytest.approx(2j * expected)
+    assert overlap(Orbital(((atom, 2j),)), atom) == -2j
+    with pytest.raises(FrozenInstanceError):
+        atom.z = 3
+
+
+def test_tetrahedral_hybrids_analytic_and_numeric():
+    orbitals = [carbon_hybrid((0, 0, 0), direction) for direction in TETRAHEDRON]
+    analytic = np.array([[overlap(a, b) for b in orbitals] for a in orbitals])
+    np.testing.assert_allclose(analytic, np.eye(4), atol=1e-6)
+    for i, orbital in enumerate(orbitals):
+        np.testing.assert_allclose(hybrid_axis(orbital), TETRAHEDRON[i], atol=1e-14)
+        for j in range(i):
+            assert angle(hybrid_axis(orbital), hybrid_axis(orbitals[j])) == pytest.approx(
+                109.47, abs=0.01
+            )
+        # At a radius inside the 2s node, the maximum on this sphere is along +u.
+        directions = np.vstack((TETRAHEDRON, -TETRAHEDRON, np.eye(3), -np.eye(3)))
+        assert np.argmax(evaluate(orbital, 0.1 * directions)) == i
+    grid = Grid.around([(0, 0, 0)], 4, 0.1)
+    np.testing.assert_allclose(overlap_matrix(orbitals, grid), np.eye(4), atol=1e-3)
+
+
+@pytest.mark.parametrize("kind,p_count", [("sp", 1), ("sp2", 2), ("sp3", 3)])
+def test_distorted_hybrid_gram(kind, p_count):
+    directions = np.array([(1, 0, 0), (1, 2, 0), (-1, 0, 2)], dtype=float)
+    directions /= np.linalg.norm(directions, axis=1)[:, None]
+    orbitals = [carbon_hybrid((0, 0, 0), u, kind) for u in directions]
+    S = np.array([[overlap(a, b) for b in orbitals] for a in orbitals])
+    expected = (1 + p_count * directions @ directions.T) / (p_count + 1)
+    np.testing.assert_allclose(S, expected, atol=1e-6)
+    assert abs(S[0, 1]) > 0.1  # Distorted directions were not silently orthogonalized.
+
+
+def test_methane_hybrids_from_neighbours(tmp_path):
+    atoms = molecule("CH4")
+    structure = Structure.from_ase(atoms)
+    directions = directions_to_neighbours(structure, 0, 4)
+    neighbours = structure.neighbor_shells(0, 1)[0].neighbors
+    records = []
+    for i, (u, neighbour) in enumerate(zip(directions, neighbours)):
+        expected = structure.bond_vector(0, neighbour.id, neighbour.shift)
+        assert angle(u, expected / np.linalg.norm(expected)) <= 0.01
+        assert angle(hybrid_axis(carbon_hybrid(structure.site(0).position, u)), u) <= 0.01
+        records.append(Hybrid(f"h{i}", 0, 2, "sp3", Towards(neighbour.id)))
+    path = tmp_path / "ch4.xyz"
+    write(path, atoms)
+    config = SceneConfig(Source.from_file(path), orbitals=tuple(records))
+    resolved = orbitals_from_config(config)
+    for i, u in enumerate(directions):
+        assert angle(hybrid_axis(resolved[f"h{i}"]), u) <= 0.01
+    with pytest.raises(ValueError, match="fewer than 5"):
+        directions_to_neighbours(structure, 0, 5)
+
+
+def test_vacancy_dangling_hybrids_and_lowdin(vacancy_case):
+    structure, vacancy, neighbours, orbitals = vacancy_case
+    directions = directions_to_neighbours(structure, vacancy, 4)
+    assert len(neighbours) == 4
+    for u, neighbour, orbital in zip(directions, neighbours, orbitals):
+        expected = structure.bond_vector(vacancy, neighbour.id, neighbour.shift)
+        assert angle(u, expected / np.linalg.norm(expected)) <= 0.01
+        assert angle(hybrid_axis(orbital), -u) <= 0.01
+    grid = Grid.around([orbital.terms[0][0].centre for orbital in orbitals], 3.5, 0.13)
+    S = overlap_matrix(orbitals, grid)
+    assert np.max(np.abs(S - np.eye(4))) > 0.01
+    C = lowdin(S)
+    np.testing.assert_allclose(C.conj().T @ S @ C, np.eye(4), atol=1e-3)
+    orthogonal = [
+        Orbital(
+            tuple(
+                (atom, c * coefficient)
+                for h, c in zip(orbitals, column)
+                for atom, coefficient in h.terms
+            )
+        )
+        for column in C.T
+    ]
+    # Integrate the transformed fields independently of multiplying the Gram matrices.
+    points = grid.points()
+    fields = np.array([evaluate(h, points) for h in orbitals])
+    transformed = np.einsum("ij,ixyz->jxyz", C, fields)
+    for i in range(4):
+        np.testing.assert_allclose(
+            evaluate(orthogonal[i], points[:1]), transformed[i, :1], atol=1e-12
+        )
+        for j in range(4):
+            assert grid.integrate(transformed[i].conj() * transformed[j]) == pytest.approx(
+                float(i == j), abs=1e-3
+            )
+
+
+def test_periodic_neighbour_images_and_towards(tmp_path):
+    atoms = bulk("C", "diamond", a=3.567)
+    structure = Structure.from_ase(atoms).with_vacancy(0)
+    neighbours = structure.neighbor_shells(0, 1)[0].neighbors
+    assert len({n.id for n in neighbours}) == 1
+    assert len({n.shift for n in neighbours}) == 4
+    directions = directions_to_neighbours(structure, 0, 4)
+    path = tmp_path / "diamond.extxyz"
+    write(path, atoms)
+    records = tuple(
+        Hybrid(str(i), n.id, 2, "sp3", Towards(0, tuple(-s for s in n.shift)))
+        for i, n in enumerate(neighbours)
+    )
+    config = SceneConfig(Source.from_file(path), edits=(Vacancy(0),), orbitals=records)
+    orbitals = orbitals_from_config(config)
+    for i, u in enumerate(directions):
+        assert angle(hybrid_axis(orbitals[str(i)]), -u) <= 0.01
+
+
+def test_normalize_and_complex_lowdin():
+    S = np.array([[1, 0.2j], [-0.2j, 1]])
+    coeffs = normalize([1, 2j], S)
+    assert np.vdot(coeffs, S @ coeffs) == pytest.approx(1)
+    C = lowdin(S)
+    np.testing.assert_allclose(C.conj().T @ S @ C, np.eye(2), atol=1e-12)
+    for coefficients, metric in [([0, 0], S), ([1, -1], np.ones((2, 2))), ([1], [[-1]])]:
+        with pytest.raises(ValueError, match="norm"):
+            normalize(coefficients, metric)
+    for metric in [np.ones((2, 2)), [[-1]], [[0]], np.empty((0, 0))]:
+        with pytest.raises(ValueError, match="positive definite"):
+            lowdin(metric)
+    with pytest.raises(ValueError, match="Hermitian"):
+        lowdin([[1, 1], [0, 1]])
+
+
+def test_config_combination_normalization_and_roundtrip(tmp_path):
+    path = tmp_path / "ch4.xyz"
+    write(path, molecule("CH4"))
+    config = SceneConfig(
+        Source.from_file(path),
+        orbitals=(
+            Hydrogenic("s", 0, 2, 0, 0),
+            Hydrogenic("px", 0, 2, 1, 1),
+            Hybrid("h", 0, 2, "sp3", (2, 0, 0)),
+            Combination("mix", (("s", 0.3), ("h", -0.8))),
+            Combination("nested", (("mix", 2.0), ("px", 0.1))),
+            Hydrogenic("explicit", 1, 3, 2, -2, 2.5),
+        ),
+    )
+    orbitals = orbitals_from_config(config)
+    assert orbitals["s"].terms[0][0].z == 3.217
+    assert orbitals["px"].terms[0][0].z == 3.136
+    assert orbitals["explicit"].terms[0][0].centre == config.structure().site(1).position
+    assert orbitals["explicit"].terms[0][0].z == 2.5
+    for name in ("mix", "nested"):
+        assert overlap(orbitals[name], orbitals[name]) == pytest.approx(1, abs=1e-3)
+    # Normalization scales the supplied coefficients together, preserving their relative phase.
+    points = np.array([(0.1, 0.2, 0.3), (-0.2, 0.1, 0), (1.0, 0.5, -0.2)])
+    raw = 0.3 * evaluate(orbitals["s"], points) - 0.8 * evaluate(orbitals["h"], points)
+    ratio = evaluate(orbitals["mix"], points) / raw
+    np.testing.assert_allclose(ratio, np.full(3, ratio[0]), atol=1e-12)
+    save(config, tmp_path / "orbitals.yaml")
+    loaded = load(tmp_path / "orbitals.yaml")
+    assert loaded.orbitals == config.orbitals
+    for name, orbital in orbitals_from_config(loaded).items():
+        np.testing.assert_allclose(
+            evaluate(orbital, points), evaluate(orbitals[name], points), atol=1e-6
+        )
+    cancelled = replace(
+        config, orbitals=(config.orbitals[0], Combination("zero", (("s", 1), ("s", -1))))
+    )
+    with pytest.raises(ValueError, match="zero.*norm"):
+        orbitals_from_config(cancelled)
+    with pytest.raises(ValueError, match="no tabulated Z_eff"):
+        orbitals_from_config(replace(config, orbitals=(Hydrogenic("missing", 0, 3, 0, 0),)))
+
+
+def test_config_combination_on_two_centres(tmp_path):
+    path = tmp_path / "h2.xyz"
+    write(path, molecule("H2"))
+    config = SceneConfig(
+        Source.from_file(path),
+        orbitals=(
+            Hydrogenic("left", 0, 1, 0, 0),
+            Hydrogenic("right", 1, 1, 0, 0),
+            Combination("sigma", (("left", 1), ("right", 1))),
+        ),
+    )
+    orbitals = orbitals_from_config(config)
+    distance = np.linalg.norm(config.structure().bond_vector(0, 1, (0, 0, 0)))
+    rho = distance / A0_ANGSTROM
+    S = np.exp(-rho) * (1 + rho + rho**2 / 3)  # Exact overlap of two hydrogen 1s orbitals.
+    assert overlap(orbitals["left"], orbitals["right"]) == pytest.approx(S, abs=1e-3)
+    expected = 1 / np.sqrt(2 + 2 * S)
+    np.testing.assert_allclose([c for _, c in orbitals["sigma"].terms], expected, atol=1e-3)
+
+
+def test_numeric_overlap_fallback_and_complex_matrix():
+    first = AtomicOrbital((0, 0, 0), 2, 1, 1, 3.136)
+    second = AtomicOrbital((0.8, 0, 0), 2, 1, 1, 3.136)
+    grid = Grid.around([first.centre, second.centre], 3.5, 0.15)
+    S = overlap_matrix([first, Orbital(((second, 1j),))], grid)
+    np.testing.assert_allclose(S, S.conj().T, atol=1e-14)
+    assert abs(S[0, 1]) > 0.01
+    assert overlap(first, Orbital(((second, 1j),)), grid) == pytest.approx(S[0, 1])
+    assert overlap(first, second) == pytest.approx(S[0, 1].imag, abs=1e-3)
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        lambda: radial(0, 0, 1, 0),
+        lambda: radial(2, 2, 1, 0),
+        lambda: radial(2.5, 0, 1, 0),
+        lambda: radial(2, 0, 0, 0),
+        lambda: radial(2, 0, np.nan, 0),
+        lambda: radial(2, 0, "1", 0),
+        lambda: radial(2, 0, 1j, 0),
+        lambda: radial(2, 0, 1, -1),
+        lambda: real_ylm(1, 2, (1, 0, 0)),
+        lambda: real_ylm(1, 1, (1, np.nan, 0)),
+        lambda: AtomicOrbital((0, 0), 1, 0, 0),
+        lambda: hybrid((0, 0, 0), 2, (0, 0, 0)),
+        lambda: hybrid((0, 0, 0), 2, (0, 0, 1), "sp4"),
+        lambda: hybrid((0, 0, 0), 1, (0, 0, 1)),
+        lambda: Grid((0, 0, 0), (1, 0, 1), (3, 3, 3)),
+        lambda: Grid((0, 0, 0), (1, 1, 1), (3, 1, 3)),
+        lambda: Grid.around([], 1, 0.1),
+        lambda: Grid.around([(0, 0, 0)], 1, 0),
+        lambda: Orbital(((AtomicOrbital((0, 0, 0), 1, 0, 0), np.inf),)),
+        lambda: normalize([1], [[np.nan]]),
+        lambda: normalize([1, 2], [[1]]),
+    ],
+)
+def test_invalid_inputs_raise(call):
+    with pytest.raises(ValueError):
+        call()
+
+
+def test_core_imports_without_renderer():
+    # Inspect direct imports: the module is restricted to NumPy/SciPy/stdlib/core.
+    import ast
+    import sys
+
+    import physics_manim.core.quantum_chem as module
+
+    tree = ast.parse(Path(module.__file__).read_text(encoding="utf-8"))
+    for node in ast.walk(tree):
+        names = (
+            [a.name for a in node.names]
+            if isinstance(node, ast.Import)
+            else [node.module]
+            if isinstance(node, ast.ImportFrom)
+            else []
+        )
+        for name in names:
+            assert name.split(".")[0] in sys.stdlib_module_names | {
+                "numpy",
+                "scipy",
+                "physics_manim",
+            }
+            if name.startswith("physics_manim."):
+                assert name.startswith("physics_manim.core.")
