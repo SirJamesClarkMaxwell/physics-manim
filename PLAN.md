@@ -936,6 +936,33 @@ Akceptacja:
 
 **Budżet:** ~4 h, raport przy 8 h.
 
+Zrobione (2026-11-08; rdzeń tutaj, scenę demo napisał codex w tle):
+- `core/quantum_chem.py`:
+  - `oriented(centre, n, l, m, Z, axes)` — orbital (n, l, m) osi lokalnych (LocalAxes D26 albo
+    macierz wierszy x, y, z) zapisany w globalnych rzeczywistych harmonikach; dokładny, bo
+    obrót miesza tylko 2l+1 harmonik jednego l;
+  - `hybrids(centre, n, kind, axes)` — pełny zestaw sp (±z), sp² (płaszczyzna xy, od x), sp³
+    (+z i trzy pod arccos(−1/3)); pozostałe p przez `oriented`;
+  - `bond_orbitals(first, second, normal, grid)` — pary σ, π, δ, φ… (|m| = 0, 1, 2, 3…)
+    w ramie wiązania, `BondOrbitals(first, second, bonding, antibonding)`; znak opisany
+    w rundzie 18; normalizacja na tej samej siatce co `CombineOrbitals`;
+  - jawne granice: l ≤ 80 (`MAX_L`), siatka automatyczna ≤ 10⁷ punktów (`MAX_GRID_POINTS`).
+- Animacje: `Hybridize` (do sp, sp²) i `CombineOrbitals(first, second)` (σ/π/δ) bez zmian
+  w kodzie. Demo `examples/f2b_catalog.py`: sp, sp², σ/σ*, π/π*, δ/δ* (3d z jawnym,
+  ilustracyjnym Z = 6), mp4 1080p na stronie postępów.
+- Demo F2a i F2b: znak orbitalu startowego z jego overlapu z celem. Wcześniej `Hybridize`
+  dopasowywał fazę celu do startu, więc hybryda z 2s kończyła z dużym płatem ujemnym (kolory
+  niespójne). σ → σ* bez skoku (przez `Hybridize`). Film F2a wyrenderowany ponownie.
+- Akceptacja:
+  1. normalizacja R_nl dla n ≤ 6, wszystkich l, i Y_lm dla l ≤ 4 — istniejące testy F2a;
+  2. sp 180°, sp² 120°, sp³ 109,47° (±0,01°) w losowej orientacji, ortonormalność ±1e-6;
+  3. obrót wokół skośnej osi wiązania: σ niezmienne, π −ψ przy 180°, δ −ψ przy 90°, na
+     całej siatce ±1e-3 (s, p, s–p, d dla σ; p, d dla π; oba δ);
+  4. antywiążący homojądrowy: |ψ| ≤ 1e-6 · max|ψ| w płaszczyźnie środkowej dla σ, π, δ.
+- Studio: panel Orbitals ma pole Z (0 = tablica Clementiego–Raimondiego), więc dodaje też
+  orbitale powłok spoza tablicy; bez Z — błąd z prośbą o Z. Zestawy w osiach lokalnych
+  i pary σ/π/δ są na razie tylko w API.
+
 ## F3 — teoria grup, minimum (D20)
 
 - Operator rzutowy ogólny (D22): dowolna grupa punktowa podana jako operacje + tablica

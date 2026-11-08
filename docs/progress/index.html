@@ -142,9 +142,9 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
 {
   "updated": "2026-11-08",
   "branch": "dev",
-  "commit": "dad9c94",
-  "now": "Noc 2026-11-08: F6d (nawigacja, osie a/b/c/a*/b*/c*, osie lokalne, H jak w DS), F2a, F3, F4 zrobione — czekają na Twoją ocenę; następna F5 (film NV⁻)",
-  "tests": "435 zielonych",
+  "commit": "a1a037e",
+  "now": "F2b (pełny katalog orbitali) zrobiony: dowolne n, l, m, zestawy sp/sp²/sp³ w dowolnych osiach, pary σ/π/δ; F6d, F2a, F3, F4 czekają na Twoją ocenę; następna F5 (film NV⁻)",
+  "tests": "473 zielonych",
   "phases": [
     {
       "id": "F0",
@@ -730,25 +730,25 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
     {
       "id": "F2b",
       "name": "Pełny katalog orbitali",
-      "status": "waiting",
+      "status": "done",
       "budget": "~4 h",
       "goal": "Dowolne n, l, m; sp, sp²; σ/σ*, π/π*, δ/δ*. Nie blokuje filmu.",
       "criteria": [
         [
-          "Normalizacja R_nl dla n ≤ 6, Y_lm dla l ≤ 4",
-          false
+          "Normalizacja R_nl dla n ≤ 6 (wszystkie l), Y_lm ortonormalne dla l ≤ 4 (±1e-6)",
+          true
         ],
         [
-          "sp 180°, sp² 120°, ortonormalność",
-          false
+          "sp 180°, sp² 120° (±0.01°) w dowolnej orientacji, ortonormalność ±1e-6",
+          true
         ],
         [
-          "Symetria σ, π, δ względem osi wiązania",
-          false
+          "Obrót wokół osi wiązania: σ niezmienne, π −ψ przy 180°, δ −ψ przy 90° (±1e-3 na całej siatce)",
+          true
         ],
         [
-          "Orbital antywiążący: zero w płaszczyźnie środkowej",
-          false
+          "Antywiążący homojądrowy: ψ = 0 w płaszczyźnie środkowej (±1e-6·max|ψ|) dla σ, π, δ",
+          true
         ]
       ]
     }
@@ -763,15 +763,24 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
     {
       "phase": "F2a",
       "title": "Orbitale: sp³ z 2s + 2p, potem σ i σ*",
-      "text": "2s i trzy 2p węgla (Z_eff Clementiego–Raimondiego) zamieniają się w cztery sp³; potem dwie hybrydy na atomach C w odległości 1.545 Å składają się w σ (duży płat między atomami) i σ* (płaszczyzna węzłowa w środku). Izopowierzchnie z portu `IsosurfaceMesher` przez shader `Surface` manimgl.",
+      "text": "2s i trzy 2p węgla (Z_eff Clementiego–Raimondiego) zamieniają się w cztery sp³; potem dwie hybrydy na atomach C w odległości 1.545 Å składają się w σ (duży płat między atomami) i σ* (płaszczyzna węzłowa w środku). Izopowierzchnie z portu `IsosurfaceMesher` przez shader `Surface` manimgl. (Wyrenderowane ponownie: każda hybryda kończy z dużym płatem dodatnim, σ → σ* bez skoku.)",
       "video": "demos/f2a-orbitals.mp4",
       "poster": "posters/f2a-orbitals.jpg"
     },
     {
       "phase": "F2a",
       "title": "B2: przezroczyste płaty z 4 stron",
-      "text": "Przód, tył, bok, skos: kula kontrolna, dwa przecinające się płaty ± (alfa 0.45) i nieprzezroczysty atom. Oczekiwania zapisane przed renderem w `reports/B2.md`. Znane ograniczenie: kolejność rysowania w przecięciu płatów (sortowanie tylko w obrębie płata).",
+      "text": "Przód, tył, bok, skos: kula kontrolna, dwa przecinające się płaty ± (alfa 0.45) i nieprzezroczysty atom. Oczekiwania zapisane przed renderem w `reports/B2.md`. Znane ograniczenie: kolejność rysowania w przecięciu płatów (sortowanie tylko w obrębie płata). (Wyrenderowane ponownie: każda hybryda kończy z dużym płatem dodatnim, σ → σ* bez skoku.)",
       "image": "posters/b2-four-views.png"
+    },
+    {
+      "phase": "F2b",
+      "title": "Katalog orbitali: sp, sp², σ/σ*, π/π*, δ/δ*",
+      "text": "2s i 2p węgla zamieniają się w dwie hybrydy sp (±z), potem w trzy sp² co 120°. Następnie trzy pary na dwóch centrach w odległości 1.545 Å: σ z 2p (duży płat między atomami, σ* z płaszczyzną węzłową), π z 2p (płaty nad i pod osią) i δ z 3d (Z = 6, wybór ilustracyjny). Przejście wiążący → antywiążący bez skoku. Kolory: + niebieski, − pomarańczowy; każda hybryda kończy z dużym płatem dodatnim.",
+      "video": "demos/f2b-catalog.mp4",
+      "poster": "posters/f2b-catalog.jpg",
+      "source": "examples/f2b_catalog.py",
+      "code": "\"\"\"F2b: sp and sp2 hybrids, then sigma, pi and delta bonding / antibonding pairs.\n\nRender: ``manimgl examples/f2b_catalog.py CatalogDemo -w -l``.\nLengths are in Å. The diamond C–C separation 1.545 Å is sqrt(3)/4 times\nthe conventional lattice parameter 3.567 Å, rounded to three decimals\n(Ashcroft & Mermin, Solid State Physics, diamond structure).\nCarbon 2s/2p charges come from the bundled Clementi–Raimondi table via z_eff.\nThe 3d pair uses illustrative Z = 6 at the same separation, not a carbon shell.\nQuantum numbers specify 2s, 2p and 3d; Cartesian vectors specify centres and axes.\nAll grid bounds and resolutions, camera angles, display scale, nucleus radius,\nfont size and timings are explicit illustrative choices. The illustrative\nisovalue 0.12 Å**(-3/2) matches f2a. Scripted duration is 27.5 s.\n\"\"\"\n\nimport numpy as np\nfrom manimlib import UL, FadeOut, Group, Sphere, Text, ThreeDScene\n\nfrom physics_manim.core.quantum_chem import (\n    AtomicOrbital,\n    Grid,\n    Orbital,\n    bond_orbitals,\n    hybrids,\n    overlap,\n    z_eff,\n)\nfrom physics_manim.gl import CombineOrbitals, Hybridize, OrbitalSurface, ShowOrbital\n\nCC_ANGSTROM = 1.545\nD_Z = 6.0  # Illustrative choice: compact 3d lobes at a carbon-like separation, not tabulated Z_eff.\n\n\nclass CatalogDemo(ThreeDScene):\n    def construct(self):\n        self.frame.reorient(-25, 65)\n        grid = Grid((-2.5,) * 3, (5 / 47,) * 3, (48,) * 3)\n        z_s, z_p = z_eff(\"C\", 2, 0), z_eff(\"C\", 2, 1)\n        for kind, title, shells in (\n            (\"sp\", \"sp\", ((0, 0), (1, 0))),\n            (\"sp2\", \"sp²\", ((0, 0), (1, 1), (1, -1))),\n        ):\n            label = Text(title, font_size=30).to_corner(UL).fix_in_frame()\n            atoms = [AtomicOrbital((0, 0, 0), 2, l, m, z_s if l == 0 else z_p) for l, m in shells]\n            targets = hybrids((0, 0, 0), 2, kind, None, z_s, z_p)\n            # Each start takes the sign of its overlap with its target: Hybridize keeps the\n            # start's phase, so every hybrid then ends with its large lobe positive.\n            starts = [Orbital(((a, np.sign(overlap(a, t))),)) for a, t in zip(atoms, targets)]\n            orbitals = [OrbitalSurface(start, grid, 0.12, scale=1.5) for start in starts]\n            nucleus = Sphere(radius=0.12, color=\"#AAAAAA\")\n            self.add(nucleus, label)\n            for mob in orbitals:\n                mob.always_sort_to_camera(self.camera)\n            self.play(*(ShowOrbital(mob) for mob in orbitals), run_time=1)\n            self.wait(0.5)\n            self.play(\n                *(Hybridize(mob, target) for mob, target in zip(orbitals, targets)), run_time=2\n            )\n            self.wait(0.5)\n            self.remove(nucleus, label, *orbitals)\n\n        centres = [(-CC_ANGSTROM / 2, 0, 0), (CC_ANGSTROM / 2, 0, 0)]\n        grid = Grid(\n            (-CC_ANGSTROM / 2 - 2.5, -2.5, -2.5),\n            ((CC_ANGSTROM + 5) / 47, 5 / 47, 5 / 47),\n            (48,) * 3,\n        )\n        for title, n, l, m, z in (\n            (\"σ / σ*\", 2, 1, 0, z_p),\n            (\"π / π*\", 2, 1, 1, z_p),\n            (\"δ / δ*\", 3, 2, -2, D_Z),\n        ):\n            bond = bond_orbitals(\n                AtomicOrbital(centres[0], n, l, m, z),\n                AtomicOrbital(centres[1], n, l, m, z),\n                normal=(0, 0, 1),\n                grid=grid,\n            )\n            label = Text(title, font_size=30).to_corner(UL).fix_in_frame()\n            nuclei = Group(\n                *(Sphere(radius=0.12, color=\"#AAAAAA\").move_to(1.5 * np.array(p)) for p in centres)\n            )\n            pair = [OrbitalSurface(h, grid, 0.12, scale=1.5) for h in (bond.first, bond.second)]\n            self.add(nuclei, label)\n            for mob in pair:\n                mob.always_sort_to_camera(self.camera)\n            self.play(*(ShowOrbital(mob) for mob in pair), run_time=1)\n            self.wait(0.5)\n            self.play(CombineOrbitals(pair[0], bond.second), FadeOut(pair[1]), run_time=2)\n            self.wait(0.5)\n            # bonding -> antibonding: the second orbital's share passes through zero and returns\n            # with the opposite sign, so the mid-plane node appears without a jump.\n            self.play(Hybridize(pair[0], bond.antibonding), run_time=2)\n            self.wait(0.5)\n            self.remove(nuclei, label, *pair)\n"
     },
     {
       "phase": "F4",
@@ -913,6 +922,10 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
       "text": "Obrazek w Demach i `reports/B2.md`. Czy przecięcia płatów ± wyglądają akceptowalnie, czy potrzebny własny shader (OIT)?"
     },
     {
+      "title": "Katalog orbitali (F2b)",
+      "text": "Film w Demach: sp, sp², σ/σ*, π/π*, δ/δ*. Czy tak ma wyglądać? W API: `oriented` (orbital w osiach lokalnych), `hybrids` (zestawy w dowolnej orientacji), `bond_orbitals` (pary σ/π/δ). W Studio na razie tylko pole Z dla powłok spoza tablicy — czy zestawy i pary σ/π/δ mają trafić do panelu Orbitals?"
+    },
+    {
       "title": "Demo orbitali i scena poziomów NV⁻",
       "text": "Dwa filmy w Demach: sp³ → σ/σ* (manimgl) i poziomy NV⁻ z ZPL (CE). Tempo, kolory płatów (+ niebieski, − pomarańczowy), układ diagramu?"
     },
@@ -922,6 +935,18 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
     }
   ],
   "updates": [
+    {
+      "date": "2026-11-08",
+      "title": "F2b: pełny katalog orbitali",
+      "items": [
+        "Dowolny orbital wodoropodobny (n, l, m; l ≤ 80) w osiach lokalnych (D26) — dokładnie, jako kombinacja 2l+1 globalnych harmonik.",
+        "Pełne zestawy hybryd sp, sp², sp³ w dowolnej orientacji; pozostałe p przez `oriented`.",
+        "Pary σ/π/δ (i dalsze) w ramie wiązania: wiążący i antywiążący, normalizowane na tej samej siatce co animacja `CombineOrbitals`.",
+        "Studio: pole Z dla powłok spoza tablicy Clementiego–Raimondiego (bez cichej wartości domyślnej).",
+        "Dema F2a i F2b: kolory hybryd spójne (duży płat dodatni), przejście σ → σ* bez skoku.",
+        "Runda 18 (codex): 7 uwag, wszystkie przyjęte z testami."
+      ]
+    },
     {
       "date": "2026-11-08",
       "title": "Noc: F6d, F2a, F3, F4",
@@ -1130,6 +1155,10 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
     }
   ],
   "reviews": [
+    [
+      "2026-11-08",
+      "Runda 18: kod F2b. 7 uwag, przyjęte z testami: normalizacja na siatce animacji, znak par heterojądrowych z overlapu, ramy w tolerancji LocalAxes, długość `normal`, limit siatki automatycznej, test kryterium 3 na całej siatce, jawne l ≤ 80."
+    ],
     [
       "2026-11-08",
       "Runda 17: kod F3 i F4. 5 uwag, przyjęte z testami: ortonormalność orbitali w gęstościach, osie lokalne NV (e_x, e_y jak x, y), próg względny SALC, jawne klasy dla C2v, znaki całej tabeli 1 Dohertyego."

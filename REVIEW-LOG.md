@@ -1831,3 +1831,75 @@ Wszystkie 5 przyjęte, z testami regresji:
   Test: C2v bez nazw — błąd z podpowiedzią, z nazwami — charaktery, złe nazwy — błąd.
 - **#5** Test wszystkich 14 stanów względem tabeli 1 przepisanej osobno (znaki każdego
   wyznacznika, także globalne) oraz fazy partnerów E (#2).
+
+## Runda 18 — codex, 2026-11-08: kod F2b
+
+Recenzent: `codex exec -s read-only`. Zakres: niezacommitowane zmiany F2b w
+`core/quantum_chem.py` (`oriented`, `hybrids`, `bond_orbitals`), docstring `CombineOrbitals`,
+testy F2b. Odpowiedź poniżej bez zmian.
+
+1. **[WAŻNE] Konstruktor i animacja używają różnych norm.**  
+   **Dowód:** [quantum_chem.py:365](D:/Programming/Python/manim/manim-ssp/src/physics_manim/core/quantum_chem.py:365) łączy analityczne `S₁₁=S₂₂=1` z próbkowanym overlapem. `CombineOrbitals` używa całej macierzy próbkowanej. Dla istniejącego przypadku `delta xy` na `BOND_GRID` normy kwadratowe wynoszą `0.99778556` i `0.98938135`. Odtworzenie ścieżki współczynników animacji daje różnicę względem `bond.antibonding` równą **0.00535199·max|ψ|**. Automatyczna siatka również zawodzi: dla dwóch 1s, `Z=1`, odległość `0.1 Å`, norma antywiążącego wynosi `1.07019691`; przy `0.001 Å` próbkowane `S>1` powoduje wyjątek.  
+   **Konsekwencja:** deklarowana normalizacja oraz zgodność konstruktora z końcem animacji nie są zapewnione. Pominięcie norm dla d w teście ukrywa część problemu.  
+   **Poprawka:** przy jawnej siatce używać pełnego `overlap_matrix((a, b), grid)`. Dla automatycznej sprawdzać zbieżność, szczególnie gdy `1−S` jest małe. Porównywać konstruktor i animację także dla δ/δ*.
+
+2. **[WAŻNE] Faza zewnętrznego płata nie gwarantuje konstruktywnej interferencji heterojądrowej w obszarze wiązania.**  
+   **Dowód:** [quantum_chem.py:357](D:/Programming/Python/manim/manim-ssp/src/physics_manim/core/quantum_chem.py:357). Dla centrów `(0,0,−0.7)` i `(0,0,0.7)`, pierwszego orbitalu `2s, Z=3` i drugiego `3p_z, Z=3.5`, w środku:
+   `first=+0.364348`, `second=−0.227122`, `bonding=0.079683`, `antibonding=0.581618`. Suma dodatkowo zmienia znak między `z=0` i `z=0.2`, wewnątrz odcinka między jądrami. Obecny test heterojądrowy sprawdza wyłącznie 2s–2p.  
+   **Konsekwencja:** obietnica wiążącej sumy jest szersza niż implementacja. Parzystość harmoniki i znak ostatniego płata nie uwzględniają położenia węzłów radialnych względem drugiego centrum.  
+   **Poprawka:** określić, w którym obszarze suma ma być konstruktywna, i uwzględnić tam fazy radialne. Usunąć bezwarunkową obietnicę braku węzła; dodać przypadki 2s–3p i 2p–3d z różnymi Z. Sama zgodność faz nie stanowi też dowodu energetycznego wiązania.
+
+3. **[WAŻNE] `oriented` odrzuca ramy dopuszczone przez D26 i `LocalAxes`.**  
+   **Dowód:** [quantum_chem.py:282](D:/Programming/Python/manim/manim-ssp/src/physics_manim/core/quantum_chem.py:282). `LocalAxes("ok", x=(1+4e-7,0,0))` przechodzi walidację ortonormalności `1e-6`, ale przekazanie go do `oriented` dla `l=1,2,4` kończy się `ArithmeticError`. Dopuszczona niedokładność ramy przekracza próg reszty dopasowania `1e-9`.  
+   **Konsekwencja:** poprawny zapis osi z YAML lub Studio może być bezużyteczny dla orbitali. Komunikat błędnie wskazuje uwarunkowanie punktów.  
+   **Poprawka:** uzgodnić interpretację ram zaakceptowanych z tolerancją z obliczeniem rotacji i kontrolą reszty. Dodać test z rzeczywistym `LocalAxes` blisko granicy tolerancji.
+
+4. **[WAŻNE] Długość wektora `normal` zmienia orientację orbitalu.**  
+   **Dowód:** [quantum_chem.py:354](D:/Programming/Python/manim/manim-ssp/src/physics_manim/core/quantum_chem.py:354) przekazuje nieznormalizowany wektor jako przesunięcie celu. `make_axes` przy rzucie krótszym niż `1e-3` wybiera oś zastępczą. Dla wiązania wzdłuż z i `m=1`, `normal=(0,1,0)` daje p_y, natomiast `(0,1e-4,0)` daje p_x — mimo identycznego kierunku i braku równoległości. Mutacja całkowicie ignorująca `normal` przeszła **26/26 testów F2b**.  
+   **Konsekwencja:** zmiana skali argumentu obraca π/δ; testy tego nie wykrywają.  
+   **Poprawka:** znormalizować poprawny `normal` przed utworzeniem celu. Sprawdzać bezpośrednio kierunek lokalnego x oraz niezmienność względem długości `normal`.
+
+5. **[WAŻNE] Domyślna siatka może wymagać dziesiątek gigabajtów już dla n≤6.**  
+   **Dowód:** wywołanie z [quantum_chem.py:364](D:/Programming/Python/manim/manim-ssp/src/physics_manim/core/quantum_chem.py:364) trafia do `_integration_grid`. Dla 1s–6p, obu `Z=1`, odległość `1.4 Å`, siatka ma `865×865×876`, czyli **655 445 100 punktów**. Sama tablica współrzędnych potrzebuje **14.65 GiB**, przed polami i tablicami pomocniczymi.  
+   **Konsekwencja:** zwykłe wywołanie bez `grid` może wyczerpać pamięć. Komentarz o koszcie nie zabezpiecza publicznego API.  
+   **Poprawka:** sprawdzić rozmiar przed alokacją i przy przekroczeniu limitu wymagać jawnej siatki. Objąć taki przypadek testem bez tworzenia tablic punktów.
+
+6. **[DROBNE] Test kryterium 3 nie egzekwuje dokładnie tolerancji zapisanej w PLAN.**  
+   **Dowód:** [test_quantum_chem.py:585](D:/Programming/Python/manim/manim-ssp/tests/test_quantum_chem.py:585) wybiera co siódmy punkt, a następnie stosuje `atol=1e-3*scale` i domyślne `rtol`. Dla `sigma s`, `scale=2.11133`, więc dopuszczalny błąd absolutny przekracza `2.1e-3`, zamiast zapisanego `1e-3`.  
+   **Konsekwencja:** przejście testu nie dowodzi literalnego spełnienia kryterium na całej siatce.  
+   **Poprawka:** sprawdzać pełną siatkę, ewentualnie porcjami, z `atol=1e-3, rtol=0`.
+
+7. **[DROBNE] Deklaracja dowolnego l ma nieujawniony limit numeryczny.**  
+   **Dowód:** [quantum_chem.py:97](D:/Programming/Python/manim/manim-ssp/src/physics_manim/core/quantum_chem.py:97). `real_ylm(86,86,[0.3,0.4,0.5])` zwraca `−inf`; odpowiednie `oriented(n=87,l=86,m=86,axes=I)` kończy się `LinAlgError`. Dla sprawdzonych `l≤60` uwarunkowanie próbek nie było przyczyną problemu.  
+   **Konsekwencja:** poprawne liczby kwantowe mogą dawać nieskończone pole lub nieczytelny wyjątek, mimo deklaracji pełnej ogólności.  
+   **Poprawka:** obliczać bezpośrednio znormalizowane harmoniki stabilną metodą albo jawnie ograniczyć wspierany zakres i walidować go.
+
+Weryfikacja: **76 testów przeszło, 4 wymagające zapisu pominięto**. Kryterium 1 rzeczywiście obejmuje 21 funkcji radialnych dla n≤6 i macierz Grama 25 harmonik dla l≤4. Testy kryteriów 2 i 4 przeszły. Mutacje transpozycji ramy oraz usunięcia obu reguł znaku zostały wykryte.
+
+Pominięto wskazane pliki użytkownika i demo; niczego nie zmieniono. Test GL zablokował zapis cache ManimGL — zgodność współczynników sprawdzono bez renderowania.
+
+### Co weszło do kodu i planu
+
+Wszystkie 7 przyjęte, z testami regresji:
+
+- **#1** `bond_orbitals` normalizuje pełną próbkowaną macierzą `overlap_matrix((a, b), grid)`,
+  tą samą, której używa `CombineOrbitals` na tej siatce; bez siatki — siatka automatyczna,
+  też w całości próbkowana (macierz Grama próbek jest dodatnio półokreślona, więc bliskie
+  centra nie dają S > 1). Test: normy na siatce = 1 (±1e-9) dla wszystkich par, także d;
+  ostatnia klatka `CombineOrbitals` = `bonding`/`antibonding` (±1e-9 · max) dla s, σ p, π, δ.
+- **#2** Znak drugiego orbitalu: przy równych n, l, Z — parzystość lustra (−1)^(l+|m|)
+  (węzeł antywiążącego w płaszczyźnie środkowej, kryterium 4); w pozostałych przypadkach —
+  znak dodatniego overlapu (kombinacja w fazie, niższa w obrazie Hückla /
+  Wolfsberga–Helmholza); brak overlapu → błąd. Obietnica „brak węzła” dla par
+  heterojądrowych usunięta z docstringu. Testy: 2s–2p, 2s–3p (przypadek recenzenta), 2p–3d,
+  2p–2p o różnych Z — overlap > 0; para bez overlapu — błąd.
+- **#3** `_frame` zamienia ramę w tolerancji LocalAxes (1e-6) na najbliższy dokładny obrót
+  (SVD). Test: `LocalAxes` z x = (1 + 4e-7, 0, 0) dla l = 1, 2, 4.
+- **#4** `normal` normalizowany przed `make_axes`; zerowy — błąd. Test: długości 1, 1e-4,
+  1e3 dają to samo p_y; skośny `normal` wyznacza oś x orbitalu.
+- **#5** `MAX_GRID_POINTS = 10**7` dla siatek automatycznych (także w `overlap`): błąd
+  „pass a grid” przed alokacją. Test: 1s–6p wodoru (~6,6·10⁸ punktów).
+- **#6** Test kryterium 3 na całej siatce, `rtol=0`, `atol=1e-3`.
+- **#7** `MAX_L = 80`: `real_ylm` (więc i `AtomicOrbital`, `oriented`) odrzuca l > 80
+  z jawnym komunikatem. Pomiar: macierz Grama harmonik dla l = 20…80 dokładna do 3e-13;
+  SciPy przepełnia się od ok. l = 86. Test: l = 80 skończone, 81 i 86 — błąd.
