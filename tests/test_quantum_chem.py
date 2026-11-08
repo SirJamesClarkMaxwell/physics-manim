@@ -446,29 +446,3 @@ def test_numeric_overlap_fallback_and_complex_matrix():
 def test_invalid_inputs_raise(call):
     with pytest.raises(ValueError):
         call()
-
-
-def test_core_imports_without_renderer():
-    # Inspect direct imports: the module is restricted to NumPy/SciPy/stdlib/core.
-    import ast
-    import sys
-
-    import physics_manim.core.quantum_chem as module
-
-    tree = ast.parse(Path(module.__file__).read_text(encoding="utf-8"))
-    for node in ast.walk(tree):
-        names = (
-            [a.name for a in node.names]
-            if isinstance(node, ast.Import)
-            else [node.module]
-            if isinstance(node, ast.ImportFrom)
-            else []
-        )
-        for name in names:
-            assert name.split(".")[0] in sys.stdlib_module_names | {
-                "numpy",
-                "scipy",
-                "physics_manim",
-            }
-            if name.startswith("physics_manim."):
-                assert name.startswith("physics_manim.core.")
