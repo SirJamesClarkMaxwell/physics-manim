@@ -27,6 +27,16 @@ def nacl():
 
 
 @pytest.fixture
+def gui():
+    """An ImGui context for studio methods that read the keyboard's modifiers."""
+    from imgui_bundle import imgui
+
+    context = imgui.create_context()
+    yield
+    imgui.destroy_context(context)
+
+
+@pytest.fixture
 def water(tmp_path):
     path = tmp_path / "water.xyz"
     ase.io.write(path, molecule("H2O"))
@@ -212,3 +222,76 @@ def test_an_image_is_picked_as_its_site_with_its_shift(nacl):
         hit = view.hit(x, y)
         picked += hit == ("site", site, shift)
     assert picked > 0  # images on top are hit as (site, shift); the rest lie behind atoms
+
+
+# --- F6e E4: distance and angle pins -------------------------------------------------------
+
+
+def test_pins_are_added_once_whichever_way_round(nacl):
+    config = doc.add_measurements(nacl, "distance", [((3, ORIGIN), (34, ORIGIN))])
+    same = doc.add_measurements(config, "distance", [((34, ORIGIN), (3, ORIGIN))])
+    assert same.measurements == config.measurements  # DS: M is add-only, idempotent
+    image = doc.add_measurements(config, "distance", [((0, ORIGIN), (0, (1, 0, 0)))])
+    pin = image.measurements[-1]
+    from physics_manim.core.config import measurement_value
+
+    assert measurement_value(pin, nacl.structure())[0] == pytest.approx(11.28)  # not zero
+    angle = doc.add_measurements(image, "angle", [((20, ORIGIN), (3, ORIGIN), (34, ORIGIN))])
+    again = doc.add_measurements(angle, "angle", [((34, ORIGIN), (3, ORIGIN), (20, ORIGIN))])
+    assert len(again.measurements) == len(angle.measurements) == 3
+    assert measurement_value(angle.measurements[-1], nacl.structure())[0] == pytest.approx(90)
+    gone = doc.remove_measurements(again, [pin.id])
+    assert pin.id not in {m.id for m in gone.measurements}
+    flipped = doc.set_measurements(again, [pin.id], flipped=True, scale=1.5)
+    record = next(m for m in flipped.measurements if m.id == pin.id)
+    assert record.flipped and record.style.scale == 1.5
+
+
+def test_bond_angles_pair_every_two_bonds_at_a_site():
+    bonds = [(0, 1, (0, 0, 0)), (0, 2, (0, 0, 0)), (3, 0, (1, 0, 0))]
+    angles = doc.bond_angles(None, bonds)
+    at_zero = [a for a in angles if a[1] == (0, ORIGIN)]
+    assert len(at_zero) == 3  # three bonds at site 0 -> three angles
+    assert ((3, (-1, 0, 0))) in {arm for a in at_zero for arm in (a[0], a[2])}
+
+
+def test_m_chords_measure_the_selection_and_everything(nacl, gui, tmp_path):
+    from imgui_bundle import imgui
+
+    from physics_manim.studio.app import Studio
+
+    path = tmp_path / "nacl.vasp"
+    path.write_bytes(NACL.read_bytes())
+    studio = Studio()
+    studio.open(str(path))
+    studio.view = Viewport(Camera(**film_camera(resolution=(320, 180))))
+    studio.view.show(studio.document.config)
+    pressed = set()
+    io = imgui.get_io()
+
+    def chord(ctrl=False, shift=False, alt=False, key=imgui.Key.m):
+        io.key_ctrl, io.key_shift, io.key_alt = ctrl, shift, alt
+        pressed.clear()
+        pressed.add(key)
+        return studio.measure_keys(io, lambda k: k in pressed)
+
+    studio.selection, studio.order, studio.hits = {3, 34}, [3, 34], [(3, ORIGIN), (34, ORIGIN)]
+    assert chord()
+    assert [m.kind for m in studio.document.config.measurements] == ["distance"]
+    studio.selection, studio.order = {2, 3, 34}, [2, 3, 34]
+    studio.hits = [(2, ORIGIN), (3, ORIGIN), (34, ORIGIN)]
+    chord(shift=True)
+    angle = studio.document.config.measurements[-1]
+    assert angle.kind == "angle" and angle.points[1].site == 3  # the vertex has both bonds
+    chord(ctrl=True)
+    drawn = len(studio.drawn_bond_keys())
+    assert sum(m.kind == "distance" for m in studio.document.config.measurements) == drawn
+    chord(ctrl=True, alt=True)
+    assert all(m.kind == "angle" for m in studio.document.config.measurements)
+    studio.selection, studio.hits, studio.order, studio.bond_selection = set(), [], [], set()
+    chord()  # nothing selected: the two-click tool
+    assert studio.tool == "measure_distance"
+    studio.measure_click(("site", 0, ORIGIN))
+    studio.measure_click(("site", 0, (1, 0, 0)))
+    assert studio.document.config.measurements[-1].kind == "distance"
+    io.key_ctrl = io.key_shift = io.key_alt = False

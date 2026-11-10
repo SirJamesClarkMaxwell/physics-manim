@@ -150,6 +150,7 @@ class OverlaysMixin:
         elif self.tool == "circle" and hovered:
             draw.add_circle_filled(io.mouse_pos, self.brush, fill)
             draw.add_circle(io.mouse_pos, self.brush, brush)
+        self.draw_measurements(draw)  # last: DS draws labels over everything
 
     def axes_lines(self) -> list[tuple[str, np.ndarray]]:
         """Drawn local axes in window points: rows origin, +x, +y, +z, -x, -y, -z tips."""

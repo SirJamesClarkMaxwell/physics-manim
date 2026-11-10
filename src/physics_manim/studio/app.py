@@ -29,6 +29,7 @@ from physics_manim.core.volumes import KINDS
 from physics_manim.studio import document as edits
 from physics_manim.studio import theme
 from physics_manim.studio.document import Document
+from physics_manim.studio.measure import MeasureMixin
 from physics_manim.studio.orbital_panel import OrbitalPanelMixin
 from physics_manim.studio.overlays import OverlaysMixin, _u32
 from physics_manim.studio.toolbars import ToolbarMixin
@@ -59,7 +60,7 @@ def _edited(old, new, digits: int = 4) -> tuple:
     )
 
 
-class Studio(ToolbarMixin, OrbitalPanelMixin, OverlaysMixin):
+class Studio(ToolbarMixin, OrbitalPanelMixin, OverlaysMixin, MeasureMixin):
     def __init__(self, path: str | None = None):
         self.document: Document | None = None
         self.selection: set[int] = set()
@@ -112,6 +113,11 @@ class Studio(ToolbarMixin, OrbitalPanelMixin, OverlaysMixin):
         self.orbital_z = 0.0  # Z for shells outside the Clementi-Raimondi table; 0 = none
         self.want_orbital_menu = False  # the vertical toolbar's "add orbital" button
         self.tool_callbacks["add_orbital"] = lambda: setattr(self, "want_orbital_menu", True)
+        self.label_selection: set[str] = set()  # measurement pins (DS labels)
+        self.measure_points: list = []  # atoms clicked so far with a measuring tool
+        self.label_boxes: dict = {}  # pin -> (x, y, reach) of its label on the window
+        self.tool_callbacks["measure_distance"] = lambda: self.start_measuring("distance")
+        self.tool_callbacks["measure_angle"] = lambda: self.start_measuring("angle")
 
     # --- state -------------------------------------------------------------------------------
 
@@ -267,6 +273,8 @@ class Studio(ToolbarMixin, OrbitalPanelMixin, OverlaysMixin):
             return imgui.is_key_pressed(name, False)
 
         numbers = (K._1, K._2, K._3, K._4, K._5)
+        if self.measure_keys(io, key):
+            return
         if _only(io, ctrl=True) and any(key(number) for number in numbers):
             self.selection_mode = next(i for i, number in enumerate(numbers) if key(number))
             self.hover_key = None
@@ -398,7 +406,10 @@ class Studio(ToolbarMixin, OrbitalPanelMixin, OverlaysMixin):
     def delete_selected(self) -> None:
         """Delete: sites become vacancies, bonds hidden, orbitals, a volume or local axes
         removed."""
-        if self.orbital_selection and not self.selection and not self.bond_selection:
+        if self.label_selection and not self.selection and not self.bond_selection:
+            self.act(edits.remove_measurements, sorted(self.label_selection))
+            self.label_selection = set()
+        elif self.orbital_selection and not self.selection and not self.bond_selection:
             self.delete_orbitals(self.orbital_selection)
         elif self.selection:
             self.act(edits.make_vacancies, sorted(self.selection))
@@ -614,9 +625,16 @@ class Studio(ToolbarMixin, OrbitalPanelMixin, OverlaysMixin):
                 view.orbit(*drag)
         if io.key_alt:
             return
-        if self.tool == "select":
+        if self.tool.startswith("measure"):
             if hovered and imgui.is_mouse_clicked(0):
-                self.select_hit(self.hit_at(mouse))
+                self.measure_click(self.hit_at(mouse))
+        elif self.tool == "select":
+            if hovered and imgui.is_mouse_clicked(0):
+                label = self.label_at(mouse) if self.can_select("label") else None
+                if label is not None:
+                    self.select_label(label)
+                else:
+                    self.select_hit(self.hit_at(mouse))
             key = (mouse.x, mouse.y, self.view_box, view.revision, hovered, self.selection_mode)
             if imgui.is_any_mouse_down():  # orbiting or dragging: no hover to show
                 self.hover, self.hover_key = None, None
@@ -681,6 +699,7 @@ class Studio(ToolbarMixin, OrbitalPanelMixin, OverlaysMixin):
             self.selection, self.bond_selection = set(), set()
             self.hits = []
             self.orbital_selection = []
+            self.label_selection = set()
             if kind != "volume":
                 self.volume = None
             if kind != "axes":

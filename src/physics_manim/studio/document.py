@@ -764,3 +764,89 @@ def detach_orbital(config: SceneConfig, orbital_id: str, index: int | None = Non
         for i, c in enumerate(record.centers)
     )
     return set_orbital_record(config, orbital_id, replace(record, centers=centers))
+
+
+# --- measurements: Defect-Studio's distance and angle pins (F6e E4, D28) ---------------------
+
+
+def _relative(points) -> tuple:
+    """The points as (site, shift) with the first point in the cell, so the same pin
+    reached from another image compares equal."""
+    base = np.array(points[0][1])
+    return tuple((int(s), tuple(int(x) for x in np.subtract(shift, base))) for s, shift in points)
+
+
+def _pin_key(kind: str, points) -> tuple:
+    """Canonical identity: a distance either way round, an angle with its arms either way."""
+    points = [(int(s), tuple(shift)) for s, shift in points]
+    return (kind, min(_relative(p) for p in (points, points[::-1])))
+
+
+def _pins(config: SceneConfig) -> dict:
+    return {
+        _pin_key(m.kind, [(p.site, p.shift) for p in m.points]): m.id for m in config.measurements
+    }
+
+
+def add_measurements(config: SceneConfig, kind: str, groups) -> SceneConfig:
+    """Pins on ``groups`` of (site, shift): two per distance, (arm, vertex, arm) per angle.
+    Adding a pin that is already there changes nothing (DS: M is add-only)."""
+    from physics_manim.core.config import Measurement
+
+    taken = _pins(config)
+    names = {m.id for m in config.measurements}
+    records = list(config.measurements)
+    for group in groups:
+        key = _pin_key(kind, group)
+        if key in taken:
+            continue
+        points = tuple(Towards(site, shift) for site, shift in key[1])
+        stem = ("d " if kind == "distance" else "∠ ") + "-".join(str(s) for s, _ in key[1])
+        name = next(
+            n
+            for n in itertools.chain([stem], (f"{stem} {k}" for k in itertools.count(2)))
+            if n not in names
+        )
+        names.add(name)
+        taken[key] = name
+        records.append(Measurement(name, kind, points))
+    result = replace(config, measurements=tuple(records))
+    result.validate()
+    return result
+
+
+def remove_measurements(config: SceneConfig, ids) -> SceneConfig:
+    ids = set(ids)
+    return replace(config, measurements=tuple(m for m in config.measurements if m.id not in ids))
+
+
+def set_measurements(config: SceneConfig, ids, **fields) -> SceneConfig:
+    """``fields`` on the pins ``ids``; ``scale`` and ``color`` go to their label style."""
+    ids = set(ids)
+    style = {k: fields.pop(k) for k in ("scale", "color") if k in fields}
+    records = []
+    for m in config.measurements:
+        if m.id in ids:
+            m = replace(m, **fields)
+            if style:
+                m = replace(m, style=replace(m.style, **style))
+        records.append(m)
+    result = replace(config, measurements=tuple(records))
+    result.validate()
+    return result
+
+
+def bond_angles(config: SceneConfig, bonds, centres=None) -> list[tuple]:
+    """(arm, vertex, arm) of every angle between two bonds at one site, as (site, shift)
+    with the vertex in the cell; only at ``centres`` (site IDs) when given."""
+    arms: dict[int, list] = {}
+    for a, b, shift in bonds:
+        arms.setdefault(a, []).append((b, tuple(shift)))
+        arms.setdefault(b, []).append((a, tuple(-np.asarray(shift))))
+    angles = []
+    for vertex, ends in arms.items():
+        if centres is not None and vertex not in centres:
+            continue
+        for first, second in itertools.combinations(sorted(set(ends)), 2):
+            angles.append((first, (vertex, (0, 0, 0)), second))
+    return angles
