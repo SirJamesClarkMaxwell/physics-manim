@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import itertools
+import math
 import subprocess
 import tempfile
 from dataclasses import replace
@@ -23,6 +24,7 @@ from manimlib import (
     Surface,
     SurfaceMesh,
     Tex,
+    Text,
     VGroup,
     VMobject,
 )
@@ -38,6 +40,7 @@ from physics_manim.core.config import (
     PresetOrbital,
     SceneConfig,
     Towards,
+    measurement_value,
 )
 from physics_manim.core.lattice import DISTANCE as LATTICE_DISTANCE
 from physics_manim.core.lattice import closed_cell
@@ -359,6 +362,7 @@ class Structure(Group):
     drawing the image atom; ``periodic_bonds=False`` leaves them out of the picture (the model
     keeps them). ``atom(id)`` and ``bond(key)`` return the submobjects; animations in
     :mod:`physics_manim.gl.animations` change the model and the mobjects together.
+    ``measurements`` are config pins, drawn last as camera-facing text without depth testing.
     """
 
     def __init__(
@@ -380,6 +384,7 @@ class Structure(Group):
         orbital_preview=(),
         detached_orbitals: bool = False,
         periodic_images: bool = False,
+        measurements=(),
         **kwargs,
     ):
         super().__init__(**kwargs)
@@ -402,6 +407,8 @@ class Structure(Group):
         self.masked = covered(model, self.volume_states.values())  # site IDs the volumes hide
         self.periodic_bonds = periodic_bonds
         self.frame = frame  # the scene's camera frame; outlines and labels turn to face it
+        self.measurements = tuple(measurements)
+        self.measurement_labels = Group()
         if sheet is not None and style is not None:
             raise ValueError("pass either style (one layer) or sheet (the whole stack)")
         if sheet is None:
@@ -448,6 +455,82 @@ class Structure(Group):
         if reuse is not None:  # manimgl keeps parents: the old structure lets go of its parts
             _set_parts(reuse, [])
         self._set_all_parts()
+        if self.measurements:
+            self.add_updater(lambda mob: mob._update_measurements())
+            self._update_measurements()
+
+    def _update_measurements(self) -> None:
+        """Project pins into the camera plane; labels stay readable over all geometry."""
+        frame = self.frame
+        view = np.identity(4) if frame is None else frame.get_view_matrix()
+        state = (
+            self.model,
+            self.measurements,
+            view.tobytes(),
+            None if frame is None else frame.get_focal_distance(),
+        )
+        if getattr(self, "_measurement_state", None) == state:
+            return
+
+        def project(point):
+            p = self.point(point) @ view[:3, :3].T + view[:3, 3]
+            w = 1 if frame is None else 1 - p[2] * frame.get_scale() / frame.get_focal_distance()
+            return np.array([p[0] / w, p[1] / w, 0.0])
+
+        labels = []
+        previous = {label.pin: label for label in self.measurement_labels}
+        for pin in self.measurements:
+            if not pin.visible:
+                continue
+            try:
+                value, points = measurement_value(pin, self.model)
+            except (ValueError, KeyError):
+                continue
+            if pin.kind == "distance":
+                anchor = np.mean(points, axis=0)
+                text = f"{value:.2f} Å"
+            else:
+                arms = [np.subtract(points[i], points[1]) for i in (0, 2)]
+                bisector = sum(a / np.linalg.norm(a) for a in arms)
+                norm = np.linalg.norm(bisector)
+                anchor = np.add(points[1], 0.6 * bisector / norm if norm > 1e-9 else 0)
+                text = f"{value:.1f}°"
+            centre = project(np.add(anchor, pin.offset))
+            angle = 0.0
+            if pin.kind == "distance" and pin.align_to_bond:
+                dx, dy, _ = project(points[-1]) - project(points[0])
+                angle = math.atan2(-dy, dx)
+                if angle > math.pi / 2 or angle < -math.pi / 2:
+                    angle -= math.copysign(math.pi, angle)
+                if pin.flipped:
+                    angle += math.pi
+            angle += math.radians(pin.rotation_degrees)
+            label = previous.get(pin.id)
+            if label is None or label.text != text or label.style != pin.style:
+                label = Text(text, font_size=24).set_color(_hex(pin.style.color))
+                label.scale(pin.style.scale)
+                label.move_to(np.zeros(3))
+                for part in label.get_family():
+                    part.flat_points = part.get_points().copy()
+                label.pin, label.style = pin.id, pin.style
+                label.fix_in_frame()
+            c, s = math.cos(angle), math.sin(angle)
+            rotation = np.array([[c, s, 0], [-s, c, 0], [0, 0, 1]])
+            for part in label.get_family():
+                part.set_points(part.flat_points @ rotation.T + centre)
+            label.anchor = centre
+            label.deactivate_depth_test()
+            labels.append(label)
+        _set_parts(self.measurement_labels, labels)
+        self.remove(self.measurement_labels)
+        self.add(self.measurement_labels)
+        self._measurement_state = state
+
+    def apply_depth_test(self, recurse=True):
+        super().apply_depth_test(recurse)
+        if hasattr(self, "measurement_labels"):
+            self.measurement_labels.deactivate_depth_test()
+        return self
 
     def _set_all_parts(self) -> None:
         orbitals = [] if self.detached_orbitals else list(self.orbitals.values())
@@ -459,6 +542,7 @@ class Structure(Group):
                 *self.images.values(),
                 *self.image_bonds.values(),
                 *orbitals,
+                *([self.measurement_labels] if self.measurements else []),
             ],
         )
         self.see_through_last()
@@ -541,6 +625,7 @@ class Structure(Group):
             start_volumes=start,
             orbitals=None if base else _config_orbitals(config),
             orbital_kinds=_orbital_kinds(config),
+            measurements=kwargs.pop("measurements", config.measurements),
             **kwargs,
         )
         mob.orbital_config = config
@@ -1034,6 +1119,10 @@ class Structure(Group):
     def see_through_last(self) -> None:
         """Draw see-through parts after opaque ones, see-through sites after see-through bonds.
         manimgl draws in list order without depth sorting, so a see-through surface hides what
-        is drawn after it behind it (a vacancy encloses the ends of its bonds)."""
+        is drawn after it behind it (a vacancy encloses the ends of its bonds). Pins go last."""
         sites = {id(m) for m in self.atoms.values()}
-        _set_parts(self, sorted(self.submobjects, key=lambda m: _draw_rank(m, id(m) in sites)))
+        parts = [m for m in self.submobjects if m is not self.measurement_labels]
+        parts.sort(key=lambda m: _draw_rank(m, id(m) in sites))
+        if self.measurements:
+            parts.append(self.measurement_labels)
+        _set_parts(self, parts)
