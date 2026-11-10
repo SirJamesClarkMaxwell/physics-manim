@@ -29,6 +29,7 @@ from physics_manim.core.volumes import KINDS
 from physics_manim.studio import document as edits
 from physics_manim.studio import theme
 from physics_manim.studio.document import Document
+from physics_manim.studio.gizmo import GizmoMixin
 from physics_manim.studio.measure import MeasureMixin
 from physics_manim.studio.orbital_panel import OrbitalPanelMixin
 from physics_manim.studio.overlays import OverlaysMixin, _u32
@@ -60,7 +61,7 @@ def _edited(old, new, digits: int = 4) -> tuple:
     )
 
 
-class Studio(ToolbarMixin, OrbitalPanelMixin, OverlaysMixin, MeasureMixin):
+class Studio(GizmoMixin, ToolbarMixin, OrbitalPanelMixin, OverlaysMixin, MeasureMixin):
     def __init__(self, path: str | None = None):
         self.document: Document | None = None
         self.selection: set[int] = set()
@@ -88,7 +89,6 @@ class Studio(ToolbarMixin, OrbitalPanelMixin, OverlaysMixin, MeasureMixin):
         self.hover_key = None  # mouse, view and picture the hover was found for
         self.show_lengths = False  # bond lengths over every drawn bond
         self.show_film_frame = True
-        self.gizmo_drag = None  # (volume, axis, mouse at start, centre at start)
         self.nav_drag = False  # orbiting by the navigation gizmo's disc
         self.view_box = (0.0, 0.0, 1.0, 1.0)  # the picture in window coordinates
         self.category_colors = True  # table fills only; atoms keep their style colours
@@ -102,6 +102,7 @@ class Studio(ToolbarMixin, OrbitalPanelMixin, OverlaysMixin, MeasureMixin):
         self.pan_step = 10.0  # pixels per Shift + arrow key
         self.order: list[int] = []  # selected sites in the order they were clicked
         self.hits: list[tuple[int, tuple[int, int, int]]] = []  # ordered site images
+        self.cancelled_right_click = False
         self.view_focused = False  # the view panel had focus or the mouse last frame
         self.want_add = False  # Shift+A or a right click: open the Add menu
         self.euler_draft = None  # local axes' angles while their field is dragged
@@ -118,6 +119,7 @@ class Studio(ToolbarMixin, OrbitalPanelMixin, OverlaysMixin, MeasureMixin):
         self.label_boxes: dict = {}  # pin -> (x, y, reach) of its label on the window
         self.tool_callbacks["measure_distance"] = lambda: self.start_measuring("distance")
         self.tool_callbacks["measure_angle"] = lambda: self.start_measuring("angle")
+        self.init_gizmo()
 
     # --- state -------------------------------------------------------------------------------
 
@@ -134,6 +136,8 @@ class Studio(ToolbarMixin, OrbitalPanelMixin, OverlaysMixin, MeasureMixin):
         of another control, or any other edit, first makes the earlier drag its own step.
         Errors go to the status bar and change nothing."""
         document = self.document
+        if self.modal is not None:
+            self.finish_transform(False)
         try:
             if preview is None or preview != self.dragging:
                 document.commit()
@@ -203,7 +207,8 @@ class Studio(ToolbarMixin, OrbitalPanelMixin, OverlaysMixin, MeasureMixin):
         self.document, self.selection, self.shown, self.message = document, set(), None, ""
         self.form = None
         self.bond_selection, self.volume, self.hover, self.hover_key = set(), None, None, None
-        self.dragging = self.gizmo_drag = self.box_start = None
+        self.dragging = self.box_start = self.modal = None
+        self.last_transform = None
         self.nav_drag = False
         self.axes, self.hidden_axes, self.order = None, set(), []
         self.orbital_selection = []
@@ -239,13 +244,17 @@ class Studio(ToolbarMixin, OrbitalPanelMixin, OverlaysMixin, MeasureMixin):
         if document is None:
             return
         self.prune_selection()
-        if document.preview is not None and not (
-            imgui.is_any_mouse_down() or imgui.is_any_item_active()
+        if (
+            self.modal is None
+            and document.preview is not None
+            and not (imgui.is_any_mouse_down() or imgui.is_any_item_active())
         ):
             document.commit()
             self.dragging = None
         io = imgui.get_io()
         if io.want_text_input or self.pending is not None:
+            return
+        if self.modal is not None:
             return
         key, K = imgui.is_key_pressed, imgui.Key
         if io.key_ctrl and not io.key_alt and key(K.z):
@@ -273,6 +282,8 @@ class Studio(ToolbarMixin, OrbitalPanelMixin, OverlaysMixin, MeasureMixin):
             return imgui.is_key_pressed(name, False)
 
         numbers = (K._1, K._2, K._3, K._4, K._5)
+        if self.transform_keys(io, key):
+            return
         if self.measure_keys(io, key):
             return
         if _only(io, ctrl=True) and any(key(number) for number in numbers):
@@ -483,6 +494,7 @@ class Studio(ToolbarMixin, OrbitalPanelMixin, OverlaysMixin, MeasureMixin):
             imgui.end_menu()
         if imgui.begin_menu("Edit"):
             document = self.document
+            imgui.begin_disabled(self.modal is not None)
             if imgui.menu_item_simple(
                 "Undo", "Ctrl+Z", enabled=document is not None and document.index > 0
             ):
@@ -493,6 +505,7 @@ class Studio(ToolbarMixin, OrbitalPanelMixin, OverlaysMixin, MeasureMixin):
                 enabled=document is not None and document.index + 1 < len(document.history),
             ):
                 document.redo()
+            imgui.end_disabled()
             imgui.end_menu()
         if imgui.begin_menu("Camera"):
             if imgui.menu_item_simple("Reset view", enabled=self.view is not None):
@@ -558,8 +571,16 @@ class Studio(ToolbarMixin, OrbitalPanelMixin, OverlaysMixin, MeasureMixin):
             imgui.FocusedFlags_.root_and_child_windows
         )
         released = imgui.is_mouse_released(1)
-        if hovered and released and not imgui.internal.is_mouse_drag_past_threshold(1):
+        if (
+            self.modal is None
+            and not self.cancelled_right_click
+            and hovered
+            and released
+            and not imgui.internal.is_mouse_drag_past_threshold(1)
+        ):
             self.want_add = True  # Defect-Studio: right click > Add
+        if released:
+            self.cancelled_right_click = False
         io = imgui.get_io()
         if self.view_focused and self.keys_free():
             self.scene_keys(in_view=True)
@@ -579,9 +600,9 @@ class Studio(ToolbarMixin, OrbitalPanelMixin, OverlaysMixin, MeasureMixin):
             if stale:  # no picking against a picture that is not the document
                 draw.add_text(corner, _u32(imgui.ImVec4(1, 0.5, 0.4, 1)), "  not the current state")
                 return
-            owned = self.navigation_gizmo(draw, hovered)
-            owned = self.volume_gizmo(draw, hovered and not owned) or owned
-            self.view_input(hovered and not owned, active)
+            owned = self.transform_gizmo(draw, hovered)
+            owned = self.navigation_gizmo(draw, hovered and not owned) or owned
+            self.view_input(hovered and not owned, active and not owned)
             self.overlays(draw, hovered and not owned)
         finally:
             draw.pop_clip_rect()
@@ -628,7 +649,7 @@ class Studio(ToolbarMixin, OrbitalPanelMixin, OverlaysMixin, MeasureMixin):
         if self.tool.startswith("measure"):
             if hovered and imgui.is_mouse_clicked(0):
                 self.measure_click(self.hit_at(mouse))
-        elif self.tool == "select":
+        elif self.tool in ("select", "move", "rotate", "scale"):
             if hovered and imgui.is_mouse_clicked(0):
                 label = self.label_at(mouse) if self.can_select("label") else None
                 if label is not None:

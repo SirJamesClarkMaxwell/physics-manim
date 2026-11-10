@@ -8,8 +8,6 @@ import numpy as np
 from imgui_bundle import imgui
 from manimlib.constants import FRAME_HEIGHT, FRAME_WIDTH
 
-from physics_manim.studio import document as edits
-
 AXIS_RGB = ((230, 70, 70), (90, 210, 90), (90, 150, 240))  # Defect-Studio's x, y, z
 OUTLINE_PICK = 5.0  # pixels: a click this near a volume's edge selects the volume
 SELECTED = imgui.ImVec4(1.0, 0.65, 0.1, 1.0)
@@ -276,72 +274,3 @@ class OverlaysMixin:
             else:
                 self.nav_drag = False
         return bool(inside or self.nav_drag)
-
-    def volume_gizmo(self, draw, hovered: bool) -> bool:
-        """Arrows on the selected hide volume's centre (Defect-Studio's translate gizmo): drag
-        one to move the volume along that axis, one undo step per drag. An anchored volume
-        follows its sites and gets no arrows. True while it owns the mouse."""
-        config = self.document.config
-        volume = next((v for v in config.hide_volumes if v.name == self.volume), None)
-        if volume is None or volume.anchor:
-            self.gizmo_drag = None
-            return False
-        structure = self.view.structure
-        model = structure.model
-        try:
-            space = volume._space(model)
-        except ValueError:
-            return False
-        if self.show_start:  # the arrows move the saved state, not the start
-            return False
-        centre = volume.centre(model) if space is None else volume.centre(model) @ space
-        ends = [structure.point(centre)] + [
-            structure.point(centre + np.eye(3)[a]) for a in range(3)
-        ]
-        screen = self.to_screen(self.view.project_all(np.array(ends)))
-        pivot, per_angstrom = screen[0], screen[1:] - screen[0]
-        io = imgui.get_io()
-        mouse = np.array([io.mouse_pos.x, io.mouse_pos.y])
-        tips = []
-        for a in range(3):
-            length = np.linalg.norm(per_angstrom[a])
-            tips.append(None if length < 1.0 else pivot + per_angstrom[a] / length * 100.0)
-        pointed = None
-        if self.gizmo_drag is None and hovered:
-            near = [
-                (_polyline_distance(mouse, np.array([pivot, tip])), a)
-                for a, tip in enumerate(tips)
-                if tip is not None
-            ]
-            near = [n for n in near if n[0] <= 8.0]
-            pointed = min(near)[1] if near else None
-            if pointed is not None and imgui.is_mouse_clicked(0):
-                self.gizmo_drag = (volume.name, pointed, mouse, centre)
-        for a, tip in enumerate(tips):
-            if tip is None:
-                continue
-            r, g, b = AXIS_RGB[a]
-            busy = pointed == a or (self.gizmo_drag is not None and self.gizmo_drag[1] == a)
-            color = imgui.IM_COL32(255, 255, 255, 255) if busy else imgui.IM_COL32(r, g, b, 200)
-            direction = (tip - pivot) / 100.0
-            across = np.array([-direction[1], direction[0]])
-            base = tip - 16.0 * direction
-            draw.add_line(imgui.ImVec2(*pivot), imgui.ImVec2(*base), color, 3.5)
-            draw.add_triangle_filled(
-                imgui.ImVec2(*tip),
-                imgui.ImVec2(*(base + 6.0 * across)),
-                imgui.ImVec2(*(base - 6.0 * across)),
-                color,
-            )
-        draw.add_circle_filled(imgui.ImVec2(*pivot), 5.0, imgui.IM_COL32(235, 235, 235, 255))
-        if self.gizmo_drag is not None:
-            name, axis, start, origin = self.gizmo_drag
-            if imgui.is_mouse_down(0):
-                step = per_angstrom[axis]
-                moved = (mouse - start) @ step / max(step @ step, 1e-9)  # Å along the axis
-                point = origin + round(float(moved), 3) * np.eye(3)[axis]
-                self.act(edits.place_volume, name, point, preview=f"{name} gizmo")
-            else:
-                self.gizmo_drag = None
-            return True
-        return pointed is not None

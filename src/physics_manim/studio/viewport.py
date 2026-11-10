@@ -121,6 +121,7 @@ class Viewport:
         self.periodic_images = False  # image atoms on the far faces (view state, not saved)
         self.shown_config: SceneConfig | None = None  # what the structure was built from
         self.shown_start = None  # (start, periodic_bonds, periodic_images) of that build
+        self.origin = None  # fixed source origin: moving a molecule must not recenter the scene
 
     @property
     def extent(self) -> tuple[float, float]:
@@ -132,6 +133,8 @@ class Viewport:
         did not change are taken over from the previous structure. When only orbitals (or
         their styles) changed, only they are rebuilt."""
         shown = self.shown_config
+        if shown is None or (shown.source, shown.supercell) != (config.source, config.supercell):
+            self.origin = config.base().centre()
         if (
             self.structure is not None
             and shown is not None
@@ -148,6 +151,7 @@ class Viewport:
         self.structure = Structure.from_config(
             config,
             start=start,
+            origin=self.origin,
             frame=self.frame,
             reuse=self.structure,
             depth_test=True,
@@ -266,6 +270,12 @@ class Viewport:
         """:meth:`project_all` of one point."""
         return tuple(float(v) for v in self.project_all(point)[0])
 
+    def ray(self, x: float, y: float) -> tuple[np.ndarray, np.ndarray]:
+        """Camera origin and scene ray through a projected picture point."""
+        across, up = self.extent
+        origin = self.frame.get_implied_camera_location()
+        return origin, self.frame.from_fixed_frame_point((x * across / 2, y * up / 2, 0)) - origin
+
     def pick(self, x: float, y: float) -> int | None:
         """ID of the drawn site under the picture point ``(x, y)`` (as in :meth:`project`),
         the nearest to the camera when several overlap; None for empty space."""
@@ -295,9 +305,7 @@ class Viewport:
             return None
         structure = self.structure
         across, up = self.extent
-        frame = self.frame
-        origin = frame.get_implied_camera_location()
-        ray = frame.from_fixed_frame_point((x * across / 2, y * up / 2, 0)) - origin
+        origin, ray = self.ray(x, y)
         candidates = []  # (key, bodies) near the point on the picture
         sites = [
             (site_id, getattr(mob, "body", mob))

@@ -223,6 +223,7 @@ class ToolbarMixin:
         same()
         if glyph("Export", fa.ICON_FA_CAMERA, "Export viewport as PNG (F12)"):
             self.export_png()
+        self.transform_options()
         self.toolbar_overflow = imgui.get_scroll_max_x() > 0
         imgui.end_child()
         self.toolbar_box = _bounds()
