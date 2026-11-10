@@ -158,6 +158,7 @@ class Viewport:
             periodic_bonds=self.periodic_bonds,
             orbital_preview=self.orbital_preview,
             detached_orbitals=True,
+            measurements=(),  # ImGui draws the editor's pins over the complete view.
             periodic_images=self.periodic_images,
         )
         drawn = {id(m) for m in self.structure.get_family()}
