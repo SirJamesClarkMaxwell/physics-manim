@@ -70,6 +70,7 @@ packages = ["src/physics_manim"]
 artifacts = ["src/physics_manim/studio/assets/icons/*.png"]
 
 [tool.pytest.ini_options]
+testpaths = ["tests"]  # media/ may hold sandbox-owned folders pytest cannot list
 filterwarnings = [
     "ignore:'audioop' is deprecated:DeprecationWarning",
     "ignore:pkg_resources is deprecated as an API:DeprecationWarning",
