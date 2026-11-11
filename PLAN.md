@@ -1418,6 +1418,37 @@ kopiowania i duplikowania (Ctrl+C/D/V, Shift+D), porównania przemieszczeń. Ka�
 osobną fazą, jeśli prelegent ich potrzebuje. Uwaga 6 jest spełniona dla obiektów, które
 istnieją.
 
+## F6f — ankieta F6e i ustawienia (2026-11-11)
+
+Ankieta F6e na `nacl.vasp` (odpowiedzi w `docs/surveys/f6e.md`): F (gizmo) i G (pomiary) działają;
+A, B, D, E, H częściowo; C — σ* „zdecydowanie nie wygląda jak σ*” (→ F2e, D30). Prelegent prosi
+też o ustawienia. Pakiet F6f (codex, gałąź `f6f`):
+
+1. Okno ustawień jak w DS, zapis per użytkownik (nie w YAML sceny): skala UI/ikon, rozmiar
+   etykiet, grubość obrysu, rzutowanie, domyślna część radialna (D30).
+2. Ikony pasków i etykiety długości wiązań za małe — rozmiary z DS, skalowane ustawieniami i DPI.
+3. Rzutowanie ortograficzne domyślnie, przełącznik na perspektywę (pasek i ustawienia);
+   trafianie, gizmo, pomiary, obrys i kadr filmu poprawne w obu.
+4. R na atomach nic nie robi (G działa) — przyczyna, test, poprawka; S sprawdzone.
+5. Obrys niepełny (atom tylko na części brzegu, wiązanie prawie bez) i za cienki — przyczyna,
+   testy pikselowe z sąsiadami w obu rzutowaniach, grubość domyślna jak DS albo 3 px.
+6. Przeciąganie Z spada do 2–3 FPS — podgląd zgrubny w trakcie jak isovalue; p95 ≤ 33 ms.
+7. Znaczniki „(?)” z podpowiedzią przy polach orbitali (Z i inne).
+
+Akceptacja: testy regresji bez GUI, drugi przypadek (D22), zrzuty `reports/F6f-*.png` obejrzane,
+pomiar FPS, ponowna ankieta punktów A, B, D, E, H.
+
+## F2e — część radialna Slatera (D30)
+
+- `radial: slater | hydrogenic` w rekordach orbitali (preset, `Hydrogenic`, `Hybrid`,
+  `BondOrbital`), YAML i walidacja; brak pola = `hydrogenic`.
+- Funkcja radialna Slatera znormalizowana numerycznie i analitycznie (test ±1e-6), Z_eff jak dla
+  wodoropodobnych; hybrydy i pary σ/π/δ z tą samą częścią radialną na obu centrach.
+- Studio: nowe orbitale `slater` (z ustawień F6f), pole w właściwościach; stare rekordy bez zmian.
+- Testy: σ* 3p–3p (Cl–Cl) bez węzłów radialnych — dokładnie jedna płaszczyzna węzłowa między
+  atomami; 2s bez węzła przy jądrze; regresja pikseli F2a–F2d i filmu NV⁻ (bez zmian).
+- Obrazek porównawczy σ, σ*, π, π* dla Cl–Cl i Cl–Na w obu modelach: `reports/F2e-*.png`.
+
 ## F3 — teoria grup, minimum (D20)
 
 - Operator rzutowy ogólny (D22): dowolna grupa punktowa podana jako operacje + tablica

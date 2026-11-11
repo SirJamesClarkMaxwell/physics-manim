@@ -66,3 +66,21 @@ Częściowo” i miejsce na uwagę. Studio uruchomić na `examples/data/nacl.vas
 
   Uwaga: biały prostokąt z podpisem „film” to kadr 16:9 filmu — to on dawał poziomą linię na
   wcześniejszym zrzucie.
+
+## Odpowiedzi prelegenta (2026-11-11, `nacl.vasp`)
+
+- **A. Paski:** częściowo — ikony bardzo małe, tak samo tekst etykiet wiązań.
+- **B. Obrazy periodyczne:** uwagi ogólne — obrys zaznaczenia atomu tylko na części brzegu,
+  wiązanie prawie bez obrysu; brak przełączania rzutowania (perspektywa / ortograficzne,
+  domyślnie ortograficzne); obracanie atomów nie działa.
+- **C. Menu orbitali:** σ* na parze Cl–Na „zdecydowanie nie wygląda jak σ*” (niesymetryczny,
+  pierścienie) — przyczyna: węzeł radialny wodoropodobnego 3p; decyzja D30 (Slater domyślnie).
+- **D. Właściwości:** przy przeciąganiu Z FPS spada do 2–3, zwłaszcza przy dużych Z; prośba
+  o znaczek „?” z wyjaśnieniem pól.
+- **E. G/R/S:** G działa, R nie.
+- **F. Gizmo:** działa.
+- **G. Pomiary:** działa.
+- **H. Obrys:** grubszy.
+- Ogólnie: „dobrze by było zrobić jakieś ustawienia”.
+
+Poprawki: PLAN F6f i F2e.

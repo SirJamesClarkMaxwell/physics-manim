@@ -210,6 +210,14 @@ Decyzje D-n zmieniamy tylko z podanym powodem; zmiana → runda recenzji codex (
   - „Restore” zdejmuje wakancję i podstawienie, a „Reset position” zdejmuje przesunięcie. Źródłowy plik
     struktury się nie zmienia.
 
+- **D30 Część radialna orbitali: przełącznik, domyślnie Slater (2026-11-11, ankieta F6e).**
+  - Rekordy orbitali mają pole `radial`: `slater` (bez węzłów radialnych, R ∝ r^(n−1)·e^(−Z·r/n),
+    to samo Z_eff z tablicy Clementiego) albo `hydrogenic` (Laguerre, jak DS).
+  - Studio tworzy nowe orbitale ze `slater` (domyślne w ustawieniach). Rekord bez pola w YAML
+    to `hydrogenic`: istniejące sceny, przykłady F2a–F2d i film NV⁻ wyglądają jak dotąd.
+  - Powód: prelegent ocenił σ* z 3p jako „zdecydowanie nie wygląda jak σ*” — węzeł radialny 3p
+    dzieli płaty na wewnętrzne i zewnętrzne. Zamyka pytanie o 2s z rdzeniem (F2c).
+
 ## Otwarte
 
 - **O2** API — szczegóły w dyskusji (D13–D16 ustalone).
