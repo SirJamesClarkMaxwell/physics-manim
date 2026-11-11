@@ -189,17 +189,20 @@ class OverlaysMixin:
         shade = _u32(imgui.ImVec4(0.0, 0.0, 0.0, 0.55))
         for key, (x, y) in zip(keys, middles):
             text = f"{lengths.get(key, 0.0):.2f} Å"
-            size = imgui.calc_text_size(text)
+            scale = self.preferences.label_size / 16.0
+            natural = imgui.calc_text_size(text)
+            size = imgui.ImVec2(natural.x * scale, natural.y * scale)
             low = imgui.ImVec2(x - size.x / 2 - 2, y - size.y / 2)
             draw.add_rect_filled(low, imgui.ImVec2(x + size.x / 2 + 2, y + size.y / 2), shade, 3.0)
-            draw.add_text(imgui.ImVec2(x - size.x / 2, y - size.y / 2), color, text)
+            draw.add_text(imgui.get_font(), imgui.get_font_size() * scale, imgui.ImVec2(x - size.x / 2, y - size.y / 2), color, text)
 
     def navigation_gizmo(self, draw, hovered: bool) -> bool:
         """Axes in the top-right corner (Defect-Studio, Blender style): click an axis to look
         along it, drag the disc to orbit. True while it owns the mouse."""
         x0, y0, width, _ = self.view_box
         radius, reach = 60.0, 41.0
-        centre = np.array([x0 + width - radius - 14.0, y0 + radius + 14.0])
+        top = max(y0, self.toolbar_box[3])
+        centre = np.array([x0 + width - radius - 14.0, top + radius + 14.0])
         rotation = self.view.frame.get_orientation().as_matrix()  # columns: screen axes
         markers = []  # (depth, axis, sign, screen point)
         for axis in range(3):

@@ -222,6 +222,7 @@ class MeasureMixin:
         """The pins' labels, last and over everything, as DS draws them (no background)."""
         self.label_boxes = {}
         for key, text, (x, y), angle, scale, color, selected in self.measurement_labels():
+            scale *= self.preferences.label_size / 16.0
             size = imgui.get_font_size() * scale
             natural = imgui.calc_text_size(text)
             extent = imgui.ImVec2(natural.x * scale, natural.y * scale)

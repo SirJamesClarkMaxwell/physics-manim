@@ -126,6 +126,7 @@ def test_rendered_film_matches_studio(config, camera, orientation, kind, aligned
     camera.frame.set_height(5)
     studio = Harness(config)
     studio.view = Viewport(camera)
+    studio.view.projection = "perspective"  # Match the unchanged film camera in this parity test.
     studio.view.show(config)
     assert not studio.view.structure.measurement_labels.submobjects
     expected = studio.measurement_labels()[0]

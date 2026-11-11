@@ -167,6 +167,53 @@ def test_editing_an_orbital_keeps_the_structure_and_draws_it_apart(water):
     view.render()
 
 
+def test_z_drag_samples_coarse_then_restores_quality_and_one_undo(water, monkeypatch):
+    from physics_manim.studio.app import Studio
+    from physics_manim.studio.document import Document
+
+    studio = Studio()
+    config = doc.add_free_preset(water, "p", [0], (0, 0, 0), n=2, z=2)
+    key = config.orbitals[0].id
+    studio.document = Document(config)
+    studio.view = Viewport(Camera(resolution=(320, 180)))
+    studio.view.show(config)
+    calls = []
+    evaluate = gl_orbitals.evaluate
+
+    def record(orbital, points):
+        calls.append(np.asarray(points).shape)
+        return evaluate(orbital, points)
+
+    monkeypatch.setattr(gl_orbitals, "evaluate", record)
+    studio.preview_orbital(key, True)
+    for z in (20, 30, 40):
+        orbital = replace(
+            config.orbitals[0], centers=(replace(config.orbitals[0].centers[0], z=z),)
+        )
+        studio.act(doc.set_orbital_record, key, orbital, preview=f"{key} Z 0")
+        studio.view.show(studio.document.config)
+    assert max(np.prod(shape[:-1]) for shape in calls) < 30**3
+    calls.clear()
+    studio.preview_orbital(key, False)
+    studio.view.show(studio.document.config)
+    assert max(np.prod(shape[:-1]) for shape in calls) >= 48**3
+    studio.document.commit()
+    assert studio.document.index == 1
+    assert studio.document.undo()
+    assert studio.document.config is config
+
+
+def test_compact_high_z_grid_scales_without_growing():
+    grids = [
+        gl_orbitals.sample_orbital(
+            Orbital(((AtomicOrbital((0, 0, 0), 2, 1, 0, z), 1),)), 48, None
+        ).grid
+        for z in (2, 20, 100)
+    ]
+    assert all(max(grid.shape) <= 49 for grid in grids)  # endpoint rounding can add one sample
+    np.testing.assert_allclose(np.array(grids[1].step) / 5, grids[2].step)
+
+
 def test_preset_records_round_trip_through_the_studio_document(water, tmp_path):
     config = doc.add_presets(water, "sp3", [0, 1, 2, 3], [[(0, ORIGIN)]])
     config = doc.set_orbital_style(config, config.orbitals[0].id, opacity=0.5, resolution=32)

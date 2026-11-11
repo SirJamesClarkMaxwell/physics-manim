@@ -97,7 +97,8 @@ def main(out: Path, kind: str) -> int:
             p = studio.screen_point(site.id)
             inner = abs(p.x - x0 - width / 2) < 0.3 * width
             inner = inner and abs(p.y - y0 - height / 2) < 0.3 * height
-            return inner and view.hit(*studio.to_view(p)) == ("site", site.id)
+            hit = view.hit(*studio.to_view(p))
+            return inner and hit is not None and hit[:2] == ("site", site.id)
 
         front = sorted(
             filter(central, document.config.structure().sites),
@@ -293,7 +294,7 @@ def main(out: Path, kind: str) -> int:
         )
         x0, y0, width, height = studio.view_box
         rotation = view.frame.get_orientation().as_matrix()
-        z = np.array([x0 + width - 74.0, y0 + 74.0]) + 41.0 * np.array(
+        z = np.array([x0 + width - 74.0, studio.toolbar_box[3] + 74.0]) + 41.0 * np.array(
             [rotation[2][0], -rotation[2][1]]
         )
         ctx.mouse_move_to_pos(imgui.ImVec2(*z))
@@ -309,7 +310,12 @@ def main(out: Path, kind: str) -> int:
             with scene.camera.ctx:  # the scene's own context; the window's is current after
                 scene.update_frame(0, force_draw=True)
                 film = np.asarray(scene.camera.get_image()).astype(int)
-            mine = view.image(scene.camera.get_pixel_shape()).astype(int)  # film size
+            projection = view.projection
+            try:
+                view.projection = "perspective"  # The film camera is unchanged by F6f.
+                mine = view.image(scene.camera.get_pixel_shape()).astype(int)
+            finally:
+                view.projection = projection
             gap = np.abs(film - mine).max(axis=2)
             where = np.argwhere(gap > 0)[:3].tolist()
             expect(  # MSAA edges may round one level apart between contexts
@@ -466,7 +472,7 @@ def main(out: Path, kind: str) -> int:
         expect(size == (1920, 1080), f"F12 saves the film frame as PNG ({size})")
 
     def f2a(ctx) -> None:
-        """F2a #11-12: a hybrid added in the Orbitals panel toward a vacancy is drawn; its
+        """A catalogue hybrid anchored on a site is drawn; its
         isovalue drag is one undo step; undo and redo; saved YAML draws the same orbital."""
         from physics_manim.core.quantum_chem import evaluate
 
@@ -478,23 +484,26 @@ def main(out: Path, kind: str) -> int:
             log.append("Orbitals: skipped, no vacancy and C/N/O atom in this structure")
             return
         ctx.window_focus("//Orbitals")
-        studio.selection, studio.order = {host, vacancy}, [host, vacancy]
+        studio.selection, studio.order = {host}, [host]
         ctx.yield_(2)
-        ctx.item_click("Orbitals/Add hybrid toward")
+        studio.add_orbitals("sp3", [0], [(host, (0, 0, 0))], True, None)
         ctx.yield_(5)
         record = document.config.orbitals[-1] if document.config.orbitals else None
         expect(
-            record is not None and record.site == host and record.direction.site == vacancy,
-            f"Orbitals: sp3 on site {host} toward the vacancy {vacancy}",
+            record is not None and record.preset == "sp3" and record.centers[0].site == host,
+            f"Orbitals: catalogue sp3 on site {host}",
         )
         if record is None:
             return
         drawn = studio.view.structure.orbitals.get(record.id)
-        expect(drawn is not None and drawn.positive.has_points(), "the view draws its lobes")
+        expect(drawn is not None and drawn.has_points(), "the view draws its lobes")
         studio.orbital_selection = [record.id]
+        studio.axes = None
         ctx.yield_(2)
         steps = len(document.history)
-        ctx.item_drag_with_delta("Orbitals/**/isovalue", imgui.ImVec2(40, 0))
+        ctx.window_focus("//Properties")
+        ctx.yield_(2)
+        ctx.item_drag_with_delta("Properties/**/iso value", imgui.ImVec2(40, 0))
         ctx.yield_(3)
         expect(len(document.history) == steps + 1, "an isovalue drag is one undo step")
         level = document.config.style.orbitals.get(record.id)

@@ -245,7 +245,8 @@ def sample_orbital(orbital: Orbital, resolution: int | None, step: float | None)
         return _SAMPLES[key]
     centres = np.array([atom.centre for atom, _ in orbital.terms])
     peak_at_centres = np.abs(evaluate(orbital, centres)).max()
-    margin = 3.0
+    # Hydrogenic radii scale as n²/Z; keep compact high-Z orbitals resolved too.
+    margin = min(3.0, max(3.0 * atom.n ** 2 / atom.z for atom, _ in orbital.terms))
     for _ in range(8):
         span = np.ptp(centres, axis=0).max() + 2 * margin
         spacing = span / (resolution - 1) if resolution else max(step, span / 100)
