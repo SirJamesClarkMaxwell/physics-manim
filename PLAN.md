@@ -1439,6 +1439,16 @@ też o ustawienia. Pakiet F6f (codex, gałąź `f6f`):
    puszczeniu (≤ 300 ms). Pomiar: `tools/studio_profile.py`, NaCl 64, trzy presety
    (p, σ*, sp³), rozdzielczość 96, Z przeciągane 1 → 8; p95 ≤ 33 ms w trakcie.
 7. Znaczniki „(?)” z podpowiedzią przy polach orbitali (Z i inne).
+8. Menu „Osie defektu” jak w DS (`ViewportDefectFrame.cpp`, `DrawDefectFrameMenu` i
+   `DrawDefectFrameAddMenu`), w miejscu, gdzie DS je ma: na istniejących osiach i bieżącym
+   zaznaczeniu atomów — „z w stronę zaznaczenia” (początek zostaje), „x w stronę zaznaczenia”,
+   „Osie globalne”, „Osie kryształu (z = c)”, „Z osi zaznaczonego obiektu” (orbital z własną ramą),
+   „Zaznacz osie”; bez osi — menu dodawania (już jest w Shift+A). Jedno undo na komendę.
+   Prośba z testu na diamencie 2026-11-11 („align empty z to selection oraz set, oraz set defect
+   local axes”).
+
+Test na diamencie (2026-11-11): R na grupie ≥ 3 atomów z pivotem „Selection centre” nadal nic
+nie robi — punkt 4 musi to odtworzyć dokładnie (`examples/data/diamond.vasp`).
 
 Ustawienia użytkownika dotyczą wyglądu edytora (skala UI, ikony, obrys, rzutowanie widoku,
 domyślny model radialny nowych orbitali); styl zapisany w scenie (np. rozmiar etykiet w filmie)

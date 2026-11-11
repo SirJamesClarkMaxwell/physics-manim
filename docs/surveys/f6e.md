@@ -84,3 +84,12 @@ Częściowo” i miejsce na uwagę. Studio uruchomić na `examples/data/nacl.vas
 - Ogólnie: „dobrze by było zrobić jakieś ustawienia”.
 
 Poprawki: PLAN F6f i F2e.
+
+## Test na diamencie (2026-11-11, `diamond.vasp`)
+
+- Obrazy periodyczne: działa.
+- Orbitale C–C (σ, σ*, π*, sp³ All lobes): działa — kształty podręcznikowe (2p bez węzła radialnego).
+- R na grupie ≥ 3 atomów, pivot „Selection centre”: nadal nie działa.
+- Brakuje: „align empty z to selection”, „set” i „set defect local axes” (menu osi defektu DS)
+  → PLAN F6f punkt 8.
+- Pomiary (1,54 Å, 109,5°) i G: działa.
