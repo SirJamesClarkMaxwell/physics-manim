@@ -104,7 +104,8 @@ def test_constraint_orientation_matrix(studio, orientation, axis, plane):
     studio.modal.text = "2"
     delta = studio.evaluate_transform((500, 300))[0]
     direction = s.basis()[:, s.allowed()[0]]
-    assert np.allclose(delta, 2 * direction / np.linalg.norm(direction))
+    expected = direction if primary == "Lattice" else direction / np.linalg.norm(direction)
+    assert np.allclose(delta, 2 * expected)
     secondary = "Global" if primary != "Global" else "Local"
     s.cycle(axis, plane)
     assert s.constraint == (axis, plane, secondary)

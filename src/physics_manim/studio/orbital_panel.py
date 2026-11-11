@@ -12,6 +12,7 @@ from imgui_bundle import imgui
 from physics_manim.core.config import (
     PRESET_MEMBERS,
     SINGLE_CENTER_PRESETS,
+    Combination,
     PresetOrbital,
     change_preset,
 )
@@ -253,10 +254,64 @@ class OrbitalPanelMixin:
             put(replace(record, phase_flipped=flipped))
 
     def legacy_fields(self, record) -> None:
-        """Records from before F6e: their own fields, read only (kind, site, n l m, Z)."""
-        fields = {k: v for k, v in vars(record).items() if k != "id"}
-        for name, value in fields.items():
-            imgui.text_disabled(f"{name}: {value}")
+        """Edit the original record through the same transaction as preset properties."""
+        for name, value in vars(record).items():
+            if name == "id":
+                continue
+            if name in ("direction", "partner"):
+                imgui.text_disabled(f"{name}: {value}")
+                continue
+            preview = None
+            if name in ("site", "n", "l", "m"):
+                changed, value = imgui.input_int(name, value)
+            elif name == "z_eff":
+                changed, table = imgui.checkbox("Z from table", value is None)
+                if changed:
+                    value = None if table else 1.0
+                elif value is not None:
+                    changed, value = imgui.drag_float("Z", float(value), 0.01, 0.05, 100.0, "%.3f")
+                    preview = f"{record.id} Z"
+            elif name == "antibonding":
+                changed, value = imgui.checkbox(name, value)
+            elif name == "hybrid":
+                kinds = list(edits.configs.HYBRIDS)
+                changed, index = imgui.combo(name, kinds.index(value), kinds)
+                value = kinds[index]
+            elif name == "normal":
+                changed, enabled = imgui.checkbox("explicit normal", value is not None)
+                if changed:
+                    value = (1.0, 0.0, 0.0) if enabled else None
+                elif value is not None:
+                    changed, value = imgui.drag_float3(name, list(value), 0.01)
+                    value = tuple(value)
+                    preview = f"{record.id} normal"
+            elif isinstance(record, Combination) and name == "terms":
+                for i, (ref, coefficient) in enumerate(value):
+                    earlier = [o.id for o in self.document.config.orbitals]
+                    earlier = earlier[: earlier.index(record.id)]
+                    ref_changed, index = imgui.combo(f"orbital##{i}", earlier.index(ref), earlier)
+                    changed, coefficient = imgui.drag_float(f"coefficient##{i}", coefficient, 0.01)
+                    if changed or ref_changed:
+                        terms = list(record.terms)
+                        terms[i] = (earlier[index], coefficient)
+                        self.act(
+                            edits.set_orbital_record,
+                            record.id,
+                            replace(record, terms=tuple(terms)),
+                            preview=None if ref_changed else f"{record.id} term {i}",
+                        )
+                        record = next(o for o in self.document.config.orbitals if o.id == record.id)
+                continue
+            else:
+                continue
+            if changed:
+                self.act(
+                    edits.set_orbital_record,
+                    record.id,
+                    replace(record, **{name: value}),
+                    preview=preview,
+                )
+                record = next(o for o in self.document.config.orbitals if o.id == record.id)
 
     def orbital_look(self, key: str, record) -> None:
         from physics_manim.gl.structure import ORBITAL_COLORS

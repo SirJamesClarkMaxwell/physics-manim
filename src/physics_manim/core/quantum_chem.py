@@ -606,13 +606,7 @@ def preset_orbital(record: PresetOrbital, structure: Structure) -> Orbital:
     preset = record.preset.rstrip("*")
 
     def charge(i, l):
-        c = centers[i]
-        if isinstance(c.z, tuple):
-            try:
-                return dict(c.z)["spdf"[l]]
-            except KeyError:
-                raise ValueError(f"centre needs explicit Z for {'spdf'[l]}") from None
-        return c.z if c.z is not None else z_eff(structure.site(c.site).species, shells[i], l)
+        return centers[i].charge(structure, record.preset, l)
 
     def atom(i, l, m):
         return AtomicOrbital(positions[i], shells[i], l, m, charge(i, l))

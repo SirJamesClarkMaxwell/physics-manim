@@ -682,31 +682,85 @@ class Studio(GizmoMixin, ToolbarMixin, OrbitalPanelMixin, OverlaysMixin, Measure
             )
 
     def select_region(self, inside, mode: str) -> None:
-        """Select the drawn sites (centres) and bonds (midpoints) whose window points pass
-        ``inside`` (rows -> bools): replace the selection, add to it, or subtract from it."""
+        """Apply the click selection mask to every drawn kind, for box and circle alike."""
         structure = self.view.structure
-        sites = [i for i, m in structure.atoms.items() if m.has_points() or m.submobjects]
-        bonds = [k for k, m in structure.bonds.items() if m.submobjects]
-        if not self.can_select("site"):
-            sites = []
-        if not self.can_select("bond"):
-            bonds = []
-        found_sites, found_bonds = set(), set()
-        if sites:
-            points = self.to_screen(self.view.project_all([structure.site_point(i) for i in sites]))
-            found_sites = {i for i, ok in zip(sites, inside(points)) if ok}
-        if bonds:
-            middles = [structure.bonds[k].get_center() for k in bonds]
-            points = self.to_screen(self.view.project_all(middles))
-            found_bonds = {k for k, ok in zip(bonds, inside(points)) if ok}
+        candidates = []
+        for kind, parts in (
+            (
+                "site",
+                [((i, (0, 0, 0)), m) for i, m in structure.atoms.items()]
+                + list(structure.images.items()),
+            ),
+            (
+                "bond",
+                list(structure.bonds.items())
+                + [(key, m) for (key, _), m in structure.image_bonds.items()],
+            ),
+            ("orbital", list(structure.orbitals.items())),
+        ):
+            if self.can_select(kind):
+                candidates += [
+                    (kind, key, getattr(m, "body", m).get_center())
+                    for key, m in parts
+                    if m.has_points() or m.submobjects
+                ]
+        found = []
+        if candidates:
+            points = self.to_screen(self.view.project_all([p for _, _, p in candidates]))
+            found = [(kind, key) for (kind, key, _), ok in zip(candidates, inside(points)) if ok]
+        if self.can_select("label"):
+            labels = self.measurement_labels()
+            if labels:
+                found += [
+                    ("label", row[0])
+                    for row, ok in zip(labels, inside(np.array([row[2] for row in labels])))
+                    if ok
+                ]
+        if self.document is not None:
+            for kind, rows in (("axes", self.axes_lines()), ("volume", self.outlines())):
+                if self.can_select(kind):
+                    for key, points in rows:
+                        points = (
+                            np.vstack(points)
+                            if kind == "volume" and len(points)
+                            else np.asarray(points)
+                        )
+                        points = points.reshape(-1, 2)
+                        if len(points) and np.any(inside(points)):
+                            found.append((kind, key))
         if mode == "replace":
-            self.selection, self.bond_selection, self.volume = found_sites, found_bonds, None
-        elif mode == "add":
-            self.selection |= found_sites
-            self.bond_selection |= found_bonds
-        else:
-            self.selection -= found_sites
-            self.bond_selection -= found_bonds
+            self.selection, self.bond_selection, self.label_selection = set(), set(), set()
+            self.orbital_selection, self.hits, self.order = [], [], []
+            self.volume = self.axes = None
+        for kind, key in found:
+            if kind in ("axes", "volume"):
+                if mode == "subtract":
+                    if getattr(self, kind) == key:
+                        setattr(self, kind, None)
+                else:
+                    setattr(self, kind, key)
+                continue
+            if kind == "site":
+                site, shift = key
+                chosen, key = self.selection, site
+            else:
+                chosen = {
+                    "bond": self.bond_selection,
+                    "orbital": self.orbital_selection,
+                    "label": self.label_selection,
+                }[kind]
+            if mode == "subtract":
+                if key in chosen:
+                    chosen.remove(key)
+            elif key not in chosen:
+                if isinstance(chosen, set):
+                    chosen.add(key)
+                else:
+                    chosen.append(key)
+            if kind == "site" and mode != "subtract" and (site, shift) not in self.hits:
+                self.hits.append((site, shift))
+        self.hits = [(i, shift) for i, shift in self.hits if i in self.selection]
+        self.order = [i for i in self.order if i in self.selection]
 
     def select_hit(self, hit) -> None:
         """Click on a site, bond or volume edge (or on nothing): Ctrl toggles, Shift adds,
