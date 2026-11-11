@@ -63,7 +63,7 @@ Decyzje D-n zmieniamy tylko z podanym powodem; zmiana → runda recenzji codex (
   wylicza sama; argumenty służą do nadpisania, nie są wymagane. Animacje budowy: `GrowSupercell` (komórka →
   superkomórka) i `BuildFromBasis` (sieć Bravais + baza atomowa).
 - **D17 Orbitale — Defect-Studio jest wyznacznikiem.** Co tam działa dobrze, robimy tak samo.
-  Część radialna: wodoropodobna z Z_eff Clementiego–Raimondiego per powłoka (jak DS:
+  Część radialna (wyjątek: D30 — przełącznik, Slater dla nowych orbitali Studio): wodoropodobna z Z_eff Clementiego–Raimondiego per powłoka (jak DS:
   `method: hydrogen_like`, np. C 2s 3.217, 2p 3.136), część kątowa: rzeczywiste harmoniki
   sferyczne. Zakres: wszystkie orbitale wodoropodobne (dowolne n, l, m); hybrydy sp, sp², sp³
   w dowolnej orientacji (DS ma tylko stałe); kombinacje molekularne σ/σ*, π/π*, δ/δ* i dalsze —
@@ -211,8 +211,13 @@ Decyzje D-n zmieniamy tylko z podanym powodem; zmiana → runda recenzji codex (
     struktury się nie zmienia.
 
 - **D30 Część radialna orbitali: przełącznik, domyślnie Slater (2026-11-11, ankieta F6e).**
-  - Rekordy orbitali mają pole `radial`: `slater` (bez węzłów radialnych, R ∝ r^(n−1)·e^(−Z·r/n),
-    to samo Z_eff z tablicy Clementiego) albo `hydrogenic` (Laguerre, jak DS).
+  - Rekordy orbitali mają pole `radial`: `slater` (bez węzłów radialnych) albo `hydrogenic`
+    (Laguerre, jak DS). Slater: R = N·r^(n−1)·e^(−αr), α = Z_eff/(n·a₀), N = (2α)^(n+½)/√Γ(2n+1),
+    r w tych samych jednostkach co a₀; Z_eff to ładunek efektywny z tablicy Clementiego
+    (`mendeleev`, `method="clementi"`), nie wykładnik ζ — dzielimy przez n raz.
+  - Wspólny jest wybór modelu, nie parametry: n i Z zostają osobne per centrum i podpowłoka (D17).
+    `Combination` nie ma pola `radial`; składniki zachowują własne modele, mieszanie dozwolone.
+  - **Odstępstwo od DS (D27):** DS ma tylko część wodoropodobną.
   - Studio tworzy nowe orbitale ze `slater` (domyślne w ustawieniach). Rekord bez pola w YAML
     to `hydrogenic`: istniejące sceny, przykłady F2a–F2d i film NV⁻ wyglądają jak dotąd.
   - Powód: prelegent ocenił σ* z 3p jako „zdecydowanie nie wygląda jak σ*” — węzeł radialny 3p

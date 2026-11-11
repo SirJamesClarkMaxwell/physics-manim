@@ -1322,7 +1322,10 @@ Scalam po kolei, z pełną suitą testów i pomiarem FPS po każdym scaleniu.
 
    Uchwyty wygrywają z wyborem obiektów. Rzuty i promienie liczy `viewport.py`.
 3. **Co da się przekształcać** (tylko obiekty, które istnieją, D22):
-   - atomy: G tworzy edycję `move` (EK 5);
+   - atomy: G tworzy edycję `move` (EK 5); R (od F6f) obraca pozycje zaznaczonych atomów wokół
+     pivota i zapisuje je jako `move` (kotwice i wiązania liczone od nowych pozycji, jedno
+     undo); przy pivocie „każdy osobno” albo jednym atomie R nie zmienia pozycji i pasek
+     stanu to mówi; S skaluje odległości od pivota tak samo;
    - osie lokalne: G i R;
    - obszary ukrywania: G, R i S;
    - orbitale: G odczepia i przesuwa centra, R obraca preset jednoośrodkowy, a dwuośrodkowy
@@ -1432,11 +1435,18 @@ też o ustawienia. Pakiet F6f (codex, gałąź `f6f`):
 4. R na atomach nic nie robi (G działa) — przyczyna, test, poprawka; S sprawdzone.
 5. Obrys niepełny (atom tylko na części brzegu, wiązanie prawie bez) i za cienki — przyczyna,
    testy pikselowe z sąsiadami w obu rzutowaniach, grubość domyślna jak DS albo 3 px.
-6. Przeciąganie Z spada do 2–3 FPS — podgląd zgrubny w trakcie jak isovalue; p95 ≤ 33 ms.
+6. Przeciąganie Z spada do 2–3 FPS — podgląd zgrubny w trakcie jak isovalue, pełna jakość po
+   puszczeniu (≤ 300 ms). Pomiar: `tools/studio_profile.py`, NaCl 64, trzy presety
+   (p, σ*, sp³), rozdzielczość 96, Z przeciągane 1 → 8; p95 ≤ 33 ms w trakcie.
 7. Znaczniki „(?)” z podpowiedzią przy polach orbitali (Z i inne).
 
-Akceptacja: testy regresji bez GUI, drugi przypadek (D22), zrzuty `reports/F6f-*.png` obejrzane,
-pomiar FPS, ponowna ankieta punktów A, B, D, E, H.
+Ustawienia użytkownika dotyczą wyglądu edytora (skala UI, ikony, obrys, rzutowanie widoku,
+domyślny model radialny nowych orbitali); styl zapisany w scenie (np. rozmiar etykiet w filmie)
+ma pierwszeństwo przed ustawieniem dla filmu, ustawienie zmienia tylko podgląd w Studio.
+
+Akceptacja: testy regresji bez GUI, drugi przypadek (D22: `examples/data/water.xyz` dla
+rzutowania i R), ustawienia przetrwają restart, zrzuty `reports/F6f-*.png` obejrzane, pomiar
+FPS z punktu 6, ponowna ankieta punktów A, B, D, E, H.
 
 ## F2e — część radialna Slatera (D30)
 
@@ -1445,8 +1455,20 @@ pomiar FPS, ponowna ankieta punktów A, B, D, E, H.
 - Funkcja radialna Slatera znormalizowana numerycznie i analitycznie (test ±1e-6), Z_eff jak dla
   wodoropodobnych; hybrydy i pary σ/π/δ z tą samą częścią radialną na obu centrach.
 - Studio: nowe orbitale `slater` (z ustawień F6f), pole w właściwościach; stare rekordy bez zmian.
+- `radial` wchodzi do tożsamości `AtomicOrbital`, kluczy cache i warunków skrótów overlapu
+  (`quantum_chem.py` zakłada ortonormalność różnych n przy wspólnym centrum — prawda tylko dla
+  wodoropodobnych); overlap STO–STO i STO–wodoropodobny liczony, testy normalizacji kombinacji.
+- Fazy hybryd: `hybrid()` kompensuje znaki zewnętrznych płatów Laguerre'a czynnikami (−1)^(n−1)
+  i (−1)^(n−2); dla Slatera (R > 0) bez tych czynników. Test: duży płat sp/sp²/sp³ w żądanym
+  kierunku, hybrydy skierowane ku sobie składają się konstruktywnie (oba modele).
+- **Odstępstwo od DS (D27):** DS ma tylko część wodoropodobną.
 - Testy: σ* 3p–3p (Cl–Cl) bez węzłów radialnych — dokładnie jedna płaszczyzna węzłowa między
   atomami; 2s bez węzła przy jądrze; regresja pikseli F2a–F2d i filmu NV⁻ (bez zmian).
+- Przypadek z ankiety osobno: σ* Cl 3p (Z tablicowe) – Na 3p (Z = 2,5), d = 2,82 Å, iso enclosed
+  0,79: przekrój ψ ze znakiem wzdłuż osi i w płaszczyźnie zawierającej oś, oba modele.
+  Asymetria płatów wynika z różnych Z (fizyka pary heterojądrowej, zostaje); Slater usuwa
+  pierścienie z węzłów radialnych 3p. Dodatkowe zera z interferencji, jeśli są, opisane w raporcie
+  i pokazane prelegentowi.
 - Obrazek porównawczy σ, σ*, π, π* dla Cl–Cl i Cl–Na w obu modelach: `reports/F2e-*.png`.
 
 ## F3 — teoria grup, minimum (D20)

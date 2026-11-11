@@ -2203,3 +2203,74 @@ Wszystkie 3 przyjęte:
   zamiast niezapisanego pomiaru 8,2 ms.
 
 Po scaleniu (c6a79db) lokalnie: 1029 testów przechodzi.
+
+## Runda 24 — codex, 2026-11-11: D30 (Slater), plan F6f i F2e
+
+Recenzent: `codex exec -s read-only`. Zakres: commit 9eaf740 — decyzja D30, sekcje PLAN F6f i F2e,
+odpowiedzi ankiety F6e. Odpowiedź poniżej bez zmian.
+
+1. **[WAŻNE] Slater nie gwarantuje prostego σ*, a diagnoza Cl–Na miesza dwa różne efekty.**  
+   Dowód: `docs/surveys/f6e.md:77` przypisuje niesymetryczność i pierścienie węzłowi 3p. Tymczasem centra Cl–Na mają różne Z, co zgodnie z D17 daje niesymetryczne funkcje także dla Slatera. `PLAN.md:1448` sprawdza tylko płaszczyznę środkową homojądrowego Cl–Cl. Dodatkowo brak węzłów radialnych AO nie oznacza braku dodatkowych powierzchni węzłowych MO: dla osiowego Slaterowskiego p mamy \(f(t)\propto t|t|^{n-2}e^{-\zeta|t|}\), a antywiążąca suma dwóch p może mieć dodatkowe zera wskutek interferencji.  
+   Konsekwencja: implementacja może przejść akceptację, zachowując wygląd będący powodem zgłoszenia.  
+   Poprawka: rozdzielić usunięcie węzłów radialnych AO od asymetrii heterojądrowej i węzłów interferencyjnych. Dodać odbiór przypadku Cl–Na z ankiety oraz przekroje ψ ze znakiem, z podanymi n, Z, odległością i progiem.
+
+2. **[WAŻNE] Plan nie obejmuje zmiany metryki overlapu wymaganej przez Slatera.**  
+   Dowód: `quantum_chem.py:456–475` przy wspólnym centrum, l, m i Z zakłada ortogonalność różnych n oraz jednostkowy overlap tego samego n. To własność bazy wodoropodobnej, nie ogólnych STO. `Combination` korzysta z tego skrótu w `orbitals_from_config()`. F2e nie wymienia jego zmiany.  
+   Konsekwencja: np. kombinacja Slaterowskich 1s i 2s z tym samym Z zostanie znormalizowana przy błędnym założeniu zerowego overlapu. Mieszane modele przy identycznych liczbach kwantowych mogą zostać uznane za identyczną funkcję.  
+   Poprawka: dopisać model radialny do tożsamości `AtomicOrbital`, kluczy cache i warunków skrótów analitycznych. Wymagać testów overlapu oraz normalizacji kombinacji STO–STO i STO–hydrogenic.
+
+3. **[WAŻNE] Brakuje konwencji faz dla Slaterowskich hybryd.**  
+   Dowód: `hybrid()` mnoży s przez \((-1)^{n-1}\), a p przez \((-1)^{n-2}\), kompensując znaki zewnętrznych płatów funkcji Laguerre’a. Slaterowskie dodatnie R nie mają tych zmian znaku. F2e określa normalizację, lecz nie zastępuje tej reguły.  
+   Konsekwencja: proste podłączenie nowego R odwróci duży płat hybrydy względem żądanego kierunku; wpłynie również na presety wiązań z hybryd.  
+   Poprawka: określić fazę STO i zależną od modelu konwencję współczynników. Dodać test kierunku dużego płata sp/sp²/sp³ oraz konstruktywnego składania hybryd skierowanych ku sobie.
+
+4. **[WAŻNE] Kontrakt pola `radial` nie rozstrzyga kombinacji ani znaczenia „tej samej części radialnej”.**  
+   Dowód: D30 mówi o rekordach orbitali ogólnie, natomiast `PLAN.md:1443–1446` wylicza cztery rodzaje bez `Combination` i wymaga „tej samej części radialnej na obu centrach”. D17 wymaga osobnych n i Z; hybrydy mają dodatkowo osobne Z dla s i p.  
+   Konsekwencja: implementer może ujednolicić parametry centrów wbrew D17 albo propagować `radial` z kombinacji do jej składników, zmieniając również stare rekordy.  
+   Poprawka: zapisać, że wspólny jest **wybór modelu**, przy zachowaniu osobnych parametrów podpowłok i centrów. Określić, czy `Combination` dopuszcza mieszane modele i dziedziczy funkcje składników bez nadpisywania. Dodać jawne domyślne `hydrogenic` również dla konstruktorów Python oraz test zapisu–odczytu nowego orbitalu przy innych ustawieniach użytkownika.
+
+5. **[WAŻNE] Naprawa R dla atomów nie ma określonej semantyki.**  
+   Dowód: `PLAN.md:1432` wymaga naprawy obrotu atomów, lecz wcześniejszy kontrakt E3 (`PLAN.md:1325`) przewiduje dla atomów wyłącznie G. F6f nie określa, czy R obraca pozycje grupy wokół pivota, ani co robi przy pojedynczym atomie i pivocie „każdy osobno”.  
+   Konsekwencja: poprawne zachowanie bez widocznego przesunięcia może zostać uznane za błąd; implementacje klawiatury i gizma mogą się rozjechać.  
+   Poprawka: rozszerzyć kontrakt E3 o obrót pozycji atomów, zasady pivota, zapis jako `move`, aktualizację kotwic i wiązań oraz jedno undo. Testować grupę co najmniej dwóch atomów.
+
+6. **[DROBNE] Kryteria F6f nie określają powtarzalnego pomiaru ani zakresu ustawień.**  
+   Dowód: F6f wymaga p95 ≤ 33 ms bez podania sceny, liczby orbitali, zakresu Z, rozdzielczości i sposobu pomiaru. Nie określa też jakości końcowego przeliczenia po przeciąganiu. „Rozmiar etykiet” nie rozstrzyga relacji ze stylem zapisanym w scenie; samo „drugi przypadek” nie wskazuje przypadku.  
+   Konsekwencja: wynik wydajności i poprawność ustawień zależą od interpretacji wykonawcy.  
+   Poprawka: wskazać scenariusz pomiarowy i drugi przypadek, wymaganie pełnej jakości po puszczeniu suwaka oraz pierwszeństwo ustawień wobec stylu projektu. Dodać odbiór trwałości ustawień po restarcie.
+
+7. **[DROBNE] D30 pozostawia wzór bez jednostek i nie aktualizuje jawnie D17 oraz odstępstwa D27.**  
+   Dowód: D30 podaje \(e^{-Zr/n}\), podczas gdy API przyjmuje r w Å i używa promienia Bohra. D17 nadal bezwarunkowo określa część radialną jako wodoropodobną. F2e odsyła do D30, lecz nie nazywa zmiany odstępstwem od DS wymaganym przez D27.  
+   Konsekwencja: literalna implementacja wzoru w jednostkach API daje błędną skalę, a dokument zawiera sprzeczne wskazówki.  
+   Poprawka: podać \(R=N r^{n-1}e^{-\alpha r}\), \(\alpha=Z_\mathrm{eff}/(na_0)\), \(N=(2\alpha)^{n+1/2}/\sqrt{\Gamma(2n+1)}\). Dodać wyjątek D30 w D17 i jawne odstępstwo od DS w PLAN.
+
+Zweryfikowałem i potwierdziłem:
+
+- **W obecnych danych repo nie ma podwójnego dzielenia przez n.** Generator wywołuje `mendeleev.zeff(method="clementi")`; ta metoda zwraca ładunek jądra minus stałą ekranowania, nie wykładnik ζ. Zatem C 2p: Z_eff = 3,1358 daje ζ = 1,5679 w jednostkach atomowych. Bezpośrednio tablicowanych wykładników ζ nie wolno dzielić ponownie. Potwierdza to [kod źródłowy mendeleev](https://raw.githubusercontent.com/lmmentel/mendeleev/master/mendeleev/models.py).
+- Wskazany `HydrogenicOrbital.cpp` DS stosuje funkcję Laguerre’a i skalę \(Z/(na_0)\). Slater stanowi zmianę modelu względem DS.
+- Reguła „brak pola w YAML = hydrogenic” pozwala zachować stare sceny; wymaga konsekwentnego zachowania również w API, serializacji i metryce.
+- F6f zawiera zadania odpowiadające zgłoszeniom o ikonach, etykietach, rzutowaniu, obrocie, obrysie, wydajności Z, podpowiedziach i ustawieniach.
+
+Nie modyfikowałem plików ani nie uruchamiałem testów i renderów. Wydajność oraz wizualny efekt proponowanego Slatera pozostają niezweryfikowane.
+### Co weszło do planu
+
+Wszystkie 7 przyjęte:
+
+- **#1** F2e ma osobny odbiór przypadku z ankiety (σ* Cl 3p – Na 3p, Z = 2,5, 2,82 Å, iso 0,79):
+  przekroje ψ ze znakiem, oba modele; asymetria heterojądrowa zostaje, interferencyjne zera
+  opisane i pokazane prelegentowi.
+- **#2** `radial` w tożsamości `AtomicOrbital`, kluczach cache i skrótach overlapu; overlap
+  STO–STO i STO–wodoropodobny liczony; testy normalizacji kombinacji.
+- **#3** Fazy hybryd zależne od modelu (bez czynników (−1)^… dla Slatera); test kierunku dużego
+  płata i konstruktywnego składania.
+- **#4** D30: wspólny wybór modelu, osobne n i Z (D17); `Combination` bez pola `radial`,
+  składniki z własnymi modelami; jawne `hydrogenic` także w konstruktorach Python.
+- **#5** Kontrakt E3 rozszerzony: R obraca pozycje atomów wokół pivota jako `move`, S skaluje
+  odległości; przy jednym atomie lub pivocie „każdy osobno” bez zmiany i komunikat.
+- **#6** F6f: scenariusz pomiaru Z (NaCl 64, p/σ*/sp³, 96, Z 1 → 8), pełna jakość ≤ 300 ms po
+  puszczeniu, drugi przypadek `water.xyz`, trwałość ustawień, styl sceny przed ustawieniem.
+- **#7** D30 z jednostkami (α = Z_eff/(n·a₀), N = (2α)^(n+½)/√Γ(2n+1)); wyjątek w D17;
+  odstępstwo od DS opisane.
+
+F2e i F6f pracowały już na wersji sprzed rundy — poprawki trafiają do nich zadaniem
+uzupełniającym po zakończeniu.
