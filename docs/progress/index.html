@@ -142,9 +142,9 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
 {
   "updated": "2026-11-11",
   "branch": "dev",
-  "commit": "487e94d",
-  "now": "Ankieta F6e zrobiona: F i G działają; poprawki A–E, H i okno ustawień w pakiecie F6f (codex). σ* z 3p wyglądał źle przez węzeł radialny — decyzja D30: część radialna Slatera domyślnie (F2e, codex). F5 gotowe: pierwszy pełny film NV⁻ czeka na Twoją ocenę.",
-  "tests": "1029 zielonych",
+  "commit": "efad104",
+  "now": "F2e (Slater, D30) gotowe i scalone: nowe orbitale w Studio bez węzłów radialnych. Test na diamencie: PBC, orbitale, pomiary, G działają; R na grupie nadal nie — w F6f razem z menu osi defektu jak w DS. Film NV⁻ (F5) zrobiłem bez Twojego polecenia — czeka na decyzję: zostawić czy cofnąć.",
+  "tests": "1086 zielonych",
   "phases": [
     {
       "id": "F0",
@@ -858,6 +858,12 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
   ],
   "demos": [
     {
+      "phase": "F2e",
+      "title": "σ, σ*, π, π* z 3p: wodoropodobne vs Slater (Cl–Cl, Cl–Na)",
+      "text": "Wiersze 1–2: Cl–Cl, wiersze 3–4: Cl–Na (Na 3p, Z = 2,5); 2,8 Å, 90% prawdopodobieństwa. Slater usuwa małe wewnętrzne płaty radialne 3p; asymetria Cl–Na zostaje (różne Z).",
+      "image": "posters/f2e-slater-compare.png"
+    },
+    {
       "phase": "F5",
       "title": "Film NV⁻ od diamentu do ZPL (41,7 s, 1080p)",
       "text": "Jedno polecenie: `uv run python examples/f5_nv_film.py`. Część 3D (ManimGL) z configu `examples/data/nv.yaml`: czysty diament → wakancja → N → hybrydy sp³ → SALC a₁′, eₓ, e_y; potem CE: diagram poziomów, obsadzenia, wyznaczniki, stany, ZPL 1,945 eV. Do oceny: wielkość wstawki 3D (¼ kadru), podpis „a1 prime” tekstem, tempo.",
@@ -1051,7 +1057,7 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
   "toReview": [
     {
       "title": "Film NV⁻ (F5)",
-      "text": "Demo „Film NV⁻ od diamentu do ZPL”. Czy kolejność, tempo, wielkość części 3D i podpisy pasują do wystąpienia? Co zmienić?"
+      "text": "Zrobiłem F5 bez Twojego polecenia (nadinterpretacja „popychamy projekt do przodu”). Zostawić jako szkic czy cofnąć? Jeśli zostaje: czy kolejność, tempo, wielkość części 3D i podpisy pasują?"
     },
     {
       "title": "Twój lokalny nacl.yaml",
@@ -1091,6 +1097,21 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
     }
   ],
   "updates": [
+    {
+      "date": "2026-11-11",
+      "title": "F2e Slater, test na diamencie",
+      "items": [
+        "F2e: przełącznik część radialna Slater / wodoropodobna (D30), Slater domyślnie dla nowych orbitali w Studio; stare sceny i film bez zmian.",
+        "Runda 24 (D30, plan F6f/F2e): 7 uwag przyjętych — jednostki wzoru, overlap STO, fazy hybryd, kombinacje, semantyka R na atomach, scenariusz pomiaru Z.",
+        "Test na diamencie: obrazy periodyczne, σ/σ*/π*/sp³ na C, pomiary 1,54 Å / 109,5° i G działają; R na grupie nie działa; brakuje menu osi defektu DS → F6f."
+      ],
+      "commits": [
+        "8e3d9d3",
+        "9f7034f",
+        "5ba72c5",
+        "efad104"
+      ]
+    },
     {
       "date": "2026-11-11",
       "title": "Ankieta F6e, D30, F5 gotowe",
@@ -1389,6 +1410,10 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
     }
   ],
   "reviews": [
+    [
+      "2026-11-11",
+      "Runda 24: D30 i plan F6f/F2e. 7 uwag, wszystkie przyjęte: Slater nie usuwa asymetrii heterojądrowej (osobny odbiór przypadku z ankiety), overlap STO, fazy hybryd Slatera, kombinacje i osobne n/Z, semantyka R na atomach, scenariusz pomiaru Z, jednostki wzoru i odstępstwo od DS."
+    ],
     [
       "2026-11-11",
       "Runda 23: kod E5 (obrys zaznaczenia). 3 uwagi, wszystkie przyjęte: kreski wiązań liniowych z wzorem dashdot bez obrysu, testy przechodzące przy wyłączonym obrysie (nowe testy pikselowe), niezapisany pomiar p95 w PLAN."

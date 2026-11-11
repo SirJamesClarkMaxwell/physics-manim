@@ -1481,6 +1481,15 @@ FPS z punktu 6, ponowna ankieta punktów A, B, D, E, H.
   i pokazane prelegentowi.
 - Obrazek porównawczy σ, σ*, π, π* dla Cl–Cl i Cl–Na w obu modelach: `reports/F2e-*.png`.
 
+Zrobione (2026-11-11; codex w tle, przejrzane tutaj, 5ba72c5):
+- `radial` we wszystkich rekordach i `AtomicOrbital`; brak pola = `hydrogenic` (piksele starych
+  scen bez zmian); Studio tworzy `slater`, combo z podpowiedzią w Properties.
+- Kryterium testu σ* poprawione: na osi pp σ* zmienia znak w kątowych węzłach obu p (przy
+  jądrach) i w płaszczyźnie środkowej — 3 razy dla Slatera, więcej dla wodoropodobnego 3p.
+  „Jedna płaszczyzna węzłowa między atomami” była prawdą; „jedna zmiana znaku na osi” nie.
+- `reports/F2e-compare.png`: Slater usuwa wewnętrzne płaty radialne 3p; Cl–Na zostaje
+  asymetryczne (różne Z).
+
 ## F3 — teoria grup, minimum (D20)
 
 - Operator rzutowy ogólny (D22): dowolna grupa punktowa podana jako operacje + tablica
