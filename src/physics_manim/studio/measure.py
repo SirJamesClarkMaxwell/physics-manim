@@ -17,8 +17,13 @@ from imgui_bundle import imgui
 
 from physics_manim.core.config import measurement_value
 from physics_manim.studio import document as edits
+from physics_manim.studio.selection import SELECTION_RGB
 
-SELECTED_LABEL = (0.91, 0.52, 0.02, 1.0)  # Defect-Studio's selection colour
+SELECTED_LABEL = (*SELECTION_RGB, 1.0)
+# shortcut: the ImGui bitmap atlas needs sampled dilation; use MSDF for exact DS glyph edges.
+LABEL_OUTLINE = tuple(
+    (2 * math.cos(i * math.tau / 16), 2 * math.sin(i * math.tau / 16)) for i in range(16)
+)
 
 
 class MeasureMixin:
@@ -221,16 +226,18 @@ class MeasureMixin:
             natural = imgui.calc_text_size(text)
             extent = imgui.ImVec2(natural.x * scale, natural.y * scale)
             corner = imgui.ImVec2(x - extent.x / 2, y - extent.y / 2)
-            start = draw.vtx_buffer.size()  # the frame and the text turn together
-            rgba = SELECTED_LABEL if selected else (*color, 1.0)
+            start = draw.vtx_buffer.size()  # the outline and the text turn together
+            rgba = (*color, 1.0)
             if selected:
-                draw.add_rect(
-                    imgui.ImVec2(corner.x - 3, corner.y - 2),
-                    imgui.ImVec2(corner.x + extent.x + 3, corner.y + extent.y + 2),
-                    imgui.get_color_u32(imgui.ImVec4(*SELECTED_LABEL)),
-                    3.0,
-                    2.0,
-                )
+                rgba = (*(0.55 * c + 0.45 * s for c, s in zip(color, SELECTION_RGB)), 1.0)
+                for dx, dy in LABEL_OUTLINE:
+                    draw.add_text(
+                        imgui.get_font(),
+                        size,
+                        imgui.ImVec2(corner.x + dx, corner.y + dy),
+                        imgui.get_color_u32(imgui.ImVec4(*SELECTED_LABEL)),
+                        text,
+                    )
             draw.add_text(
                 imgui.get_font(), size, corner, imgui.get_color_u32(imgui.ImVec4(*rgba)), text
             )

@@ -559,6 +559,7 @@ class Studio(GizmoMixin, ToolbarMixin, OrbitalPanelMixin, OverlaysMixin, Measure
             view.home()
             self.homed = self.document
         stale = self.shown is not config  # the picture is of an earlier state
+        view.set_selection(self.selection, self.bond_selection, self.orbital_selection)
         texture = view.render()
         self.view_box = (corner.x, corner.y, width, height)
         imgui.invisible_button(

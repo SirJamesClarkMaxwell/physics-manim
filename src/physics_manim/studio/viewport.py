@@ -14,7 +14,7 @@ import time
 import moderngl
 import numpy as np
 import OpenGL.GL as gl
-from manimlib import Camera, Line, ThreeDScene, VMobject
+from manimlib import Camera, Group, Line, Surface, ThreeDScene, VMobject
 from manimlib.config import manim_config
 from manimlib.constants import FRAME_HEIGHT, FRAME_WIDTH, RIGHT, UP
 from scipy.spatial import ConvexHull, QhullError
@@ -22,7 +22,8 @@ from scipy.spatial.transform import Rotation, Slerp
 
 from physics_manim.core.config import SceneConfig
 from physics_manim.gl.orbitals import MeshSurface
-from physics_manim.gl.structure import Structure
+from physics_manim.gl.structure import Structure, _cylinder, _polyhedron, _sphere
+from physics_manim.studio.selection import SelectionShells, shell
 
 ORIENTATION = (-30, 70)  # manimgl ThreeDScene.default_frame_orientation, degrees
 ZOOM_STEP = 0.9
@@ -122,6 +123,9 @@ class Viewport:
         self.shown_config: SceneConfig | None = None  # what the structure was built from
         self.shown_start = None  # (start, periodic_bonds, periodic_images) of that build
         self.origin = None  # fixed source origin: moving a molecule must not recenter the scene
+        self.selection_outlines: dict[tuple, Group] = {}
+        self.selection_shells = SelectionShells()
+        self.outline_sources = {}
 
     @property
     def extent(self) -> tuple[float, float]:
@@ -179,7 +183,56 @@ class Viewport:
             self.frame.move_to(centre)
             self.frame.set_height(max(2.0, 2.8 * reach))
 
-    def render(self) -> int:
+    def set_selection(self, sites=(), bonds=(), orbitals=()) -> None:
+        """Cache editor shells on selection/geometry changes, outside the film Structure."""
+        structure = self.structure
+        if structure is None:
+            return
+        wanted = [(("site", i), m) for i, m in structure.atoms.items() if i in sites]
+        wanted += [
+            (("image", i, shift), m) for (i, shift), m in structure.images.items() if i in sites
+        ]
+        wanted += [(("bond", k), m) for k, m in structure.bonds.items() if k in bonds]
+        wanted += [(("orbital", k), m) for k, m in structure.orbitals.items() if k in orbitals]
+        outlines, sources = {}, {}
+        for key, mob in wanted:
+            body = getattr(mob, "body", mob)
+            token = tuple((id(m), id(m.data)) for m in body.get_family())
+            sources[key] = token
+            if self.outline_sources.get(key) == token:
+                outlines[key] = self.selection_outlines[key]
+                continue
+            surfaces = [m for m in body.get_family() if isinstance(m, Surface) and m.has_points()]
+            if not surfaces and (body.has_points() or body.submobjects):
+                if key[0] in ("site", "image"):  # wireframe bodies still have a solid silhouette
+                    style = structure.sheet.site(structure.model.site(key[1]))
+                    radius = style.radius * structure.scale_factor
+                    solid = (
+                        _sphere(radius, body.get_center(), "#FFFFFF")
+                        if style.shape == "sphere"
+                        else _polyhedron(style.shape, radius, "#FFFFFF").move_to(body.get_center())
+                    )
+                    surfaces = [
+                        m for m in solid.get_family() if isinstance(m, Surface) and m.has_points()
+                    ]
+                elif key[0] == "bond":
+                    from physics_manim.gl.structure import LINE_WIDTH_PER_UNIT
+
+                    surfaces = []
+                    for line in body.get_family():
+                        if isinstance(line, Line) and hasattr(line, "ends"):
+                            radius = line.get_stroke_width() / (2 * LINE_WIDTH_PER_UNIT)
+                            hull = _cylinder(*line.ends, radius)
+                            if not line.get_scale_stroke_with_zoom():
+                                hull.selection_stroke_radius = radius
+                            surfaces.append(hull)
+            centre = body.get_center() if key[0] in ("site", "image") else None
+            outlines[key] = Group(*(shell(m, centre) for m in surfaces))
+        if sources != self.outline_sources:
+            self.selection_outlines, self.outline_sources = outlines, sources
+            self.selection_shells.set_submobjects(list(outlines.values()))
+
+    def render(self, *, editor_marks: bool = True) -> int:
         """Draw the structure, unless nothing changed since the last picture; returns the
         OpenGL name of the texture holding the picture (bottom row first, as OpenGL stores
         it)."""
@@ -200,14 +253,20 @@ class Viewport:
             camera.light_source.get_location().tobytes(),
             tuple(camera.background_rgba),
         )
-        state += (tuple(map(id, orbitals)),)
+        state += (
+            tuple(map(id, orbitals)),
+            tuple(self.selection_shells.submobjects) if editor_marks else (),
+        )
         changed = structure is not None and (
             structure._data_has_changed or any(m._data_has_changed for m in orbitals)
         )
         if changed or state != self.drawn:
             with self._drawing():
                 if structure is not None:
-                    camera.capture(structure, *orbitals)
+                    if changed:
+                        self.selection_shells.note_changed_data()
+                    marks = [self.selection_shells] if editor_marks else []
+                    camera.capture(*marks, structure, *orbitals)
                 else:
                     camera.clear()
                 camera.blit(camera.fbo, camera.draw_fbo)
@@ -224,7 +283,7 @@ class Viewport:
         if size is not None and resize is not None:
             resize(*size)
         try:
-            self.render()
+            self.render(editor_marks=False)
             with self._drawing():
                 return np.asarray(self.camera.get_image())
         finally:

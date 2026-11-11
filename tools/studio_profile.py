@@ -179,6 +179,23 @@ def main(path: str) -> int:
         ctx.yield_(2)
         expect(studio.selection == {site}, "selected: one site")
         wander(100)
+        phase[0] = "between"
+        before_all = document.config
+        # Exercise every body's shell, rather than selecting sites hidden by the demo volume.
+        document.apply(replace(before_all, hide_volumes=()))
+        ctx.yield_(3)
+        phase[0] = "all selected"
+        studio.selection = set(drawn.atoms)
+        ctx.yield_(2)
+        expect(studio.selection == set(drawn.atoms), "all selected: every site")
+        expect(not studio.view.structure.masked, "all selected: no masked sites")
+        ctx.mouse_down(2)
+        wander(100)
+        ctx.mouse_up(2)
+        phase[0] = "between"
+        document.apply(before_all)
+        studio.selection = {site}
+        ctx.yield_(3)
         config = document.config
         volume = config.hide_volumes[0].name if config.hide_volumes else None
         if volume is not None:
@@ -269,6 +286,7 @@ def main(path: str) -> int:
         "keys",
         "overlays",
         "selected",
+        "all selected",
         "volume",
         "volume radius",
         "species radius",
