@@ -97,31 +97,8 @@ class OverlaysMixin:
         )
 
     def overlays(self, draw, hovered: bool) -> None:
-        """Hover and selection marks, volume edges, bond lengths and the selection tools'
+        """Volume edges, bond lengths and the selection tools'
         shapes, drawn over the picture (none of it is in the film)."""
-        view, structure = self.view, self.view.structure
-        model = structure.model
-        marks = [(self.hover, HOVERED)] if hovered and self.tool == "select" else []
-        marks += [(("site", i), SELECTED) for i in self.selection]
-        marks += [(("bond", k), SELECTED) for k in self.bond_selection]
-        sites = [(hit[1], c) for hit, c in marks if hit and hit[0] == "site"]
-        sites = [(i, c) for i, c in sites if i in structure.atoms]
-        if sites:
-            projected = view.project_all([structure.site_point(i) for i, _ in sites])
-            screen = self.to_screen(projected)
-            _, _, width, _ = self.view_box
-            for (i, color), (x, y), row in zip(sites, screen, projected):
-                radius = structure.sheet.site(model.site(i)).radius * structure.scale_factor
-                draw.add_circle(
-                    imgui.ImVec2(x, y), radius * row[3] * width / 2 + 3, _u32(color), 0, 2
-                )
-        for hit, color in (m for m in marks if m[0]):
-            kind, key = hit[:2]
-            if kind == "bond" and key in structure.bonds:
-                for piece in structure.bonds[key].submobjects:
-                    if hasattr(piece, "ends"):
-                        a, b = self.to_screen(view.project_all(np.array(piece.ends)))
-                        draw.add_line(imgui.ImVec2(*a), imgui.ImVec2(*b), _u32(color), 4.0)
         for name, polylines in self.outlines():
             volume = next(v for v in self.document.config.hide_volumes if v.name == name)
             hovered_edge = self.hover == ("volume", name)

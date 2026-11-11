@@ -1,0 +1,493 @@
+..Fss................................................................... [  7%]
+........................................................................ [ 14%]
+......................FFF..............F................................ [ 21%]
+........s............................................................... [ 28%]
+........................................................................ [ 36%]
+........................................................................ [ 43%]
+........................................................................ [ 50%]
+........................................................................ [ 57%]
+........................................................................ [ 65%]
+........................................................................ [ 72%]
+........................................................................ [ 79%]
+........................................................................ [ 86%]
+........................................................................ [ 93%]
+............................................................             [100%]
+================================== FAILURES ===================================
+________________ test_nv_example_provenance_and_six_electrons _________________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x000002879DA8C290>
+
+    def test_nv_example_provenance_and_six_electrons(monkeypatch):
+        monkeypatch.syspath_prepend(str(EXAMPLES))
+        example = runpy.run_path(str(EXAMPLES / "f4_nv_levels.py"))
+>       levels = example["orbital_diagram"]()
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+D:\Programming\Python\manim\manim-ssp-e5\tests\test_ce_levels.py:100: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+D:\Programming\Python\manim\manim-ssp-e5\examples\f4_nv_levels.py:59: in orbital_diagram
+    return LevelDiagram(
+D:\Programming\Python\manim\manim-ssp-e5\src\physics_manim\ce\levels.py:98: in __init__
+    MathTex(level.tex, font_size=30, color=color)
+D:\Programming\Python\manim\manim-ssp-e5\.venv\Lib\site-packages\manim\mobject\text\tex_mobject.py:306: in __init__
+    super().__init__(
+D:\Programming\Python\manim\manim-ssp-e5\.venv\Lib\site-packages\manim\mobject\text\tex_mobject.py:81: in __init__
+    file_name = tex_to_svg_file(
+D:\Programming\Python\manim\manim-ssp-e5\.venv\Lib\site-packages\manim\utils\tex_file_writing.py:65: in tex_to_svg_file
+    dvi_file = compile_tex(
+D:\Programming\Python\manim\manim-ssp-e5\.venv\Lib\site-packages\manim\utils\tex_file_writing.py:217: in compile_tex
+    print_all_tex_errors(log_file, compiler, tex_file)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+log_file = WindowsPath('media/Tex/b6588b046c4a90bb.log'), tex_compiler = 'latex'
+tex_file = WindowsPath('media/Tex/b6588b046c4a90bb.tex')
+
+    def print_all_tex_errors(log_file: Path, tex_compiler: str, tex_file: Path) -> None:
+        if not log_file.exists():
+>           raise RuntimeError(
+                f"{tex_compiler} failed but did not produce a log file. "
+                "Check your LaTeX installation.",
+            )
+E           RuntimeError: latex failed but did not produce a log file. Check your LaTeX installation.
+
+D:\Programming\Python\manim\manim-ssp-e5\.venv\Lib\site-packages\manim\utils\tex_file_writing.py:287: RuntimeError
+---------------------------- Captured stdout call -----------------------------
+                        INFO     Writing                tex_file_writing.py:110
+                                 \special{dvisvgm:raw                          
+                                 <g                                            
+                                 id='unique000'>}e_x\sp                        
+                                 ecial{dvisvgm:raw                             
+                                 </g>} to                                      
+                                 media\Tex\b6588b046c4a                        
+                                 90bb.tex                                      
+---------------------------- Captured stderr call -----------------------------
+
+
+It seems that this is a fresh TeX installation.
+
+Please finish the setup before proceeding.
+
+For more information, visit:
+
+https://miktex.org/howto/install-miktex-win
+
+------------------------------ Captured log call ------------------------------
+INFO     manim:tex_file_writing.py:110 Writing \special{dvisvgm:raw <g id='unique000'>}e_x\special{dvisvgm:raw </g>} to media\Tex\b6588b046c4a90bb.tex
+___________________ test_vacancy_site_has_outline_and_label ___________________
+
+    def test_vacancy_site_has_outline_and_label():
+        model = diamond((1, 1, 1)).with_vacancy(0)
+        sheet = StyleSheet((package_layer(), StyleLayer(vacancies={"default": Style(label="auto")})))
+>       ghost = Structure(model, sheet=sheet).atom(0)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests\test_gl.py:64: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+src\physics_manim\gl\structure.py:430: in __init__
+    self.atoms[site.id] = self.make_site(site)
+                          ^^^^^^^^^^^^^^^^^^^^
+src\physics_manim\gl\structure.py:760: in make_site
+    return self._part(
+src\physics_manim\gl\structure.py:607: in _part
+    mob = self.match_scene(build())
+                           ^^^^^^^
+src\physics_manim\gl\structure.py:763: in <lambda>
+    lambda: self._make_site(site, style, tex, masked),
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\physics_manim\gl\structure.py:896: in _make_site
+    label = _Label(tex, color=WHITE)
+            ^^^^^^^^^^^^^^^^^^^^^^^^
+.venv\Lib\site-packages\manimlib\mobject\svg\tex_mobject.py:59: in __init__
+    super().__init__(
+.venv\Lib\site-packages\manimlib\mobject\svg\string_mobject.py:69: in __init__
+    svg_string = self.get_svg_string()
+                 ^^^^^^^^^^^^^^^^^^^^^
+.venv\Lib\site-packages\manimlib\mobject\svg\string_mobject.py:77: in get_svg_string
+    return self.get_svg_string_by_content(content)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\physics_manim\gl\structure.py:125: in get_svg_string_by_content
+    return _latex_to_svg(full_tex, compiler)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+full_tex = '\\documentclass[preview]{standalone}\n\n\\usepackage[english]{babel}\n\\usepackage[utf8]{inputenc}\n\\usepackage[T1]{...espread{1}\n\n\n\\begin{document}\n\n\\centering\n\\begin{align*}\nV_{\\mathrm{C}}\n\\end{align*}\n\n\\end{document}\n'
+compiler = 'latex'
+
+    @lru_cache(maxsize=256)
+    def _latex_to_svg(full_tex: str, compiler: str = "latex") -> str:
+        """LaTeX document to SVG through the template's compiler and ``dvisvgm``.
+    
+        ponytail: manimgl 1.7.2 calls ``latex -no-pdf``, an option MiKTeX's latex rejects, so labels
+        are compiled here with the same preamble; ``-no-pdf`` stays for xelatex, which knows it.
+        Drop this once manimgl fixes the call. Runs in a temporary directory, without shell escape
+        and with a time limit; that is no sandbox for untrusted LaTeX.
+        """
+        if compiler == "latex":
+            command, output = ["latex"], ".dvi"
+        elif compiler == "xelatex":
+            command, output = ["xelatex", "-no-pdf"], ".xdv"
+        else:
+            raise NotImplementedError(f"LaTeX compiler {compiler!r}")
+        with tempfile.TemporaryDirectory() as tmp:
+            tex = Path(tmp, "label.tex")
+            tex.write_text(full_tex, encoding="utf-8")
+            run = subprocess.run(
+                [*command, "-no-shell-escape", "-interaction=batchmode", "-halt-on-error", tex.name],
+                cwd=tmp,
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=LATEX_TIMEOUT,
+            )
+            log = tex.with_suffix(".log")
+            if run.returncode:
+                detail = log.read_text(errors="replace")[-600:] if log.exists() else run.stdout[-600:]
+>               raise RuntimeError(f"LaTeX label failed:\n{detail}")
+E               RuntimeError: LaTeX label failed:
+E               ll-escape -interaction=batchmode -halt-on-error label.tex
+E               
+E               15 [0x0000a668] INFO latex null - running on Windows 10.0.26200
+E               
+E               22 [0x0000a668] INFO latex null - this process (26936) finishes with exit code 1
+E               
+E               24 [0x0000a668] ERROR trace.latex.core null - Access is denied.
+E               
+E               
+E               
+E               24 [0x0000a668] ERROR trace.latex.core null - Function: CreateDirectoryW
+E               
+E               24 [0x0000a668] ERROR trace.latex.core null - Result: 5
+E               
+E               24 [0x0000a668] ERROR trace.latex.core null - Data: path="C:\Users\Franek\AppData\Roaming\MiKTeX\2.9"
+E               
+E               24 [0x0000a668] ERROR trace.latex.core null - Source: Libraries\MiKTeX\Core\win\win.cpp:271
+
+src\physics_manim\gl\structure.py:108: RuntimeError
+____________________ test_billboards_follow_their_own_copy ____________________
+
+    def test_billboards_follow_their_own_copy():
+        import numpy as np
+    
+>       copy = ghost_with_label().copy().shift([5, 0, 0])
+               ^^^^^^^^^^^^^^^^^^
+
+tests\test_gl.py:87: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+tests\test_gl.py:81: in ghost_with_label
+    return Structure(model, sheet=sheet).atom(0)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\physics_manim\gl\structure.py:430: in __init__
+    self.atoms[site.id] = self.make_site(site)
+                          ^^^^^^^^^^^^^^^^^^^^
+src\physics_manim\gl\structure.py:760: in make_site
+    return self._part(
+src\physics_manim\gl\structure.py:607: in _part
+    mob = self.match_scene(build())
+                           ^^^^^^^
+src\physics_manim\gl\structure.py:763: in <lambda>
+    lambda: self._make_site(site, style, tex, masked),
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\physics_manim\gl\structure.py:896: in _make_site
+    label = _Label(tex, color=WHITE)
+            ^^^^^^^^^^^^^^^^^^^^^^^^
+.venv\Lib\site-packages\manimlib\mobject\svg\tex_mobject.py:59: in __init__
+    super().__init__(
+.venv\Lib\site-packages\manimlib\mobject\svg\string_mobject.py:69: in __init__
+    svg_string = self.get_svg_string()
+                 ^^^^^^^^^^^^^^^^^^^^^
+.venv\Lib\site-packages\manimlib\mobject\svg\string_mobject.py:77: in get_svg_string
+    return self.get_svg_string_by_content(content)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\physics_manim\gl\structure.py:125: in get_svg_string_by_content
+    return _latex_to_svg(full_tex, compiler)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+full_tex = '\\documentclass[preview]{standalone}\n\n\\usepackage[english]{babel}\n\\usepackage[utf8]{inputenc}\n\\usepackage[T1]{...espread{1}\n\n\n\\begin{document}\n\n\\centering\n\\begin{align*}\nV_{\\mathrm{C}}\n\\end{align*}\n\n\\end{document}\n'
+compiler = 'latex'
+
+    @lru_cache(maxsize=256)
+    def _latex_to_svg(full_tex: str, compiler: str = "latex") -> str:
+        """LaTeX document to SVG through the template's compiler and ``dvisvgm``.
+    
+        ponytail: manimgl 1.7.2 calls ``latex -no-pdf``, an option MiKTeX's latex rejects, so labels
+        are compiled here with the same preamble; ``-no-pdf`` stays for xelatex, which knows it.
+        Drop this once manimgl fixes the call. Runs in a temporary directory, without shell escape
+        and with a time limit; that is no sandbox for untrusted LaTeX.
+        """
+        if compiler == "latex":
+            command, output = ["latex"], ".dvi"
+        elif compiler == "xelatex":
+            command, output = ["xelatex", "-no-pdf"], ".xdv"
+        else:
+            raise NotImplementedError(f"LaTeX compiler {compiler!r}")
+        with tempfile.TemporaryDirectory() as tmp:
+            tex = Path(tmp, "label.tex")
+            tex.write_text(full_tex, encoding="utf-8")
+            run = subprocess.run(
+                [*command, "-no-shell-escape", "-interaction=batchmode", "-halt-on-error", tex.name],
+                cwd=tmp,
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=LATEX_TIMEOUT,
+            )
+            log = tex.with_suffix(".log")
+            if run.returncode:
+                detail = log.read_text(errors="replace")[-600:] if log.exists() else run.stdout[-600:]
+>               raise RuntimeError(f"LaTeX label failed:\n{detail}")
+E               RuntimeError: LaTeX label failed:
+E               ll-escape -interaction=batchmode -halt-on-error label.tex
+E               
+E               14 [0x0000775c] INFO latex null - running on Windows 10.0.26200
+E               
+E               21 [0x0000775c] INFO latex null - this process (37992) finishes with exit code 1
+E               
+E               24 [0x0000775c] ERROR trace.latex.core null - Access is denied.
+E               
+E               
+E               
+E               24 [0x0000775c] ERROR trace.latex.core null - Function: CreateDirectoryW
+E               
+E               24 [0x0000775c] ERROR trace.latex.core null - Result: 5
+E               
+E               24 [0x0000775c] ERROR trace.latex.core null - Data: path="C:\Users\Franek\AppData\Roaming\MiKTeX\2.9"
+E               
+E               24 [0x0000775c] ERROR trace.latex.core null - Source: Libraries\MiKTeX\Core\win\win.cpp:271
+
+src\physics_manim\gl\structure.py:108: RuntimeError
+_____________________ test_billboards_keep_the_body_scale _____________________
+
+    def test_billboards_keep_the_body_scale():
+>       ghost = ghost_with_label()
+                ^^^^^^^^^^^^^^^^^^
+
+tests\test_gl.py:94: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+tests\test_gl.py:81: in ghost_with_label
+    return Structure(model, sheet=sheet).atom(0)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\physics_manim\gl\structure.py:430: in __init__
+    self.atoms[site.id] = self.make_site(site)
+                          ^^^^^^^^^^^^^^^^^^^^
+src\physics_manim\gl\structure.py:760: in make_site
+    return self._part(
+src\physics_manim\gl\structure.py:607: in _part
+    mob = self.match_scene(build())
+                           ^^^^^^^
+src\physics_manim\gl\structure.py:763: in <lambda>
+    lambda: self._make_site(site, style, tex, masked),
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\physics_manim\gl\structure.py:896: in _make_site
+    label = _Label(tex, color=WHITE)
+            ^^^^^^^^^^^^^^^^^^^^^^^^
+.venv\Lib\site-packages\manimlib\mobject\svg\tex_mobject.py:59: in __init__
+    super().__init__(
+.venv\Lib\site-packages\manimlib\mobject\svg\string_mobject.py:69: in __init__
+    svg_string = self.get_svg_string()
+                 ^^^^^^^^^^^^^^^^^^^^^
+.venv\Lib\site-packages\manimlib\mobject\svg\string_mobject.py:77: in get_svg_string
+    return self.get_svg_string_by_content(content)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\physics_manim\gl\structure.py:125: in get_svg_string_by_content
+    return _latex_to_svg(full_tex, compiler)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+full_tex = '\\documentclass[preview]{standalone}\n\n\\usepackage[english]{babel}\n\\usepackage[utf8]{inputenc}\n\\usepackage[T1]{...espread{1}\n\n\n\\begin{document}\n\n\\centering\n\\begin{align*}\nV_{\\mathrm{C}}\n\\end{align*}\n\n\\end{document}\n'
+compiler = 'latex'
+
+    @lru_cache(maxsize=256)
+    def _latex_to_svg(full_tex: str, compiler: str = "latex") -> str:
+        """LaTeX document to SVG through the template's compiler and ``dvisvgm``.
+    
+        ponytail: manimgl 1.7.2 calls ``latex -no-pdf``, an option MiKTeX's latex rejects, so labels
+        are compiled here with the same preamble; ``-no-pdf`` stays for xelatex, which knows it.
+        Drop this once manimgl fixes the call. Runs in a temporary directory, without shell escape
+        and with a time limit; that is no sandbox for untrusted LaTeX.
+        """
+        if compiler == "latex":
+            command, output = ["latex"], ".dvi"
+        elif compiler == "xelatex":
+            command, output = ["xelatex", "-no-pdf"], ".xdv"
+        else:
+            raise NotImplementedError(f"LaTeX compiler {compiler!r}")
+        with tempfile.TemporaryDirectory() as tmp:
+            tex = Path(tmp, "label.tex")
+            tex.write_text(full_tex, encoding="utf-8")
+            run = subprocess.run(
+                [*command, "-no-shell-escape", "-interaction=batchmode", "-halt-on-error", tex.name],
+                cwd=tmp,
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=LATEX_TIMEOUT,
+            )
+            log = tex.with_suffix(".log")
+            if run.returncode:
+                detail = log.read_text(errors="replace")[-600:] if log.exists() else run.stdout[-600:]
+>               raise RuntimeError(f"LaTeX label failed:\n{detail}")
+E               RuntimeError: LaTeX label failed:
+E               ll-escape -interaction=batchmode -halt-on-error label.tex
+E               
+E               14 [0x00002d54] INFO latex null - running on Windows 10.0.26200
+E               
+E               22 [0x00002d54] INFO latex null - this process (11512) finishes with exit code 1
+E               
+E               24 [0x00002d54] ERROR trace.latex.core null - Access is denied.
+E               
+E               
+E               
+E               24 [0x00002d54] ERROR trace.latex.core null - Function: CreateDirectoryW
+E               
+E               24 [0x00002d54] ERROR trace.latex.core null - Result: 5
+E               
+E               24 [0x00002d54] ERROR trace.latex.core null - Data: path="C:\Users\Franek\AppData\Roaming\MiKTeX\2.9"
+E               
+E               24 [0x00002d54] ERROR trace.latex.core null - Source: Libraries\MiKTeX\Core\win\win.cpp:271
+
+src\physics_manim\gl\structure.py:108: RuntimeError
+__________ test_morphing_vacancy_keeps_its_outline_facing_the_camera __________
+
+scene = <manimlib.scene.scene.Scene object at 0x00000287A23FE850>
+
+    def test_morphing_vacancy_keeps_its_outline_facing_the_camera(scene):
+        mob = Structure(diamond((1, 1, 1)), sheet=labelled_vacancies(), frame=scene.frame)
+>       animation = CreateVacancy(mob, 0, how="morph")
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests\test_gl.py:219: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+src\physics_manim\gl\animations.py:379: in __init__
+    change = structure.replace_model(structure.model.with_vacancy(site_id))
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\physics_manim\gl\structure.py:1008: in replace_model
+    "new_sites": {i: self.make_site(model.site(i)) for i in changed},
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\physics_manim\gl\structure.py:760: in make_site
+    return self._part(
+src\physics_manim\gl\structure.py:607: in _part
+    mob = self.match_scene(build())
+                           ^^^^^^^
+src\physics_manim\gl\structure.py:763: in <lambda>
+    lambda: self._make_site(site, style, tex, masked),
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\physics_manim\gl\structure.py:896: in _make_site
+    label = _Label(tex, color=WHITE)
+            ^^^^^^^^^^^^^^^^^^^^^^^^
+.venv\Lib\site-packages\manimlib\mobject\svg\tex_mobject.py:59: in __init__
+    super().__init__(
+.venv\Lib\site-packages\manimlib\mobject\svg\string_mobject.py:69: in __init__
+    svg_string = self.get_svg_string()
+                 ^^^^^^^^^^^^^^^^^^^^^
+.venv\Lib\site-packages\manimlib\mobject\svg\string_mobject.py:77: in get_svg_string
+    return self.get_svg_string_by_content(content)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\physics_manim\gl\structure.py:125: in get_svg_string_by_content
+    return _latex_to_svg(full_tex, compiler)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+full_tex = '\\documentclass[preview]{standalone}\n\n\\usepackage[english]{babel}\n\\usepackage[utf8]{inputenc}\n\\usepackage[T1]{...espread{1}\n\n\n\\begin{document}\n\n\\centering\n\\begin{align*}\nV_{\\mathrm{C}}\n\\end{align*}\n\n\\end{document}\n'
+compiler = 'latex'
+
+    @lru_cache(maxsize=256)
+    def _latex_to_svg(full_tex: str, compiler: str = "latex") -> str:
+        """LaTeX document to SVG through the template's compiler and ``dvisvgm``.
+    
+        ponytail: manimgl 1.7.2 calls ``latex -no-pdf``, an option MiKTeX's latex rejects, so labels
+        are compiled here with the same preamble; ``-no-pdf`` stays for xelatex, which knows it.
+        Drop this once manimgl fixes the call. Runs in a temporary directory, without shell escape
+        and with a time limit; that is no sandbox for untrusted LaTeX.
+        """
+        if compiler == "latex":
+            command, output = ["latex"], ".dvi"
+        elif compiler == "xelatex":
+            command, output = ["xelatex", "-no-pdf"], ".xdv"
+        else:
+            raise NotImplementedError(f"LaTeX compiler {compiler!r}")
+        with tempfile.TemporaryDirectory() as tmp:
+            tex = Path(tmp, "label.tex")
+            tex.write_text(full_tex, encoding="utf-8")
+            run = subprocess.run(
+                [*command, "-no-shell-escape", "-interaction=batchmode", "-halt-on-error", tex.name],
+                cwd=tmp,
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=LATEX_TIMEOUT,
+            )
+            log = tex.with_suffix(".log")
+            if run.returncode:
+                detail = log.read_text(errors="replace")[-600:] if log.exists() else run.stdout[-600:]
+>               raise RuntimeError(f"LaTeX label failed:\n{detail}")
+E               RuntimeError: LaTeX label failed:
+E               ll-escape -interaction=batchmode -halt-on-error label.tex
+E               
+E               14 [0x00009d80] INFO latex null - running on Windows 10.0.26200
+E               
+E               21 [0x00009d80] INFO latex null - this process (40256) finishes with exit code 1
+E               
+E               24 [0x00009d80] ERROR trace.latex.core null - Access is denied.
+E               
+E               
+E               
+E               24 [0x00009d80] ERROR trace.latex.core null - Function: CreateDirectoryW
+E               
+E               24 [0x00009d80] ERROR trace.latex.core null - Result: 5
+E               
+E               24 [0x00009d80] ERROR trace.latex.core null - Data: path="C:\Users\Franek\AppData\Roaming\MiKTeX\2.9"
+E               
+E               24 [0x00009d80] ERROR trace.latex.core null - Source: Libraries\MiKTeX\Core\win\win.cpp:271
+
+src\physics_manim\gl\structure.py:108: RuntimeError
+============================== warnings summary ===============================
+.venv\Lib\site-packages\manimlib\__init__.py:1
+  D:\Programming\Python\manim\manim-ssp-e5\.venv\Lib\site-packages\manimlib\__init__.py:1: UserWarning: pkg_resources is deprecated as an API. See https://setuptools.pypa.io/en/latest/pkg_resources.html. The pkg_resources package is slated for removal as early as 2025-11-30. Refrain from using this package or pin to Setuptools<81.
+    import pkg_resources
+
+.venv\Lib\site-packages\moderngl_window\scene\camera.py:4
+  D:\Programming\Python\manim\manim-ssp-e5\.venv\Lib\site-packages\moderngl_window\scene\camera.py:4: PendingDeprecationWarning: Importing PyGLM via "import glm" is going to be deprecated in the future.
+  Use "from pyglm import glm" instead
+    import glm
+
+tests/test_core.py: 6 warnings
+tests/test_f6e_contracts.py: 104 warnings
+tests/test_lattice.py: 1 warning
+tests/test_measurements.py: 58 warnings
+tests/test_quantum_chem.py: 33 warnings
+tests/test_smoke.py: 1 warning
+tests/test_studio.py: 46 warnings
+tests/test_studio_gizmo.py: 129 warnings
+tests/test_studio_orbitals.py: 15 warnings
+tests/test_studio_selection.py: 8 warnings
+tests/test_style.py: 3 warnings
+tests/test_volumes.py: 3 warnings
+  D:\Programming\Python\manim\manim-ssp-e5\.venv\Lib\site-packages\ase\atoms.py:432: DeprecationWarning: Setting the shape on a NumPy array has been deprecated in NumPy 2.5.
+  As an alternative, you can create a new view using np.reshape (with copy=False if needed).
+    a.shape = (-1,) + shape
+
+tests/test_group_theory.py::test_nv_site_group_and_decomposition
+tests/test_group_theory.py::test_td_generality_and_subspaces
+tests/test_group_theory.py::test_cartesian_conversion_with_oblique_rotated_cell
+tests/test_group_theory.py::test_cartesian_conversion_with_oblique_rotated_cell
+tests/test_many_body.py::test_nv_active_full_and_spin_densities
+  D:\Programming\Python\manim\manim-ssp-e5\.venv\Lib\site-packages\spglib\spg.py:353: DeprecationWarning: Set OLD_ERROR_HANDLING to false and catch the errors directly.
+    _set_no_error()
+
+tests/test_group_theory.py::test_nv_site_group_and_decomposition
+tests/test_group_theory.py::test_td_generality_and_subspaces
+tests/test_group_theory.py::test_cartesian_conversion_with_oblique_rotated_cell
+tests/test_group_theory.py::test_cartesian_conversion_with_oblique_rotated_cell
+tests/test_many_body.py::test_nv_active_full_and_spin_densities
+  D:\Programming\Python\manim\manim-ssp-e5\.venv\Lib\site-packages\spglib\_internal.py:66: DeprecationWarning: Set OLD_ERROR_HANDLING to false and catch the errors directly.
+    _set_no_error()
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ===========================
+FAILED tests/test_ce_levels.py::test_nv_example_provenance_and_six_electrons
+FAILED tests/test_gl.py::test_vacancy_site_has_outline_and_label - RuntimeErr...
+FAILED tests/test_gl.py::test_billboards_follow_their_own_copy - RuntimeError...
+FAILED tests/test_gl.py::test_billboards_keep_the_body_scale - RuntimeError: ...
+FAILED tests/test_gl.py::test_morphing_vacancy_keeps_its_outline_facing_the_camera
+5 failed, 988 passed, 3 skipped, 419 warnings in 248.35s (0:04:08)

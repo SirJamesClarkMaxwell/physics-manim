@@ -1,0 +1,24 @@
+nacl.yaml: 64 sites, 384 bonds, picture (943, 626) px, window 1600x960
+hover           median   1.62 ms ( 617 FPS)  p95   3.17  first   5.62  longest   6.28  (200 frames)
+                Outliner 0.09  Viewport 0.71  Elements 0.34
+orbit           median   2.02 ms ( 495 FPS)  p95   4.84  first   5.15  longest   5.99  (204 frames)
+                Outliner 0.10  Viewport 0.98  Elements 0.35
+keys            median   4.95 ms ( 202 FPS)  p95   5.74  first   2.01  longest   7.90  (214 frames)
+                Outliner 0.10  Viewport 4.03  Elements 0.35
+overlays        median   2.22 ms ( 450 FPS)  p95   5.15  first   1.80  longest   5.68  (202 frames)
+                Outliner 0.10  Viewport 1.24  Elements 0.35
+selected        median   1.64 ms ( 610 FPS)  p95   2.06  first  29.01  longest  29.01  (202 frames)
+                Outliner 0.09  Viewport 0.71  Elements 0.34
+all selected    median   9.12 ms ( 110 FPS)  p95  15.79  first  29.66  longest  35.10  (204 frames)
+                Outliner 0.10  Viewport 2.75  Properties 0.08  Elements 0.35
+volume          median   1.71 ms ( 586 FPS)  p95   2.07  first   2.22  longest   3.62  (205 frames)
+                Outliner 0.09  Viewport 0.72  Elements 0.35
+volume radius   median   3.52 ms ( 284 FPS)  p95   5.25  first   1.57  longest   9.98  (121 frames)
+                Outliner 0.15  Viewport 0.73  Elements 0.35
+species radius  median   3.26 ms ( 307 FPS)  p95  13.15  first   1.52  longest  16.10  (121 frames)
+                Outliner 0.10  Viewport 0.68  Properties 0.06  Elements 0.35
+species colour  median   3.22 ms ( 310 FPS)  p95  11.37  first   1.49  longest  13.68  (121 frames)
+                Outliner 0.10  Viewport 0.68  Properties 0.06  Elements 0.34
+bond scale      median   3.48 ms ( 287 FPS)  p95  13.74  first   1.45  longest  19.82  (121 frames)
+                Outliner 0.11  Viewport 0.77  Properties 0.05  Elements 0.34
+target: median <= 16.7 ms, p95 <= 33.3 ms

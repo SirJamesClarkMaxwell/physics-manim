@@ -1,0 +1,24 @@
+..............                                                           [100%]
+============================== warnings summary ===============================
+.venv\Lib\site-packages\manimlib\__init__.py:1
+  D:\Programming\Python\manim\manim-ssp-e5\.venv\Lib\site-packages\manimlib\__init__.py:1: UserWarning: pkg_resources is deprecated as an API. See https://setuptools.pypa.io/en/latest/pkg_resources.html. The pkg_resources package is slated for removal as early as 2025-11-30. Refrain from using this package or pin to Setuptools<81.
+    import pkg_resources
+
+.venv\Lib\site-packages\moderngl_window\scene\camera.py:4
+  D:\Programming\Python\manim\manim-ssp-e5\.venv\Lib\site-packages\moderngl_window\scene\camera.py:4: PendingDeprecationWarning: Importing PyGLM via "import glm" is going to be deprecated in the future.
+  Use "from pyglm import glm" instead
+    import glm
+
+tests/test_studio_selection.py::test_selection_lifecycle_reuses_mesh_and_never_enters_film[xyz]
+tests/test_studio_selection.py::test_selection_lifecycle_reuses_mesh_and_never_enters_film[xyz]
+tests/test_studio_selection.py::test_selection_follows_rebuilt_and_hidden_bodies[xyz]
+tests/test_studio_selection.py::test_selection_follows_rebuilt_and_hidden_bodies[xyz]
+tests/test_studio_selection.py::test_wireframe_sites_and_line_bonds_still_create_surface_shells[xyz-sphere]
+tests/test_studio_selection.py::test_wireframe_sites_and_line_bonds_still_create_surface_shells[xyz-sphere]
+tests/test_studio_selection.py::test_wireframe_sites_and_line_bonds_still_create_surface_shells[xyz-cube]
+tests/test_studio_selection.py::test_wireframe_sites_and_line_bonds_still_create_surface_shells[xyz-cube]
+  D:\Programming\Python\manim\manim-ssp-e5\.venv\Lib\site-packages\ase\atoms.py:432: DeprecationWarning: Setting the shape on a NumPy array has been deprecated in NumPy 2.5.
+  As an alternative, you can create a new view using np.reshape (with copy=False if needed).
+    a.shape = (-1,) + shape
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
