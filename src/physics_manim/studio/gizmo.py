@@ -358,7 +358,9 @@ class GizmoMixin:
         viewer = self.view.frame.get_orientation().as_matrix()[:, 2]
         if s.operation == "move":
             if s.text:
-                translation = normalized[:, allowed[0]] * (numeric or 0)
+                space = s.constraint[2] if s.constraint else s.orientation
+                direction = basis if space == "Lattice" else normalized
+                translation = direction[:, allowed[0]] * (numeric or 0)
             else:
 
                 def hit(position):

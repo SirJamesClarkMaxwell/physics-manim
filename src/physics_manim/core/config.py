@@ -171,6 +171,16 @@ PRESET_MEMBERS = {
 SINGLE_CENTER_PRESETS = ("s", "p", "d", "f", "sp", "sp2", "sp3")
 
 
+def preset_subshells(preset: str, n: int) -> tuple[int, ...]:
+    """The l values a preset needs a charge for on one centre."""
+    kind = preset.rstrip("*")
+    if kind.startswith("sp"):
+        return (0, 1)
+    if kind == "sigma":
+        return (0,) if n == 1 else (1,)
+    return ({"s": 0, "p": 1, "d": 2, "f": 3, "pi": 1, "delta": 2}[kind],)
+
+
 def preset_minimum(preset: str) -> int:
     if preset not in PRESET_MEMBERS:
         raise ValueError(f"unknown preset {preset!r}")
@@ -233,6 +243,19 @@ class OrbitalCenter:
                 if value <= 0:
                     raise ValueError("centre Z must be positive")
             object.__setattr__(self, "z", z)
+
+    def charge(self, structure: Structure, preset: str, l: int) -> float:
+        """Explicit per-subshell Z, or the anchored element's tabulated charge."""
+        from physics_manim.core.quantum_chem import z_eff
+
+        if isinstance(self.z, tuple):
+            try:
+                return dict(self.z)["spdf"[l]]
+            except KeyError:
+                raise ValueError(f"centre needs explicit Z for {'spdf'[l]}") from None
+        if self.z is not None:
+            return self.z
+        return z_eff(structure.site(self.site).species, self.shell(structure, preset), l)
 
     def resolve_position(self, structure: Structure) -> Vec3:
         return (
@@ -548,6 +571,13 @@ class SceneConfig:
                     if center.site is not None:
                         site(center.site, where, atom=True)
                         image(center.shift, f"{where}: centre shift")
+                    try:
+                        for l in preset_subshells(
+                            orbital.preset, center.shell(structure, orbital.preset)
+                        ):
+                            center.charge(structure, orbital.preset, l)
+                    except ValueError as error:
+                        raise ValueError(f"{where}: {error}") from error
                 if len(orbital.centers) == 2 and np.allclose(
                     *(c.resolve_position(structure) for c in orbital.centers), atol=1e-12, rtol=0
                 ):
@@ -566,13 +596,7 @@ class SceneConfig:
                 raise ValueError(
                     f"{where}: invalid quantum numbers {orbital.n, orbital.l, orbital.m}"
                 )
-            if isinstance(orbital, BondOrbital):
-                if not isinstance(orbital.partner, Towards):
-                    raise TypeError(f"{where}: partner must be Towards(site, shift)")
-                site(orbital.partner.site, where, atom=True)
-                if orbital.partner.site == orbital.site:
-                    raise ValueError(f"{where}: a bond needs two different sites")
-                image(orbital.partner.shift, f"{where}: partner shift")
+            if isinstance(orbital, (Hydrogenic, BondOrbital)):
                 z = orbital.z_eff
                 if z is not None and (
                     isinstance(z, bool)
@@ -580,6 +604,13 @@ class SceneConfig:
                     or not (math.isfinite(z) and z > 0)
                 ):
                     raise ValueError(f"{where}: Z must be positive and finite")
+            if isinstance(orbital, BondOrbital):
+                if not isinstance(orbital.partner, Towards):
+                    raise TypeError(f"{where}: partner must be Towards(site, shift)")
+                site(orbital.partner.site, where, atom=True)
+                if orbital.partner.site == orbital.site:
+                    raise ValueError(f"{where}: a bond needs two different sites")
+                image(orbital.partner.shift, f"{where}: partner shift")
                 if not isinstance(orbital.antibonding, bool):
                     raise TypeError(f"{where}: antibonding must be a bool")
                 if orbital.normal is not None and (
@@ -589,6 +620,12 @@ class SceneConfig:
                 ):
                     raise ValueError(f"{where}: normal must be three finite, nonzero components")
             if isinstance(orbital, Hybrid):
+                if (
+                    isinstance(orbital.n, bool)
+                    or not isinstance(orbital.n, Integral)
+                    or orbital.n < 2
+                ):
+                    raise ValueError(f"{where}: a hybrid needs integer n >= 2")
                 if orbital.hybrid not in HYBRIDS:
                     raise ValueError(f"{where}: hybrid must be one of {HYBRIDS}")
                 if isinstance(orbital.direction, Towards):

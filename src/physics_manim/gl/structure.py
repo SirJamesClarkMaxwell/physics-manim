@@ -446,7 +446,7 @@ class Structure(Group):
                 continue
             self.bonds[bond.key] = self.make_bond(model, bond)
         if shifts:
-            self.make_images(model, found[1], shifts)
+            self.images, self.image_bonds = self.make_images(model, found[1], shifts)
         self.orbitals: dict[str, Mobject] = {
             key: self.make_orbital(key, orbital) for key, orbital in (orbitals or {}).items()
         }
@@ -694,16 +694,17 @@ class Structure(Group):
                     found[(site.id, step)] = None
         return list(found)
 
-    def make_images(self, model: core.Structure, bonds, shifts) -> None:
+    def make_images(self, model: core.Structure, bonds, shifts) -> tuple[dict, dict]:
         """Image atoms (style, vacancy, visibility and hide-volume mask of their site) and the
         bonds between drawn atoms that the cell's own bonds do not already draw."""
         cell = np.array(model.cell, dtype=float)
+        images, image_bonds = {}, {}
         for site_id, shift in shifts:
             site = model.site(site_id)
             moved = replace(site, position=tuple(np.add(site.position, np.dot(shift, cell))))
             style, tex = self.sheet.site(site), self.sheet.label_tex(site)
             masked = site_id in self.masked
-            self.images[(site_id, shift)] = self._part(
+            images[(site_id, shift)] = self._part(
                 ("image", site_id, shift),
                 ((moved, replace(style, color=None), tex, masked), style.color),
                 lambda moved=moved, style=style, tex=tex, masked=masked: self._make_site(
@@ -712,7 +713,7 @@ class Structure(Group):
                 lambda mob, style=style: mob.set_color(_hex(style.color)),
                 lambda mob, style=style: not hasattr(mob, "body") and style.mode != "wireframe",
             )
-        drawn = {(i, (0, 0, 0)) for i in self.atoms} | set(self.images)
+        drawn = {(s.id, (0, 0, 0)) for s in model.sites} | set(images)
         segments = {frozenset({(b.a, (0, 0, 0)), (b.b, tuple(b.shift))}) for b in bonds}
         for bond in bonds:
             for site_id, start in shifts:
@@ -723,7 +724,8 @@ class Structure(Group):
                 if (bond.b, end) not in drawn or pair in segments:
                     continue
                 segments.add(pair)
-                self.image_bonds[(bond.key, start)] = self.make_image_bond(model, bond, start)
+                image_bonds[(bond.key, start)] = self.make_image_bond(model, bond, start)
+        return images, image_bonds
 
     def make_image_bond(self, model: core.Structure, bond: core.Bond, start) -> Mobject:
         """``bond`` drawn from the image of its first site at lattice shift ``start``."""
@@ -849,17 +851,25 @@ class Structure(Group):
             mob = MeshSurface(mesh, scale=self.scale_factor, origin=self.origin)
             mob.signs, mob.orbital = signs, orbital
             paint_signed(mob, signs, colors, opacity)
-            if opacity < 1 and self.frame is not None:
-                mob.add_updater(_sort_to(self.frame))
+            sort(mob)
             return mob
+
+        def sort(mob) -> None:
+            updater = getattr(mob, "transparency_sort", None)
+            if updater is not None:
+                mob.remove_updater(updater)
+            if opacity < 1 and self.frame is not None:
+                mob.transparency_sort = _sort_to(self.frame)
+                mob.add_updater(mob.transparency_sort)
 
         def paint(mob) -> None:
             paint_signed(mob, mob.signs, colors, opacity)
+            sort(mob)
 
         shape = (orbital, drawing.isovalue, drawing.iso, drawing.resolution, drawing.step)
         return self._part(
             ("orbital", key),
-            ((*shape, drawing.smooth, preview, style.visible, opacity < 1), (colors, opacity)),
+            ((*shape, drawing.smooth, preview, style.visible), (colors, opacity)),
             build,
             paint,
             lambda mob: hasattr(mob, "signs"),
@@ -991,8 +1001,15 @@ class Structure(Group):
         changed = {s.id for s in model.sites if s.id not in old_ids or s != self.model.site(s.id)}
         changed |= (masked ^ self.masked) & new_ids
         removed = old_ids - new_ids
-        old_bonds = {b.key for b in self.all_bonds(self.model)}
-        new_bonds = {b.key: b for b in self.all_bonds(model)}
+        old_bonds = set(self.bonds)
+        all_bonds = self.all_bonds(model)
+        shifts = (
+            self.image_shifts(model)
+            if self.periodic_images and model.cell is not None and any(model.pbc)
+            else []
+        )
+        drawn = {(s.id, (0, 0, 0)) for s in model.sites} | set(shifts)
+        new_bonds = {b.key: b for b in all_bonds if not shifts or (b.b, tuple(b.shift)) in drawn}
         every = old_bonds | set(new_bonds)
         touched = {k for k in every if set(k[:2]) & (changed | removed)}
         touched |= old_bonds ^ set(new_bonds)
@@ -1000,6 +1017,7 @@ class Structure(Group):
             touched |= {k for k in every if any(k[2])}
         before, self.masked = self.masked, masked  # build the new parts under the new mask
         try:
+            images, image_bonds = self.make_images(model, all_bonds, shifts) if shifts else ({}, {})
             change = {
                 "model": model,
                 "volume_states": states,
@@ -1011,6 +1029,10 @@ class Structure(Group):
                     k: self.make_bond(model, new_bonds[k]) for k in touched if k in new_bonds
                 },
                 "old_orbitals": self._orbitals_on(changed | removed),
+                "old_images": self.images,
+                "new_images": images,
+                "old_image_bonds": self.image_bonds,
+                "new_image_bonds": image_bonds,
             }
         finally:
             self.masked = before
@@ -1121,6 +1143,12 @@ class Structure(Group):
         self.atoms.update(change["new_sites"])
         self.bonds.update(change["new_bonds"])
         self.add(*change["new_sites"].values(), *change["new_bonds"].values())
+        for kind in ("images", "image_bonds"):
+            if f"new_{kind}" not in change:
+                continue
+            self.remove(*change[f"old_{kind}"].values())
+            setattr(self, kind, change[f"new_{kind}"])
+            self.add(*change[f"new_{kind}"].values())
         self.see_through_last()
 
     def see_through_last(self) -> None:

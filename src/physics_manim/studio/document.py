@@ -651,16 +651,6 @@ def preset_member_label(preset: str, member: int) -> str:
     return labels[member] if labels else PRESET_LABELS[preset]
 
 
-def _preset_subshells(preset: str, n: int) -> tuple[int, ...]:
-    """The l values a preset needs a charge for on one centre."""
-    kind = preset.rstrip("*")
-    if kind.startswith("sp"):
-        return (0, 1)
-    if kind == "sigma":
-        return (0,) if n == 1 else (1,)
-    return ({"s": 0, "p": 1, "d": 2, "f": 3, "pi": 1, "delta": 2}[kind],)
-
-
 def missing_charges(config: SceneConfig, preset: str, sites) -> list[str]:
     """Subshells (e.g. ``"C 3d"``) of the anchored ``sites`` the Clementi-Raimondi table does
     not cover for ``preset``: they need an explicit Z (D17)."""
@@ -671,7 +661,7 @@ def missing_charges(config: SceneConfig, preset: str, sites) -> list[str]:
     for site in sites:
         species = structure.site(site).species
         n = OrbitalCenter(site=site).shell(structure, preset)
-        for l in _preset_subshells(preset, n):
+        for l in configs.preset_subshells(preset, n):
             try:
                 z_eff(species, n, l)
             except ValueError:

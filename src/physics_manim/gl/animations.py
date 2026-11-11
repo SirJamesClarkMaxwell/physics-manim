@@ -312,22 +312,40 @@ class _Change(AnimationGroup):
     ):
         self.structure = structure
         self.change = change
-        self.preadd = list(preadd)
+        image_animations = []
+        image_preadd, image_leaving = [], []
+        for kind in ("images", "image_bonds"):
+            old, new = change.get(f"old_{kind}", {}), change.get(f"new_{kind}", {})
+            image_animations += [
+                Transform(mob, new[key].copy()) if key in new else FadeOut(mob)
+                for key, mob in old.items()
+            ]
+            fresh = [mob for key, mob in new.items() if key not in old]
+            image_animations += [FadeIn(mob) for mob in fresh]
+            image_preadd += fresh
+            image_leaving += [mob for key, mob in old.items() if key not in new]
+        self.preadd = [*preadd, *image_preadd]
         self.temporary = list(temporary)  # helpers dropped at the end
         self.behind = list(behind)
-        self.leaving = {id(m) for m in leaving}
-        super().__init__(*animations, **kwargs)
+        self.leaving = {id(m) for m in [*leaving, *image_leaving]}
+        super().__init__(*animations, *image_animations, **kwargs)
         _own(self, structure)
 
     def begin(self) -> None:
         change = self.change
         becomes = {}  # changing part -> the mobject it turns into
-        for kind in ("sites", "bonds"):
-            for key, mob in change[f"old_{kind}"].items():
+        for kind in ("sites", "bonds", "images", "image_bonds"):
+            for key, mob in change.get(f"old_{kind}", {}).items():
                 becomes[id(mob)] = change[f"new_{kind}"].get(key, mob)
-        old = [*change["old_bonds"].values(), *change["old_sites"].values()]
+        old = [
+            m
+            for kind in ("bonds", "sites", "images", "image_bonds")
+            for m in change.get(f"old_{kind}", {}).values()
+        ]
         sites = {id(m) for m in [*self.structure.atoms.values(), *change["new_sites"].values()]}
         sites |= {id(m) for m in change["old_sites"].values()}
+        sites |= {id(m) for m in self.structure.images.values()}
+        sites |= {id(m) for m in change.get("new_images", {}).values()}
         static = [m for m in self.structure.submobjects if id(m) not in becomes]
         staying = [*static, *self.preadd, *[m for m in old if id(m) not in self.leaving]]
         staying.sort(key=lambda m: _draw_rank(becomes.get(id(m), m), id(m) in sites))
@@ -993,6 +1011,33 @@ class MoveHideVolume(_Change):
                     events,
                     lambda bond=bond: structure.make_bond(model, bond),
                 )
+        if structure.images:
+            images, image_bonds = drawn(
+                lambda: structure.make_images(
+                    model, structure.all_bonds(model), list(structure.images)
+                )
+            )
+            for key in structure.images:
+                events = _events(shown[:, column[key[0]]], times)
+                if events:
+                    animate(
+                        key,
+                        structure.images,
+                        change["new_images"],
+                        events,
+                        lambda key=key: images[key],
+                    )
+            for key in structure.image_bonds:
+                a, b, _ = key[0]
+                events = _events(shown[:, column[a]] & shown[:, column[b]], times)
+                if events:
+                    animate(
+                        key,
+                        structure.image_bonds,
+                        change["new_image_bonds"],
+                        events,
+                        lambda key=key: image_bonds[key],
+                    )
         if self.show_outline:
             color = self.outline_color
             outline = structure.match_scene(structure.volume_outline(moving.started(), color))
