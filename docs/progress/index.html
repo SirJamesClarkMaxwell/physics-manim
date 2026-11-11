@@ -142,8 +142,8 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
 {
   "updated": "2026-11-11",
   "branch": "dev",
-  "commit": "c285b42",
-  "now": "F6e zbudowane w całości (E0–E5): orbitale jak obiekty DS, paski z ikonami DS, tryby zaznaczania, obrazy periodyczne, gizmo G/R/S, pomiary M, obrys zaznaczenia jak w DS. Recenzja codex runda 22 (6 uwag) poprawiona; runda 23 (E5, 3 uwagi) poprawiona. Czeka Twoja ankieta A–H, potem F5 (film NV⁻).",
+  "commit": "487e94d",
+  "now": "Ankieta F6e zrobiona: F i G działają; poprawki A–E, H i okno ustawień w pakiecie F6f (codex). σ* z 3p wyglądał źle przez węzeł radialny — decyzja D30: część radialna Slatera domyślnie (F2e, codex). F5 gotowe: pierwszy pełny film NV⁻ czeka na Twoją ocenę.",
   "tests": "1029 zielonych",
   "phases": [
     {
@@ -699,21 +699,21 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
     {
       "id": "F5",
       "name": "Film NV⁻",
-      "status": "waiting",
+      "status": "active",
       "budget": "~6 h",
       "goal": "Diament → wakancja + N → sp³ → SALC → poziomy → wyznaczniki → stany → ZPL 1.945 eV (637 nm).",
       "criteria": [
         [
           "Jedno polecenie daje mp4 1080p",
-          false
+          true
         ],
         [
           "Ponowny render daje identyczne klatki",
-          false
+          true
         ],
         [
           "Klip GL i scena CE zgrane co do klatki",
-          false
+          true
         ],
         [
           "Twoja ocena filmu",
@@ -721,7 +721,7 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
         ],
         [
           "Start od czystego diamentu, koniec zgodny z configiem ze Studio; zero kodu NV⁻ w src/",
-          false
+          true
         ]
       ]
     }
@@ -857,6 +857,12 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
     }
   ],
   "demos": [
+    {
+      "phase": "F5",
+      "title": "Film NV⁻ od diamentu do ZPL (41,7 s, 1080p)",
+      "text": "Jedno polecenie: `uv run python examples/f5_nv_film.py`. Część 3D (ManimGL) z configu `examples/data/nv.yaml`: czysty diament → wakancja → N → hybrydy sp³ → SALC a₁′, eₓ, e_y; potem CE: diagram poziomów, obsadzenia, wyznaczniki, stany, ZPL 1,945 eV. Do oceny: wielkość wstawki 3D (¼ kadru), podpis „a1 prime” tekstem, tempo.",
+      "video": "demos/f5-nv-film.mp4"
+    },
     {
       "phase": "F2d",
       "title": "Studio: para σ/σ* i zestaw sp³ z panelu Orbitals",
@@ -1044,8 +1050,8 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
   ],
   "toReview": [
     {
-      "title": "Ankieta F6e (A–H)",
-      "text": "`uv run physics-studio examples/data/nacl.vasp`. Pytania w `docs/surveys/f6e.md`: A paski DS, B obrazy periodyczne, C menu orbitali, D właściwości i szybkość, E G/R/S z klawiatury, F gizmo na ekranie, G pomiary, H obrys zaznaczenia. Zadam je w rozmowie, gdy będziesz mógł testować."
+      "title": "Film NV⁻ (F5)",
+      "text": "Demo „Film NV⁻ od diamentu do ZPL”. Czy kolejność, tempo, wielkość części 3D i podpisy pasują do wystąpienia? Co zmienić?"
     },
     {
       "title": "Twój lokalny nacl.yaml",
@@ -1085,6 +1091,20 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
     }
   ],
   "updates": [
+    {
+      "date": "2026-11-11",
+      "title": "Ankieta F6e, D30, F5 gotowe",
+      "items": [
+        "Ankieta F6e: F (gizmo) i G (pomiary) działają; za małe ikony i etykiety, niepełny i za cienki obrys, brak rzutowania ortograficznego, R na atomach nie działa, przeciąganie Z 2–3 FPS, prośba o „?” i ustawienia → pakiet F6f (codex).",
+        "σ* z 3p „nie wygląda jak σ*” — węzeł radialny wodoropodobnego 3p (DS liczy tak samo). D30: przełącznik, Slater (bez węzłów) domyślnie dla nowych orbitali → F2e (codex); stare sceny bez zmian.",
+        "F5: film NV⁻ jednym poleceniem, 1080p, render lokalny bez błędów; powtarzalny hash klatek, GL i CE zgrane co do klatki, część strukturalna z configu."
+      ],
+      "commits": [
+        "9eaf740",
+        "28e5ed5",
+        "487e94d"
+      ]
+    },
     {
       "date": "2026-11-11",
       "title": "F6e E1–E5 gotowe, rundy 22–23",
@@ -1574,6 +1594,10 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
     [
       "D29",
       "Przesunięcia atomów jako edycje configu (`move`), obok wakancji i podstawień"
+    ],
+    [
+      "D30",
+      "Część radialna orbitali: przełącznik Slater / wodoropodobna, Slater domyślnie dla nowych orbitali w Studio"
     ]
   ]
 }
