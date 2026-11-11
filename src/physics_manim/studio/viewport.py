@@ -203,29 +203,32 @@ class Viewport:
                 outlines[key] = self.selection_outlines[key]
                 continue
             surfaces = [m for m in body.get_family() if isinstance(m, Surface) and m.has_points()]
-            if not surfaces and (body.has_points() or body.submobjects):
-                if key[0] in ("site", "image"):  # wireframe bodies still have a solid silhouette
-                    style = structure.sheet.site(structure.model.site(key[1]))
-                    radius = style.radius * structure.scale_factor
-                    solid = (
-                        _sphere(radius, body.get_center(), "#FFFFFF")
-                        if style.shape == "sphere"
-                        else _polyhedron(style.shape, radius, "#FFFFFF").move_to(body.get_center())
-                    )
-                    surfaces = [
-                        m for m in solid.get_family() if isinstance(m, Surface) and m.has_points()
-                    ]
-                elif key[0] == "bond":
-                    from physics_manim.gl.structure import LINE_WIDTH_PER_UNIT
+            # Wireframe sites still need a solid silhouette; bonds collect both kinds below.
+            if (
+                not surfaces
+                and (body.has_points() or body.submobjects)
+                and key[0] in ("site", "image")
+            ):
+                style = structure.sheet.site(structure.model.site(key[1]))
+                radius = style.radius * structure.scale_factor
+                solid = (
+                    _sphere(radius, body.get_center(), "#FFFFFF")
+                    if style.shape == "sphere"
+                    else _polyhedron(style.shape, radius, "#FFFFFF").move_to(body.get_center())
+                )
+                surfaces = [
+                    m for m in solid.get_family() if isinstance(m, Surface) and m.has_points()
+                ]
+            if key[0] == "bond":
+                from physics_manim.gl.structure import LINE_WIDTH_PER_UNIT
 
-                    surfaces = []
-                    for line in body.get_family():
-                        if isinstance(line, Line) and hasattr(line, "ends"):
-                            radius = line.get_stroke_width() / (2 * LINE_WIDTH_PER_UNIT)
-                            hull = _cylinder(*line.ends, radius)
-                            if not line.get_scale_stroke_with_zoom():
-                                hull.selection_stroke_radius = radius
-                            surfaces.append(hull)
+                for line in body.get_family():
+                    if isinstance(line, Line) and hasattr(line, "ends"):
+                        radius = line.get_stroke_width() / (2 * LINE_WIDTH_PER_UNIT)
+                        hull = _cylinder(*line.ends, radius)
+                        if not line.get_scale_stroke_with_zoom():
+                            hull.selection_stroke_radius = radius
+                        surfaces.append(hull)
             centre = body.get_center() if key[0] in ("site", "image") else None
             outlines[key] = Group(*(shell(m, centre) for m in surfaces))
         if sources != self.outline_sources:
