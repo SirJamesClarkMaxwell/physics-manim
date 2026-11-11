@@ -2320,3 +2320,22 @@ Zweryfikowałem i potwierdziłem:
 - Odrzucenie zerowego kierunku z, poprawny fallback dla współliniowych x/z i przywrócenie `depth_mask=True` po obrysie.
 
 Nie zmieniłem plików. Nie uruchamiałem pełnego pytest ani ręcznego GUI; reprodukcje wykonałem przez `.venv\Scripts\python.exe -B`, ponieważ uv wymagał zapisu cache. Dyskowy cache Manima zastąpiłem wyłącznie w pamięci procesu.
+### Co weszło do kodu
+
+Wszystkie 6 przyjęte; poprawki codex (gałąź `f6f-r25`, bc8fae3), każda z testem regresji, który
+najpierw odtworzył błąd (`tests/test_round25.py`, 17 testów):
+
+- **#1** Kopia `shader_code_replacements` na każdym mobjectcie Studio; film (istniejący i nowy, ten
+  sam kontekst GL) bez łatki rzutowania.
+- **#2** Wspólne centrum: dokładna ortogonalność kątowa i kwadratura radialna 1-D; Slater 1s·2s
+  przy Z = 1 = 0,48384982573494933; `Combination` takich rekordów działa.
+- **#3** R/S na obrazach periodycznych: pivot z pozycji obrazów, `Move` minus przesunięcie sieci,
+  sprzeczne obrazy jednego site'u odrzucone z komunikatem.
+- **#4** Podgląd Z obejmuje normalizację par σ (siatka zgrubna, osobny cache jakości); szybszy
+  mesher (aktywne kostki przez wycinki, całkowite klucze krawędzi — te same siatki).
+- **#5** Kolejność: nieprzezroczyste ciała → powłoki → przezroczyste orbitale; woda 98 → 98 pikseli
+  obrysu.
+- **#6** W ortografii zamiast ramki filmu podpowiedź „film frame: switch to perspective”.
+
+Po scaleniu (993b8cf) lokalnie: 1156 testów; NaCl 64 wszystkie fazy w celu, Z na p/σ*/sp³ (n = 3,
+96) p95 20,2 ms, pełna jakość po puszczeniu 157 ms.

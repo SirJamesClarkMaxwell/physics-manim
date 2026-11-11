@@ -142,9 +142,9 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
 {
   "updated": "2026-11-11",
   "branch": "dev",
-  "commit": "623858e",
+  "commit": "993b8cf",
   "now": "F6f gotowe: ustawienia (Tools → Preferences), większe ikony, ortografia domyślnie, R/S na atomach, pełny obrys 3 px, płynne Z, „(?)”, menu osi defektu DS, Slater w ustawieniach. Czeka Twój ponowny test. Film NV⁻ (F5) czeka na decyzję: zostawić czy cofnąć.",
-  "tests": "1139 zielonych",
+  "tests": "1156 zielonych",
   "phases": [
     {
       "id": "F0",
@@ -1108,12 +1108,14 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
         "Tools → Preferences jak w DS (skala UI, ikony, etykiety, obrys, rzutowanie, model radialny), zapis per użytkownik.",
         "Ortografia domyślnie z przełącznikiem; R i S na pozycjach atomów; obrys 3 px pełny także przy sąsiadach; przeciąganie Z p95 20 ms (było 2–3 FPS); „(?)” przy polach orbitali.",
         "Menu osi defektu DS (prawy klik): z/x w stronę zaznaczenia, osie globalne i kryształu, osie z orbitalu, zaznacz osie.",
-        "Regresja suwaków po F6f (p95 do 99 ms) znaleziona pomiarem i usunięta: wszystkie fazy NaCl 64 w celu, najgorsze p95 17 ms."
+        "Regresja suwaków po F6f (p95 do 99 ms) znaleziona pomiarem i usunięta: wszystkie fazy NaCl 64 w celu, najgorsze p95 17 ms.",
+        "Runda 25 (kod F2e/F6f): 6 ważnych uwag poprawionych — łatka rzutowania nie trafia do filmu, Slater 1s+2s, R/S na obrazach periodycznych, σ* przy przeciąganiu Z (p95 20 ms, pełna jakość 157 ms), obrys pod przezroczystym orbitalem, brak fałszywej ramki filmu w ortografii."
       ],
       "commits": [
         "cc103c4",
         "2fbf019",
-        "623858e"
+        "623858e",
+        "993b8cf"
       ]
     },
     {
@@ -1429,6 +1431,10 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
     }
   ],
   "reviews": [
+    [
+      "2026-11-11",
+      "Runda 25: kod F2e i F6f. 6 uwag (ważne), wszystkie przyjęte: łatka shadera Studio w filmie, overlap Slatera na wspólnym centrum, pivot R/S dla obrazów periodycznych, normalizacja σ* poza podglądem Z, obrys pod przezroczystym orbitalem, ramka filmu w ortografii."
+    ],
     [
       "2026-11-11",
       "Runda 24: D30 i plan F6f/F2e. 7 uwag, wszystkie przyjęte: Slater nie usuwa asymetrii heterojądrowej (osobny odbiór przypadku z ankiety), overlap STO, fazy hybryd Slatera, kombinacje i osobne n/Z, semantyka R na atomach, scenariusz pomiaru Z, jednostki wzoru i odstępstwo od DS."
