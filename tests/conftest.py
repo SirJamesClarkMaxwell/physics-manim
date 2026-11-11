@@ -1,6 +1,11 @@
+import sys
+
 import pytest
 
 from physics_manim.core.style import GLOBAL_STYLE_ENV
+
+# manimlib parses the command line when it is imported and rejects pytest's own flags (-x, -k)
+sys.argv[1:] = []
 
 
 @pytest.fixture(autouse=True)
