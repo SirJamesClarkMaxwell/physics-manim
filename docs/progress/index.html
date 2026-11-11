@@ -140,11 +140,11 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
 <!-- All page content lives in this block; an update edits the data and republishes. -->
 <script type="application/json" id="data">
 {
-  "updated": "2026-11-08",
+  "updated": "2026-11-11",
   "branch": "dev",
-  "commit": "8cc6560",
-  "now": "F6e w toku: Studio jako wierny port Defect-Studio po Twojej drugiej próbie (orbitale jak obiekty DS, paski z ikonami DS, tryby i wygląd zaznaczenia, gizmo G/R/S, pomiary M, obrazy periodyczne). Plan po recenzji codex (runda 21); codex pisze kontrakty danych (EK) i paski z ikonami (E2a).",
-  "tests": "603 zielonych",
+  "commit": "c285b42",
+  "now": "F6e zbudowane w całości (E0–E5): orbitale jak obiekty DS, paski z ikonami DS, tryby zaznaczania, obrazy periodyczne, gizmo G/R/S, pomiary M, obrys zaznaczenia jak w DS. Recenzja codex runda 22 (6 uwag) poprawiona; runda 23 (E5) w toku. Czeka Twoja ankieta A–H, potem F5 (film NV⁻).",
+  "tests": "1021 zielonych",
   "phases": [
     {
       "id": "F0",
@@ -819,35 +819,35 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
       "criteria": [
         [
           "Orbitale jak obiekty DS: menu presetów (atomowe, hybrydy, σ/π/δ, wiązania z hybryd), na każdym zaznaczonym atomie, właściwości po dodaniu (typ, n, Z, krycie, isovalue)",
-          false
+          true
         ],
         [
-          "Przeciąganie isovalue i krycia: p95 ≤ 33 ms na NaCl z trzema orbitalami",
-          false
+          "Przeciąganie isovalue i krycia: p95 ≤ 33 ms na NaCl z trzema orbitalami (31 ms / 7 ms)",
+          true
         ],
         [
           "Orbitale zaznaczalne w widoku",
-          false
+          true
         ],
         [
           "Paski poziomy i pionowy z ikonami DS, tryby zaznaczania Ctrl+1…5",
-          false
+          true
         ],
         [
           "Category i gradient wiązań domyślnie; przełączniki obrazów i wiązań periodycznych",
-          false
+          true
         ],
         [
           "Gizmo i G/R/S z X/Y/Z i Shift jak w DS",
-          false
+          true
         ],
         [
           "Pomiary M / Alt+M / Ctrl+M / Ctrl+Alt+M (z Shift: kąty), zapisane w configu i w filmie",
-          false
+          true
         ],
         [
-          "Obrys zaznaczenia jak w DS (2 px, zasłaniany)",
-          false
+          "Obrys zaznaczenia jak w DS (2 px, zasłaniany; NaCl 64 wszystko zaznaczone: p95 8 ms)",
+          true
         ],
         [
           "Ankieta z Tobą",
@@ -1044,6 +1044,14 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
   ],
   "toReview": [
     {
+      "title": "Ankieta F6e (A–H)",
+      "text": "`uv run physics-studio examples/data/nacl.vasp`. Pytania w `docs/surveys/f6e.md`: A paski DS, B obrazy periodyczne, C menu orbitali, D właściwości i szybkość, E G/R/S z klawiatury, F gizmo na ekranie, G pomiary, H obrys zaznaczenia. Zadam je w rozmowie, gdy będziesz mógł testować."
+    },
+    {
+      "title": "Twój lokalny nacl.yaml",
+      "text": "`examples/data/nacl.yaml` ma niezacommitowane zmiany (bez wakancji i obszaru ukrywania, orbital 2p@9, ręczne wiązanie 9–40) — wygląda na zapis ze Studio. Zostawić lokalnie, zacommitować czy przywrócić?"
+    },
+    {
       "title": "Płaszczyzny, strzałki i inne narzędzia DS",
       "text": "W F6e nie przenoszę płaszczyzn, strzałek i krzywych, narzędzia tekstu, kursora 3D, dodawania atomów, historii widoków i kopiowania/duplikowania. Które z nich są Ci potrzebne (i kiedy)?"
     },
@@ -1077,6 +1085,25 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
     }
   ],
   "updates": [
+    {
+      "date": "2026-11-11",
+      "title": "F6e E1–E5 gotowe, rundy 22–23",
+      "items": [
+        "E1–E4 scalone 2026-11-08…10: orbitale z menu presetów DS na każdym zaznaczonym atomie, paski i ikony DS, Ctrl+1…5, obrazy periodyczne, gizmo i G/R/S (X/Y/Z, Shift, liczby, Ctrl, Shift+R, jedno undo), pomiary M/Shift+M/Ctrl+M/Alt+M w Studio i w filmie.",
+        "Poprawki po scaleniu E3/E4: podgląd gizma bez zbędnych przeliczeń, kąty i Alt+M z atomami-obrazami, stały rozmiar etykiet w filmie (971fcf9).",
+        "Runda 22 (kod E0–E4): 6 uwag, wszystkie poprawione przez codex z testami — obrazy PBC przy zmianie modelu, zaznaczanie ramką wszystkich rodzajów, ułamki komórki w Lattice jak w DS, edycja starszych orbitali, walidacja Z presetów, krycie bez nowej siatki.",
+        "E5: obrys zaznaczenia jak w DS (odwrócona powłoka 2 px, złota, zasłaniana) — próba w manimgl 1.7.2 udana bez forka; tylko w Studio, nie w filmie ani eksporcie. Pozioma linia ze zrzutu to kadr 16:9 filmu.",
+        "FPS NaCl 64 na dev: wszystkie fazy w celu, najgorsze p95 15,9 ms (skala wiązań); wszystko zaznaczone i obrót: p95 8,2 ms.",
+        "`pytest -x` znów działa (manimlib nie dostaje flag pytesta)."
+      ],
+      "commits": [
+        "971fcf9",
+        "fc907ff",
+        "70c1fa7",
+        "376d4e6",
+        "c285b42"
+      ]
+    },
     {
       "date": "2026-11-08",
       "title": "Druga próba Studio → plan F6e",
@@ -1341,6 +1368,10 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
     }
   ],
   "reviews": [
+    [
+      "2026-11-11",
+      "Runda 22: kod F6e E0–E4. 6 uwag (5 ważnych), wszystkie przyjęte: obrazy periodyczne przy zmianie modelu, zaznaczanie ramką/kołem wszystkich rodzajów, ułamki komórki w orientacji Lattice (DS latticeUnits), edycja starszych rekordów orbitali, walidacja wymaganego Z presetu, krycie bez nowej siatki."
+    ],
     [
       "2026-11-08",
       "Runda 21: plan F6e i D27–D29. 13 uwag, wszystkie przyjęte: centra orbitali zakotwiczone albo swobodne, jawna tabela płatków (sp² jak w DS), nasze znaki i normy, n i Z per centrum (D17), próg 90% prawdopodobieństwa zamiast 20% maksimum (2s), wygląd starych rekordów bez zmian, trafienia z obrazem (site, shift), budżet FPS ze scenariuszem, próba obrysu przed wdrożeniem, macierz trybów zaznaczania, reguły DS dla G/R/S i M, najpierw kontrakty danych."
