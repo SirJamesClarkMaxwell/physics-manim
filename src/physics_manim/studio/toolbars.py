@@ -343,11 +343,73 @@ class ToolbarMixin:
     def add_menu(self) -> None:
         """Defect-Studio's Add menu (Shift+A or a right click in the view): local axes and
         hide volumes."""
+        if self.want_context:
+            imgui.open_popup("Viewport context")
+            self.want_context = False
+        if imgui.begin_popup("Viewport context"):
+            self.defect_axes_menu()
+            if imgui.begin_menu("Add"):
+                self.add_items()
+                imgui.end_menu()
+            imgui.end_popup()
         if self.want_add:
             imgui.open_popup("Add")
             self.want_add = False
         if not imgui.begin_popup("Add"):
             return
+        self.add_items()
+        imgui.end_popup()
+
+    def axes_object(self):
+        from physics_manim.core.config import PresetOrbital
+
+        return next(
+            (
+                o.id
+                for o in self.document.config.orbitals
+                if o.id in self.orbital_selection
+                and isinstance(o, PresetOrbital)
+                and len(o.centers) == 1
+            ),
+            None,
+        )
+
+    def defect_axes_menu(self):
+        axes = self.local_axes()
+        if not imgui.begin_menu("Defect axes" if axes else "Defect axes (empty)"):
+            return
+        if axes is None:
+            self.axes_add_items()
+        else:
+            if imgui.menu_item_simple("Select axes"):
+                self.select_hit(("axes", axes.name))
+            chosen = self.ordered_selection()
+            for axis in ("z", "x"):
+                if imgui.menu_item_simple(f"{axis} toward selection", enabled=bool(chosen)):
+                    self.act(edits.aim_axes, axes.name, axis, chosen)
+                _tooltip("The origin stays; aim at the selected atoms' centre.")
+            if imgui.menu_item_simple("Global axes"):
+                self.act(edits.orient_axes, axes.name, "global")
+            cell = self.document.config.structure().cell
+            crystal = cell is not None and np.linalg.norm(cell[2]) > 1e-4
+            if imgui.menu_item_simple("Crystal axes (z = c)", enabled=crystal):
+                self.act(edits.orient_axes, axes.name, "crystal")
+            self.axes_from_object_item(axes.name)
+        imgui.end_menu()
+
+    def axes_from_object_item(self, name=None):
+        orbital = self.axes_object()
+        if imgui.menu_item_simple("From selected object's axes", enabled=orbital is not None):
+            if name is None:
+                self.act(edits.add_axes, "orbital", [orbital])
+            else:
+                self.act(
+                    edits.set_axes, name, edits.orbital_axes(self.document.config, orbital, name)
+                )
+        if orbital is None:
+            _tooltip("Select an orbital with its own axes.")
+
+    def axes_add_items(self):
         config, chosen = self.document.config, self.ordered_selection()
         structure = self.model()[0]
         imgui.separator_text("Local axes (empty)")
@@ -355,15 +417,32 @@ class ToolbarMixin:
         if imgui.menu_item_simple("At the selection, global axes"):
             self.act(edits.add_axes, "global", chosen)
         imgui.set_item_tooltip("At the selected sites' centre, or the structure's centre.")
+        changed, point = imgui.drag_float3("3D cursor (Å)", self.cursor_3d, 0.01)
+        if changed:
+            self.cursor_3d = tuple(point)
+        if imgui.menu_item_simple("Here, global axes"):
+            self.act(edits.add_axes, "global", point=self.cursor_3d)
         vacancy = any(s.is_vacancy for s in structure.sites)
         if imgui.menu_item_simple("z: vacancy -> selection", enabled=bool(chosen) and vacancy):
             self.act(edits.add_axes, "vacancy", chosen)
-        imgui.set_item_tooltip("Origin on the nearest vacancy, z toward the selection (NV: N).")
+        _tooltip(
+            "Origin on the nearest vacancy, z toward the selected atoms."
+            if vacancy
+            else "The structure has no vacancy."
+        )
         if imgui.menu_item_simple("z: site 1 -> site 2", enabled=len(chosen) == 2):
             self.act(edits.add_axes, "pair", chosen)
-        imgui.set_item_tooltip("Select two sites; z points from the first clicked to the second.")
+        _tooltip("Select exactly two atoms; z points from the first clicked to the second.")
+        if imgui.menu_item_simple("z: 3D cursor -> selection", enabled=bool(chosen)):
+            self.act(edits.add_axes, "point", chosen, self.cursor_3d)
+        if not chosen:
+            _tooltip("Select at least one atom.")
+        self.axes_from_object_item()
         if len(self.document.config.axes) > added:
             self.select_hit(("axes", self.document.config.axes[-1].name))
+
+    def add_items(self):
+        self.axes_add_items()
         if imgui.begin_menu("Orbital"):
             self.orbital_add_menu()
             imgui.end_menu()
@@ -372,4 +451,3 @@ class ToolbarMixin:
             if imgui.menu_item_simple(kind.capitalize()):
                 self.act(edits.add_volume, kind, sorted(self.selection))
                 self.volume = self.document.config.hide_volumes[-1].name
-        imgui.end_popup()

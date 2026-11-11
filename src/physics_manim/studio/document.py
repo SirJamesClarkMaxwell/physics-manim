@@ -392,7 +392,8 @@ def add_axes(config: SceneConfig, how: str = "global", ids=(), point=None) -> Sc
     ``"global"`` — global orientation at ``point`` (or the selection's centre, or the
     structure's); ``"vacancy"`` — origin on the vacancy nearest the selection, z toward the
     selection's centre (NV⁻: select N); ``"pair"`` — origin on the first of two sites, z toward
-    the second (``ids`` in that order)."""
+    the second (``ids`` in that order); ``"point"`` — z from ``point`` toward the selection;
+    ``"orbital"`` — the first orbital ID in ``ids``, with its own origin and axes."""
     ids = list(ids)
     structure = config.structure()
     taken = {a.name for a in config.axes}
@@ -413,9 +414,28 @@ def add_axes(config: SceneConfig, how: str = "global", ids=(), point=None) -> Sc
         if len(ids) != 2:
             raise ValueError("select exactly two sites")
         axes = make_axes(name, structure.site(ids[0]).position, structure.site(ids[1]).position)
+    elif how == "point":
+        axes = make_axes(name, point, _centroid(config, ids))
+    elif how == "orbital":
+        axes = orbital_axes(config, ids[0], name)
     else:
         raise ValueError(f"unknown way to add axes: {how!r}")
     return replace(config, axes=config.axes + (axes,))
+
+
+def orbital_axes(config: SceneConfig, orbital_id: str, name: str) -> LocalAxes:
+    """The selected object's own frame, as in DS (single-centre presets only)."""
+    from scipy.spatial.transform import Rotation
+
+    from physics_manim.core.config import PresetOrbital
+
+    record = next(o for o in config.orbitals if o.id == orbital_id)
+    if not isinstance(record, PresetOrbital) or len(record.centers) != 1:
+        raise ValueError("select an orbital with its own axes")
+    origin = record.centers[0].resolve_position(config.structure())
+    return from_rows(
+        name, origin, Rotation.from_euler("xyz", record.rotation, degrees=True).as_matrix().T
+    )
 
 
 def set_axes(config: SceneConfig, name: str, axes: LocalAxes) -> SceneConfig:
@@ -678,16 +698,17 @@ def _anchored_center(config: SceneConfig, preset: str, site: int, shift, z: floa
     return center
 
 
-NEW_ORBITAL_RADIAL = "slater"
-
-
 def add_presets(
-    config: SceneConfig, preset: str, members, groups, z: float | None = None
+    config: SceneConfig, preset: str, members, groups, z: float | None = None, *, radial=None
 ) -> SceneConfig:
     """Defect-Studio's Add > Orbital on the selection: one orbital per anchor group and
     member. ``groups`` lists (site, shift) pairs: one per group for a one-centre preset, two
     for a two-centre one. ``z`` is used only on centres whose subshell is not in the table."""
     from physics_manim.core.config import PRESET_MEMBERS, SINGLE_CENTER_PRESETS, PresetOrbital
+    from physics_manim.studio.preferences import Preferences
+
+    if radial is None:
+        radial = Preferences.load().orbital_radial
 
     if preset not in PRESET_MEMBERS:
         raise ValueError(f"unknown preset {preset!r}")
@@ -708,9 +729,7 @@ def add_presets(
             stem = f"{preset_member_label(preset, member)} @{where}"
             taken = replace(config, orbitals=tuple(records))
             records.append(
-                PresetOrbital(
-                    _orbital_name(taken, stem), preset, centers, member, radial=NEW_ORBITAL_RADIAL
-                )
+                PresetOrbital(_orbital_name(taken, stem), preset, centers, member, radial=radial)
             )
     result = replace(config, orbitals=tuple(records))
     result.validate()
@@ -718,10 +737,14 @@ def add_presets(
 
 
 def add_free_preset(
-    config: SceneConfig, preset: str, members, position, n: int, z: float
+    config: SceneConfig, preset: str, members, position, n: int, z: float, *, radial=None
 ) -> SceneConfig:
     """A one-centre preset at a free position (nothing selected): n and Z are explicit."""
     from physics_manim.core.config import SINGLE_CENTER_PRESETS, OrbitalCenter, PresetOrbital
+    from physics_manim.studio.preferences import Preferences
+
+    if radial is None:
+        radial = Preferences.load().orbital_radial
 
     if preset not in SINGLE_CENTER_PRESETS:
         raise ValueError("select two atoms for a two-centre orbital")
@@ -731,9 +754,7 @@ def add_free_preset(
         taken = replace(config, orbitals=tuple(records))
         stem = preset_member_label(preset, member)
         records.append(
-            PresetOrbital(
-                _orbital_name(taken, stem), preset, (center,), member, radial=NEW_ORBITAL_RADIAL
-            )
+            PresetOrbital(_orbital_name(taken, stem), preset, (center,), member, radial=radial)
         )
     result = replace(config, orbitals=tuple(records))
     result.validate()

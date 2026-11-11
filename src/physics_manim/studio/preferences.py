@@ -6,6 +6,7 @@ from dataclasses import asdict, dataclass, replace
 import yaml
 from imgui_bundle import imgui
 
+from physics_manim.core.config import validate_radial
 from physics_manim.core.style import global_style_path
 
 
@@ -17,6 +18,7 @@ class Preferences:
     label_size: float = 20.0
     outline_width: float = 3.0
     projection: str = "orthographic"
+    orbital_radial: str = "slater"
     rotation_step: float = 1.0
     pan_step: float = 10.0
 
@@ -35,6 +37,7 @@ class Preferences:
                 raise TypeError(f"{name} must be a number")
             if not math.isfinite(value) or not low <= value <= high:
                 raise ValueError(f"{name} must be between {low} and {high}")
+        validate_radial(self.orbital_radial)
         if self.projection not in ("orthographic", "perspective"):
             raise ValueError("Unknown camera projection")
 
@@ -147,6 +150,15 @@ class PreferencesMixin:
             )
             if changed:
                 self.set_preference(projection=modes[index])
+            models = ["slater", "hydrogenic"]
+            changed, index = imgui.combo(
+                "New orbital radial model", models.index(self.preferences.orbital_radial), models
+            )
+            help_marker(
+                "Applies only to new orbitals. Slater has no radial nodes; hydrogenic uses Laguerre functions."
+            )
+            if changed:
+                self.set_preference(orbital_radial=models[index])
             if imgui.button("Restore defaults"):
                 self.set_preference(**asdict(Preferences()))
         imgui.end()
