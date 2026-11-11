@@ -154,3 +154,66 @@ def test_selected_label_outlines_glyphs_and_keeps_55_percent_of_its_colour():
         (*(0.55 * np.array(own) + 0.45 * np.array(measure.SELECTION_RGB)), 1),
     )
     draw.add_rect.assert_not_called()
+
+
+@pytest.mark.parametrize("pattern", ["solid", "dashed", "dotted", "dashdot"])
+def test_line_bond_shells_include_every_dash_and_dot(pattern):
+    from manimlib import Line
+
+    config = SceneConfig(source=Source.from_file("examples/data/nacl.vasp"))
+    config = doc.set_style(config, "bonds", ["default"], shape="line", pattern=pattern)
+    view = Viewport(Camera(resolution=(320, 180)))
+    view.show(config)
+    bond, body = next((k, m) for k, m in view.structure.bonds.items() if m.submobjects)
+    pieces = [m for m in body.get_family() if isinstance(m, (Line, Surface)) and m.has_points()]
+    if pattern == "dashdot":
+        assert sum(isinstance(m, Line) for m in pieces) == 3
+        assert sum(isinstance(m, Surface) for m in pieces) == 3
+    view.set_selection(bonds={bond})
+    assert len(view.selection_outlines[("bond", bond)]) == len(pieces)
+
+
+@pytest.mark.parametrize("kind", ["atom", "bond"])
+@pytest.mark.parametrize("zoom", [1.0, 0.65])
+def test_opaque_selection_has_two_pixel_gold_rim_outside_body(kind, zoom):
+    from manimlib import Cylinder, Sphere
+    from manimlib.utils.shaders import PROGRAM_UNIFORM_MIRRORS
+
+    # Manim keys this global cache by id(program), which can be reused across test contexts.
+    PROGRAM_UNIFORM_MIRRORS.clear()
+
+    # Isolate an opaque body: translucent orbitals cannot make this assertion pass.
+    body = (
+        Sphere(radius=0.7, color="#55AA88")
+        if kind == "atom"
+        else Cylinder(radius=0.17, height=1.5, axis=(0, 1, 0), color="#AAAAAA")
+    )
+    camera = Camera(resolution=(1200, 675), samples=4)
+    view = Viewport(camera)
+    view.structure = SimpleNamespace(
+        atoms={0: body} if kind == "atom" else {},
+        bonds={0: body} if kind == "bond" else {},
+        images={}, orbitals={},
+    )
+    view.frame.set_height(8 * zoom)
+    view.set_selection(sites={0}, bonds={0})
+    camera.capture(body)
+    baseline = np.asarray(camera.get_image()).copy()[:, :, :3].astype(float)
+    camera.capture(view.selection_shells, body)
+    selected = np.asarray(camera.get_image())[:, :, :3].astype(float)
+    gold_rgb = np.array([0.91, 0.52, 0.02]) * 255
+    silhouette = baseline.max(axis=2) > 0
+    gold = np.all(np.abs(selected - gold_rgb) < 5, axis=2)
+    assert np.count_nonzero(gold & ~silhouette) > 100
+    assert not np.any(np.all(np.abs(baseline - gold_rgb) < 5, axis=2))
+    y = selected.shape[0] // 2
+    pixels = np.flatnonzero(silhouette[y])
+    assert len(pixels) > 10
+    # Integrate MSAA coverage across both edges, including partially covered body pixels.
+    coverage = ((selected[y] - baseline[y]) @ gold_rgb) / (gold_rgb @ gold_rgb)
+    middle = int(np.mean(pixels))
+    widths = [coverage[:middle].sum(), coverage[middle:].sum()]
+    assert all(1.5 <= width <= 2.5 for width in widths), widths
+    outside = np.flatnonzero(gold[y] & ~silhouette[y])
+    runs = np.split(outside, np.flatnonzero(np.diff(outside) > 1) + 1)
+    assert len(runs) == 2 and all(1 <= len(run) <= 3 for run in runs)
