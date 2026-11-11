@@ -89,15 +89,37 @@ class OrbitalPanelMixin:
     def add_orbitals(self, preset, members, hits, anchor: bool, z) -> None:
         before = {o.id for o in self.document.config.orbitals}
         if anchor and preset in SINGLE_CENTER_PRESETS:
-            self.act(edits.add_presets, preset, members, [[h] for h in hits], z)
+            self.act(
+                edits.add_presets,
+                preset,
+                members,
+                [[h] for h in hits],
+                z,
+                radial=self.preferences.orbital_radial,
+            )
         elif anchor:
-            self.act(edits.add_presets, preset, members, [hits], z)
+            self.act(
+                edits.add_presets,
+                preset,
+                members,
+                [hits],
+                z,
+                radial=self.preferences.orbital_radial,
+            )
         else:
             centre = self.view.structure.origin + (
                 self.view.frame.get_center() / self.view.structure.scale_factor
             )
             n = max(2, edits.configs.preset_minimum(preset))
-            self.act(edits.add_free_preset, preset, members, centre, n, z)
+            self.act(
+                edits.add_free_preset,
+                preset,
+                members,
+                centre,
+                n,
+                z,
+                radial=self.preferences.orbital_radial,
+            )
         added = [o.id for o in self.document.config.orbitals if o.id not in before]
         if added:  # DS: the new orbitals are selected, the atoms are not
             self.orbital_selection = added

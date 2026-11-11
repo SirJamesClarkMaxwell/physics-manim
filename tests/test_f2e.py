@@ -99,7 +99,9 @@ def test_editor_defaults_and_single_undo(monkeypatch):
     anchored = doc.add_presets(config, "p", [0], [[(1, (0, 0, 0))]])
     free = doc.add_free_preset(config, "s", [0], (0, 0, 0), 2, 1.0)
     assert anchored.orbitals[0].radial == free.orbitals[0].radial == "slater"
-    monkeypatch.setattr(doc, "NEW_ORBITAL_RADIAL", "hydrogenic")
+    from physics_manim.studio.preferences import Preferences
+
+    Preferences(orbital_radial="hydrogenic").save()
     assert doc.add_presets(config, "p", [0], [[(1, (0, 0, 0))]]).orbitals[0].radial == "hydrogenic"
     document = doc.Document(anchored)
     record = anchored.orbitals[0]
@@ -152,10 +154,13 @@ def test_actual_menu_adds_slater():
     from types import SimpleNamespace
 
     from physics_manim.studio.orbital_panel import OrbitalPanelMixin
+    from physics_manim.studio.preferences import Preferences
 
     config = cfg.SceneConfig(source=cfg.Source.from_file(NACL))
-    studio = SimpleNamespace(document=doc.Document(config))
-    studio.act = lambda edit, *args: studio.document.apply(edit(studio.document.config, *args))
+    studio = SimpleNamespace(document=doc.Document(config), preferences=Preferences())
+    studio.act = lambda edit, *args, **kwargs: studio.document.apply(
+        edit(studio.document.config, *args, **kwargs)
+    )
     OrbitalPanelMixin.add_orbitals(studio, "p", [0], [(1, (0, 0, 0))], True, None)
     assert studio.document.config.orbitals[0].radial == "slater"
     assert studio.document.index == 1

@@ -276,14 +276,14 @@ class Viewport:
                     for root in (*marks, structure, *orbitals):
                         for mob in root.get_family():
                             if not getattr(mob, "studio_projection_shader", False):
-                                mob.replace_shader_code(
-                                    "uniform float is_fixed_in_frame;",
-                                    "uniform float studio_orthographic;\nuniform float is_fixed_in_frame;",
+                                # replace_shader_code recurses and invalidates reused children's shaders.
+                                mob.shader_code_replacements.update(
+                                    {
+                                        "uniform float is_fixed_in_frame;": "uniform float studio_orthographic;\nuniform float is_fixed_in_frame;",
+                                        r"result.w = 1.0 - result.z;": "result.w = mix(1.0 - result.z, 1.0, studio_orthographic);",
+                                    }
                                 )
-                                mob.replace_shader_code(
-                                    r"result.w = 1.0 - result.z;",
-                                    "result.w = mix(1.0 - result.z, 1.0, studio_orthographic);",
-                                )
+                                mob.shader_wrapper = None
                                 mob.studio_projection_shader = True
                             mob.uniforms["studio_orthographic"] = float(
                                 self.projection == "orthographic"

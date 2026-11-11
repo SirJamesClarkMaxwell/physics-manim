@@ -114,7 +114,9 @@ class Studio(
         self.hits: list[tuple[int, tuple[int, int, int]]] = []  # ordered site images
         self.cancelled_right_click = False
         self.view_focused = False  # the view panel had focus or the mouse last frame
-        self.want_add = False  # Shift+A or a right click: open the Add menu
+        self.want_add = False  # Shift+A: open the Add menu
+        self.want_context = False
+        self.cursor_3d = (0.0, 0.0, 0.0)  # world Å, editor state only
         self.euler_draft = None  # local axes' angles while their field is dragged
         self.toolbar_box = (0.0, 0.0, 0.0, 0.0)  # the view's toolbar, window points
         self.vertical_toolbar_box = (0.0, 0.0, 0.0, 0.0)
@@ -602,7 +604,7 @@ class Studio(
             and released
             and not imgui.internal.is_mouse_drag_past_threshold(1)
         ):
-            self.want_add = True  # Defect-Studio: right click > Add
+            self.want_context = True
         if released:
             self.cancelled_right_click = False
         io = imgui.get_io()
