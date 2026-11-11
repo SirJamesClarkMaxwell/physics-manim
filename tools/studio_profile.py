@@ -197,7 +197,12 @@ def main(path: str) -> int:
         studio.selection = {site}
         ctx.yield_(3)
         config = document.config
-        volume = config.hide_volumes[0].name if config.hide_volumes else None
+        created_volume = not config.hide_volumes
+        if created_volume:
+            studio.act(edits.add_volume, "sphere", [])
+            ctx.yield_(3)
+            config = document.config
+        volume = config.hide_volumes[0].name
         if volume is not None:
             phase[0] = "volume"
             ctx.window_focus("//Volumes")
@@ -229,6 +234,11 @@ def main(path: str) -> int:
                 "Volumes/**/radius (Å)",
                 lambda: document.config.hide_volumes[0].radius,
             )
+        if created_volume:
+            phase[0] = "between"
+            studio.act(edits.remove_volume, volume)
+            studio.volume = None
+            ctx.yield_(3)
         species = document.config.structure().site(site).species  # Properties shows it
         ctx.window_focus("//Properties")
         ctx.yield_(2)
@@ -247,16 +257,52 @@ def main(path: str) -> int:
         ctx.yield_(2)
         drag("bond scale", "Bonds/scale", lambda: document.config.bonds.scale)
         phase[0] = "between"
-        # NaCl 64 with three orbitals, including a compact high-Z centre.
+        # PLAN F6f item 6: NaCl 64, Slater p/sigma*/sp3, n=3, resolution 96.
         studio.selection.clear()
-        for index, charge in enumerate((2.0, 8.0, 30.0)):
-            studio.act(edits.add_free_preset, "p", [0], (float(index), 0., 0.), n=2, z=charge)
-        key = document.config.orbitals[-1].id
-        studio.orbital_selection = [key]
+        centers = (
+            configs.OrbitalCenter(site=0, n=3, z=1.0),
+            configs.OrbitalCenter(site=1, n=3, z=1.0),
+        )
+        records = tuple(
+            configs.PresetOrbital(
+                key, preset, centers if preset == "sigma*" else centers[:1], radial="slater"
+            )
+            for key, preset in (("p", "p"), ("sigma", "sigma*"), ("sp3", "sp3"))
+        )
+        from physics_manim.core.style import OrbitalStyle
+
+        document.apply(
+            replace(
+                document.config,
+                orbitals=records,
+                style=replace(
+                    document.config.style,
+                    orbitals={r.id: OrbitalStyle(resolution=96) for r in records},
+                ),
+            )
+        )
+        studio.orbital_selection = ["sigma"]
         ctx.window_focus("//Properties")
         ctx.yield_(5)
-        drag("orbital Z", "Properties/**/Z", lambda: document.config.orbitals[-1].centers[0].z)
+        # The wildcard finds the first centre; the checks below verify which Z changed.
+        ref = "Properties/**/Z"
+        ctx.mouse_move(ref)
+        start = studio_mouse()
+        steps_before = len(document.history)
+        ctx.mouse_down(0)
+        phase[0] = "orbital Z"
+        for i in range(1, 71):
+            ctx.mouse_move_to_pos(imgui.ImVec2(start.x + 10 * i, start.y))
+        phase[0] = "Z release"
+        ctx.mouse_up(0)
+        ctx.yield_(3)
+        expect(abs(document.config.orbitals[1].centers[0].z - 8) < 0.02, "Z dragged 1 -> 8")
+        expect(document.config.orbitals[1].centers[1].z == 1, "second centre Z stays 1")
+        expect(len(document.history) == steps_before + 1, "orbital Z: one undo step")
         expect(not studio.view.orbital_preview, "Z release restores full quality")
+        release = max(frames["Z release"], default=float("inf"))
+        print(f"Z release: full-quality frame {release:.2f} ms")
+        expect(release <= 300, f"full quality after release <= 300 ms ({release:.2f} ms)")
         phase[0] = "end"
 
     def studio_mouse() -> imgui.ImVec2:

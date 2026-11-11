@@ -22,7 +22,7 @@ from scipy.spatial.transform import Rotation, Slerp
 
 from physics_manim.core.config import SceneConfig
 from physics_manim.gl.orbitals import MeshSurface
-from physics_manim.gl.structure import Structure, _cylinder, _polyhedron, _sphere
+from physics_manim.gl.structure import Structure, _cylinder, _polyhedron, _see_through, _sphere
 from physics_manim.studio.selection import SelectionShells, shell
 
 ORIENTATION = (-30, 70)  # manimgl ThreeDScene.default_frame_orientation, degrees
@@ -277,6 +277,7 @@ class Viewport:
                         for mob in root.get_family():
                             if not getattr(mob, "studio_projection_shader", False):
                                 # replace_shader_code recurses and invalidates reused children's shaders.
+                                mob.shader_code_replacements = dict(mob.shader_code_replacements)
                                 mob.shader_code_replacements.update(
                                     {
                                         "uniform float is_fixed_in_frame;": "uniform float studio_orthographic;\nuniform float is_fixed_in_frame;",
@@ -290,7 +291,9 @@ class Viewport:
                             )
                             mob.uniforms["outline_width"] = self.outline_width
                     # Populate depth first: a later body behind the selection must not erase its rim.
-                    camera.capture(structure, *orbitals, *marks)
+                    opaque = [m for m in orbitals if not _see_through(m)]
+                    translucent = [m for m in orbitals if _see_through(m)]
+                    camera.capture(structure, *opaque, *marks, *translucent)
                 else:
                     camera.clear()
                 camera.blit(camera.fbo, camera.draw_fbo)

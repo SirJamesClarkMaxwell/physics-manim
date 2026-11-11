@@ -183,7 +183,7 @@ def test_z_drag_samples_coarse_then_restores_quality_and_one_undo(water, monkeyp
     evaluate = gl_orbitals.evaluate
 
     def record(orbital, points):
-        calls.append(np.asarray(points).shape)
+        calls.append((*points.shape, 3) if isinstance(points, gl_orbitals.Grid) else np.asarray(points).shape)
         return evaluate(orbital, points)
 
     monkeypatch.setattr(gl_orbitals, "evaluate", record)

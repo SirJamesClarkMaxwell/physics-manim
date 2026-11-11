@@ -139,10 +139,14 @@ def transformed(session: ModalTransform, delta):
         )
 
     if targets["sites"]:
-        moved = {
-            i: point(model.site(i).position, np.asarray(model.site(i).position))
-            for i in targets["sites"]
-        }
+        moved = {}
+        for i, shift in targets.get("site_images", [(i, (0, 0, 0)) for i in targets["sites"]]):
+            offset = np.zeros(3) if model.cell is None else np.asarray(shift) @ model.cell
+            position = np.asarray(model.site(i).position) + offset
+            destination = np.asarray(point(position, position)) - offset
+            if i in moved and not np.allclose(moved[i], destination, atol=1e-9, rtol=0):
+                raise ValueError("Conflicting transforms of periodic images of one site")
+            moved[i] = tuple(destination.tolist())
         config = edits.move_sites(config, moved)
         # The start model plus the same moves the edits apply: no re-parse of the source
         # per preview frame (Move positions are absolute, so the order does not matter).
@@ -276,7 +280,12 @@ class GizmoMixin:
             ],
             "labels": [m.id for m in config.measurements if m.id in self.label_selection],
         }
-        points = [model.site(i).position for i in targets["sites"]]
+        targets["site_images"] = self.ordered_hits()
+        points = [
+            np.asarray(model.site(i).position)
+            + (np.zeros(3) if model.cell is None else np.asarray(shift) @ model.cell)
+            for i, shift in targets["site_images"]
+        ]
         points += [a.origin for a in config.axes if a.name in targets["axes"]]
         for v in config.hide_volumes:
             if v.name in targets["volumes"]:
