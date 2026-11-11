@@ -1,0 +1,188 @@
+schema_version: 1
+source:
+  path: diamond.vasp
+  sha256: 33004671e0f8b3d7f233411d7af102319e7591d154d37be056c42f3bba2226a1
+supercell:
+- 2
+- 2
+- 2
+edits:
+- op: vacancy
+  site: 56
+- op: substitution
+  site: 15
+  species: N
+bonds:
+  scale: 1.18
+  pair_scale: {}
+  manual: []
+  hidden: []
+style:
+  species:
+    default:
+      radius: 0.16
+  sites:
+    15:
+      radius: 0.23
+    21:
+      radius: 0.23
+    57:
+      radius: 0.23
+    35:
+      radius: 0.23
+  orbitals:
+    sigma_0:
+      isovalue: 0.1
+      visible: true
+      opacity: 0.65
+      resolution: 40
+    sigma_1:
+      isovalue: 0.1
+      visible: true
+      opacity: 0.65
+      resolution: 40
+    sigma_2:
+      isovalue: 0.1
+      visible: true
+      opacity: 0.65
+      resolution: 40
+    sigma_3:
+      isovalue: 0.1
+      visible: true
+      opacity: 0.65
+      resolution: 40
+    a1prime:
+      isovalue: 0.1
+      visible: true
+      opacity: 0.65
+      resolution: 40
+    a1:
+      isovalue: 0.1
+      visible: true
+      opacity: 0.65
+      resolution: 40
+    ex:
+      isovalue: 0.1
+      visible: true
+      opacity: 0.65
+      resolution: 40
+    ey:
+      isovalue: 0.1
+      visible: true
+      opacity: 0.65
+      resolution: 40
+global_style: {}
+selections:
+  dangling:
+  - 15
+  - 21
+  - 57
+  - 35
+orbitals:
+- id: sigma_0
+  kind: hybrid
+  site: 15
+  n: 2
+  hybrid: sp3
+  towards:
+    site: 56
+    shift:
+    - 0
+    - 0
+    - 0
+- id: sigma_1
+  kind: hybrid
+  site: 21
+  n: 2
+  hybrid: sp3
+  towards:
+    site: 56
+    shift:
+    - 0
+    - 0
+    - 0
+- id: sigma_2
+  kind: hybrid
+  site: 57
+  n: 2
+  hybrid: sp3
+  towards:
+    site: 56
+    shift:
+    - 0
+    - 0
+    - 0
+- id: sigma_3
+  kind: hybrid
+  site: 35
+  n: 2
+  hybrid: sp3
+  towards:
+    site: 56
+    shift:
+    - 0
+    - 0
+    - 0
+- id: a1prime
+  kind: combination
+  terms:
+  - orbital: sigma_0
+    coefficient: 0.8952506767294551
+  - orbital: sigma_1
+    coefficient: 0.14707208450850853
+  - orbital: sigma_2
+    coefficient: 0.14707208450850853
+  - orbital: sigma_3
+    coefficient: 0.14707208450850853
+- id: a1
+  kind: combination
+  terms:
+  - orbital: sigma_0
+    coefficient: -0.4860207570406929
+  - orbital: sigma_1
+    coefficient: 0.4754440667529617
+  - orbital: sigma_2
+    coefficient: 0.4754440667529617
+  - orbital: sigma_3
+    coefficient: 0.4754440667529617
+- id: ex
+  kind: combination
+  terms:
+  - orbital: sigma_1
+    coefficient: 0.9118518696367537
+  - orbital: sigma_2
+    coefficient: -0.4559259348183769
+  - orbital: sigma_3
+    coefficient: -0.4559259348183769
+- id: ey
+  kind: combination
+  terms:
+  - orbital: sigma_2
+    coefficient: 0.7896868835937649
+  - orbital: sigma_3
+    coefficient: -0.7896868835937649
+hide_volumes:
+- name: local cluster
+  kind: sphere
+  anchor:
+  - 56
+  radius: 4.5
+  invert: true
+axes:
+- name: nv
+  origin:
+  - 3.567
+  - 3.567
+  - 3.567
+  x:
+  - -0.816496580927726
+  - 0.40824829046386296
+  - -0.40824829046386296
+  y:
+  - 0.0
+  - 0.7071067811865476
+  - 0.7071067811865476
+  z:
+  - 0.5773502691896258
+  - 0.5773502691896258
+  - -0.5773502691896258
