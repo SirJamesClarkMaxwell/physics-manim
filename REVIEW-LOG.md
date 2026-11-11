@@ -2274,3 +2274,49 @@ Wszystkie 7 przyjęte:
 
 F2e i F6f pracowały już na wersji sprzed rundy — poprawki trafiają do nich zadaniem
 uzupełniającym po zakończeniu.
+
+## Runda 25 — codex, 2026-11-11: kod F2e i F6f
+
+Recenzent: `codex exec -s read-only`. Zakres: commity 5ba72c5 (F2e), cc103c4 i 2fbf019 (F6f).
+Odpowiedź poniżej bez zmian.
+
+1. **[WAŻNE] Poprawka shadera Studio przedostaje się do filmowego `Structure`.**  
+   Dowód: [`viewport.py:280`](/D:/Programming/Python/manim/manim-ssp/src/physics_manim/studio/viewport.py:280) modyfikuje `shader_code_replacements` w miejscu. Kopie geometrii z `_unit()` współdzielą ten słownik. Na `water.xyz`: utworzenie filmowego `Structure`, następnie `Viewport.show(config); render()` zmienia również słownik wcześniej utworzonego filmu. Nowy film też zawiera `studio_orthographic`. Po `view.camera.capture(film)` uniform programu wynosi **1.0**, mimo że film nie definiuje tego uniformu.  
+   Konsekwencja: film dostaje niedozwoloną poprawkę Studio; w użytym kontekście GL renderuje się ortograficznie zamiast perspektywicznie.  
+   Poprawka: przed dodaniem podmian skopiować słownik na każdym mobjectcie Studio. Testować zarówno istniejący, jak i nowy film oraz render w tym samym kontekście.
+
+2. **[WAŻNE] Kombinacja Slaterowskich 1s i 2s nie daje się obliczyć.**  
+   Dowód: [`quantum_chem.py:499`](/D:/Programming/Python/manim/manim-ssp/src/physics_manim/core/quantum_chem.py:499). Dla wspólnego centrum, `Z=1`, `l=m=0`, modeli Slatera i `n=1,2`, `overlap(a,b)` zgłasza: `the automatic grid would hold 11,390,625 points; pass a grid`. Całka radialna daje **0.48384982573494933**. Również `orbitals_from_config()` dla takich dwóch rekordów i `Combination(..., (("a",1),("b",1)))` kończy się wyjątkiem. Przypadek mieszany Slater–hydrogenic także zawodzi.  
+   Konsekwencja: prawidłowe konfiguracje wymagane przez D30 nie działają; `Combination` nie pozwala przekazać sugerowanej siatki.  
+   Poprawka: dla wspólnego centrum obliczać całkę radialną jednowymiarowo lub analitycznie, zachowując dokładną ortogonalność części kątowej.
+
+3. **[WAŻNE] R obraca zaznaczone obrazy periodyczne wokół niewłaściwego pivota.**  
+   Dowód: [`gizmo.py:279`](/D:/Programming/Python/manim/manim-ssp/src/physics_manim/studio/gizmo.py:279) pomija przesunięcia zapisane w `hits`. Dla `diamond.vasp`, zaznaczenia `(0,(0,0,0))`, `(1,(-1,0,0))` i `R Z 90` pivot wynosi **(0.445875,0.445875,0.445875)** zamiast **(-1.337625,0.445875,0.445875)**. Atom 0 trafia do około **(0.89175,0,0)** zamiast **(-0.89175,1.7835,0)**.  
+   Konsekwencja: obrót grupy obejmującej granicę komórki zmienia inną geometrię niż zaznaczona; ten sam błąd dotyczy S.  
+   Poprawka: liczyć pivot i transformację z pozycji zaznaczonych obrazów, a przy zapisie `Move` odjąć ich przesunięcia sieciowe. Sprzeczne transformacje kilku obrazów tego samego site’u należy odrzucać.
+
+4. **[WAŻNE] Zgrubny podgląd nie usuwa kosztu normalizacji σ*.**  
+   Dowód: [`structure.py:843`](/D:/Programming/Python/manim/manim-ssp/src/physics_manim/gl/structure.py:843) ogranicza próbkowanie powierzchni dopiero po rozwiązaniu orbitalu. Na `nacl.vasp`, z presetami Slatera p/σ*/sp³, `n=3`, rozdzielczością 96 i aktywnym `orbital_preview={"sigma"}`, kolejne zmiany Z pierwszego centrum σ* na **1.1, 1.2, 1.3, 1.4** kosztowały odpowiednio **388, 390, 393, 386 ms** dla `show()+render()` po rozgrzewce. Drugie centrum miało Z=1. Normalizacja nadal używa `_preset_grid()` liczącej około dwóch milionów punktów.  
+   Konsekwencja: wymagany przypadek σ* nadal działa przy około 2–3 FPS, przekraczając próg 33 ms. Profil samych presetów p tego nie wykrywa.  
+   Poprawka: objąć podglądem także obliczanie normalizacji pary; po puszczeniu przywrócić pełną dokładność. Mierzyć scenariusz p/σ*/sp³ zapisany w PLAN.
+
+5. **[WAŻNE] Przezroczysty orbital całkowicie usuwa obrys widocznego atomu.**  
+   Dowód: [`viewport.py:293`](/D:/Programming/Python/manim/manim-ssp/src/physics_manim/studio/viewport.py:293) rysuje orbitale przed powłokami zaznaczenia, pozostawiając ich głębokość w buforze. Na `water.xyz`, kamera 320×180, wysokość kadru 6, zaznaczony site 0: **98 złotych pikseli** obrysu. Po dodaniu na nim presetu Slatera s, `n=1`, `Z=0.5`, `opacity=0.1`: **0 złotych pikseli**.  
+   Konsekwencja: atom prześwituje przez orbital, lecz jego zaznaczenie znika.  
+   Poprawka: rozdzielić przebieg obiektów nieprzezroczystych, powłok i przezroczystych powierzchni; przezroczysty orbital nie powinien maskować obrysu jak ciało nieprzezroczyste.
+
+6. **[WAŻNE] Ortograficzny podgląd pokazuje nieprawdziwy kadr filmu perspektywicznego.**  
+   Dowód: domyślna ortografia z [`viewport.py:114`](/D:/Programming/Python/manim/manim-ssp/src/physics_manim/studio/viewport.py:114) nadal korzysta z prostokąta `film_frame()` wyznaczanego wyłącznie proporcjami obrazu. Przy domyślnej kamerze punkt **(6,0,5)** ma współrzędną ekranową x **0.84375** w ortografii, ale **1.74967** w perspektywie filmu: podgląd umieszcza go wewnątrz kadru, film poza nim.  
+   Konsekwencja: komponowanie sceny według oznaczenia „film” może prowadzić do ucięcia obiektów w renderze.  
+   Poprawka: zapewnić osobny podgląd perspektywicznej kamery filmu; prostokąta w ortografii nie przedstawiać jako wiarygodnej granicy filmu.
+
+Zweryfikowałem i potwierdziłem:
+
+- Normalizację Slatera: 63 całki dla n=1…6 i trzech Z, z tolerancją 1e−6.
+- Domyślne `hydrogenic`, walidację i konwersję czterech rodzajów starszych rekordów oraz zgodność pikseli domyślnego modelu z jawnym `hydrogenic`.
+- Rozdzielenie cache próbek według `radial`, płaszczyznę środkową homojądrowego σ* oraz zachowanie wrapperów shaderów po przebudowie diamentu i wody.
+- Zgodność promieni z projekcją obróconej kamery w obu trybach.
+- Uzupełnianie częściowych Preferences oraz powrót do ustawień domyślnych z komunikatem dla błędnej zawartości.
+- Odrzucenie zerowego kierunku z, poprawny fallback dla współliniowych x/z i przywrócenie `depth_mask=True` po obrysie.
+
+Nie zmieniłem plików. Nie uruchamiałem pełnego pytest ani ręcznego GUI; reprodukcje wykonałem przez `.venv\Scripts\python.exe -B`, ponieważ uv wymagał zapisu cache. Dyskowy cache Manima zastąpiłem wyłącznie w pamięci procesu.
