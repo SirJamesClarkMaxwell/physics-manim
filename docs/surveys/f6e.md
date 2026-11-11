@@ -53,6 +53,16 @@ Częściowo” i miejsce na uwagę. Studio uruchomić na `examples/data/nacl.vas
     Delete usuwa;
   - pomiar do atomu-obrazu (obrazy periodyczne włączone) pokazuje długość komórki.
 
-## Do dopisania po E5
+## Gotowe do zadania (E5) — dopisane 2026-11-11
 
-Pytania o obrys zaznaczenia.
+- **H. Obrys zaznaczenia jak w DS.** Zaznacz atom, wiązanie i orbital (także kilka naraz,
+  Ctrl+A). Oczekiwane:
+  - wokół zaznaczonego ciała cienki (2 px) złoty brzeg, stały przy zoomie, zasłaniany przez
+    ciała przed nim; ciało zachowuje swój kolor;
+  - brak dawnych płaskich kółek, linii i podświetlenia pod kursorem;
+  - zaznaczona etykieta pomiaru ma obrys i złoty odcień;
+  - eksport PNG i film bez obrysów;
+  - przy wszystkich atomach zaznaczonych obrót widoku nadal płynny.
+
+  Uwaga: biały prostokąt z podpisem „film” to kadr 16:9 filmu — to on dawał poziomą linię na
+  wcześniejszym zrzucie.

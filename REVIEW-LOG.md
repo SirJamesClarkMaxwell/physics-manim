@@ -2117,3 +2117,52 @@ Wszystkie 13 przyjęte; sekcja F6e przepisana, SPEC poprawiony:
   przesuniętych site'ów; integracja `app.py`/`viewport.py` u mnie.
 - **#13** Category opisane jako życzenie prelegenta (DS: Style); usunięte „domyślne pakietu”
   przy `ends` w D23; akceptacja z DPI 150%, wąskim widokiem i testem zasobów w pakiecie.
+
+## Runda 22 — codex, 2026-11-11: kod F6e E0–E4
+
+Recenzent: `codex exec -s read-only`. Zakres: `git diff 8cc6560..971fcf9` — podział `app.py`
+(E0), kontrakty danych (EK), orbitale jako obiekty sceny DS (E1), paski, tryby zaznaczania
+i obrazy periodyczne (E2a/E2b), gizmo i modalne G/R/S (E3), pomiary w Studio i filmie (E4)
+oraz commit poprawek 971fcf9. E5 poza zakresem. Odpowiedź poniżej bez zmian.
+
+1. **[WAŻNE] Zmiana modelu z obrazami PBC przerywa animację albo pozostawia nieaktualne obrazy.** Dowód: `src/physics_manim/gl/structure.py:1009`, `:1050`. Dla konfiguracji z `examples/data/nacl.vasp`, `Structure.from_config(c, periodic_images=True)` i przesunięcia site’u 0 o `(0.2, 0.3, 0.4)`, wywołanie `replace_model()` kończy się `KeyError: (0, 23, (0, -1, 0))`: zbiór starych wiązań zawiera klucze pominięte przy budowie widoku z obrazami. Przy `periodic_bonds=False` operacja przechodzi, ale po `commit()` źródło przesuwa się o zadany wektor, a obraz `(0, (0,0,1))` pozostaje na miejscu — zmiana jego środka wynosi tylko około `10⁻⁷`. Konsekwencja: film z obrazami może się przerwać albo pokazywać sprzeczne pozycje tego samego atomu. Poprawka: uwzględnić faktycznie istniejące wiązania oraz aktualizować obrazy i ich wiązania w transakcji zmiany modelu.
+
+2. **[WAŻNE] Ramka i koło nie realizują macierzy zaznaczania E2.** Dowód: `src/physics_manim/studio/app.py:684`. `select_region()` przegląda wyłącznie `structure.atoms` i `structure.bonds`; pomija orbitale, etykiety i obrazy atomów. Dodatkowo wywołanie z `mode="replace"` oraz pustym obszarem pozostawia wcześniejsze `orbital_selection=['outside']` i `label_selection={'outside'}`. Konsekwencja: Ctrl+3/4/5 działa inaczej dla kliknięcia i zaznaczenia obszarem; zastąpienie zaznaczenia może pozostawić obiekty pod późniejsze Delete lub transformację. Poprawka: objąć istniejące typy wspólną operacją zaznaczania obszarem i czyścić wszystkie zastępowane zaznaczenia.
+
+3. **[WAŻNE] Wpisana translacja Lattice używa długości w Å zamiast ułamka wektora komórki.** Dowód: `src/physics_manim/studio/gizmo.py:361`. Dla bazy `diag(4,3,5)`, orientacji Lattice, więzu X i tekstu `1/8`, `evaluate_transform()` zwraca `(0.125,0,0)`, zamiast `(0.5,0,0)`. DS używa surowego wektora komórki: `ModalTransform.cpp:143`; `latticeUnits` jest domyślnie włączone (`ModalTransform.hpp:117`). PLAN nie opisuje odstępstwa. Konsekwencja: znany z DS ruch o ułamek komórki daje inną pozycję. Poprawka: w numerycznej translacji Lattice stosować wektor komórki bez normalizacji.
+
+4. **[WAŻNE] Starszych rekordów orbitalnych nie można edytować zgodnie z zaakceptowanym planem.** Dowód: `src/physics_manim/studio/orbital_panel.py:167`, `:255`. Po zaznaczeniu rekordu `Hydrogenic` panel wywołuje `legacy_fields()`, które wszystkie pola, w tym `n`, `l`, `m` i `z_eff`, rysuje wyłącznie przez `text_disabled()`. Konsekwencja: użytkownik istniejącego YAML nie może zmienić tych parametrów w Studio, choć EK.2 wymaga ich edycji; tylko kierunek i partner miały pozostać do odczytu. Poprawka: dodać kontrolki rzeczywistych pól starszych rekordów, korzystające z istniejącej transakcji dokumentu.
+
+5. **[WAŻNE] Walidacja presetów przepuszcza brak wymaganego Z.** Dowód: `src/physics_manim/core/config.py:547`. Konfiguracja z `PresetOrbital('d', 'd', (OrbitalCenter(site=0),))` na Na z `nacl.vasp` przechodzi `validate()`. Następne `orbitals_from_config(c, c.structure())` zgłasza `ValueError: no tabulated Z_eff for Na 3d; supply Z explicitly`. Konsekwencja: dokument uznany za poprawny i dopuszczony do zapisu nie nadaje się do renderowania; zabezpieczenie menu nie chroni wejścia YAML/Python. Poprawka: podczas walidacji sprawdzać dostępność wymaganych podpowłok Z dla każdego centrum presetu.
+
+6. **[DROBNE] Dojście suwakiem krycia do 1 przebudowuje siatkę.** Dowód: `src/physics_manim/gl/structure.py:862`. Dla presetu s zmiana `opacity=0.9 → 1.0` przez `update_orbitals()` wywołuje `signed_mesh()` jeden raz i zastępuje obiekt siatki. Przyczyną jest `opacity < 1` w kluczu geometrii. Konsekwencja: pełny zakres suwaka narusza wymaganie E1 „zmiana krycia bez nowej siatki” i wykonuje zbędny meshing. Poprawka: aktualizować sorter przezroczystości niezależnie od geometrii.
+
+Zweryfikowałem i potwierdziłem:
+
+- `move → vacancy → restore` zachowuje przesunięcie; `reset_positions` przywraca pozycję źródłową.
+- Pomiar site’u 0 do jego obrazu `(1,0,0)` daje `11.28 Å`; rekord przechodzi serializację i odczyt w pamięci.
+- Dwa wybrane atomy dają dwa jednoośrodkowe orbitale.
+- `Move(site=True)`, bool w przesunięciu centrum i pomiar zerowej długości są odrzucane.
+
+Nie zmieniałem plików. Nie uruchamiałem pełnego zestawu testów, okna ani renderowania GPU; zgodność pikseli Studio–film i budżet 33 ms pozostają niepotwierdzone. `uv run` blokował dostęp do cache, więc reprodukcje wykonałem interpreterem `.venv`, zastępując dyskowy cache Manima atrapą w pamięci.
+### Co weszło do kodu i planu
+
+Wszystkie 6 przyjęte; poprawki napisał codex (`workspace-write`, gałąź `f6e-r22`), każda
+z testem regresji, który najpierw odtworzył błąd (`tests/test_round22.py`, 26 testów):
+
+- **#1** `Structure.replace_model` bierze tylko istniejące wiązania; obrazy i ich wiązania
+  przebudowuje w transakcji, a `_Change`/`MoveHideVolume` je animują. Test także na komórce
+  skośnej.
+- **#2** `select_region` jednym torem obejmuje atomy, obrazy, wiązania, orbitale, etykiety,
+  osie i obszary według `can_select`; tryb „replace” czyści każde zaznaczenie.
+- **#3** Wpisana translacja w orientacji Lattice mnoży surowy wektor komórki (DS
+  `latticeUnits`); test macierzy więzów poprawiony.
+- **#4** Panel edytuje prawdziwe pola starszych rekordów (site, n, l, m, Z, hybryda,
+  antibonding, normal, wyrazy kombinacji) przez transakcje dokumentu; kierunek i partner tylko
+  do odczytu.
+- **#5** Walidacja presetu sprawdza Z każdego centrum (`OrbitalCenter.charge`, wspólne
+  z resolverem); `preset_subshells` przeniesione do `core/config.py`.
+- **#6** Krycie poza kluczem geometrii; sortowanie przezroczystości przestawiane w `paint`.
+
+Po scaleniu (233f1fc, 70c1fa7) lokalnie: 1007 testów przechodzi (w sandboksie codex 5 testów
+padło na dostęp do MiKTeX).

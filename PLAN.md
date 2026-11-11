@@ -1368,6 +1368,24 @@ Scalam po kolei, z pełną suitą testów i pomiarem FPS po każdym scaleniu.
    znaczników edytora. Zastępuje płaskie kółka i linie z F6c.
 3. Sprawdzenie, czy cienka pozioma linia na zrzucie prelegenta to ramka filmu 16:9.
 
+Zrobione (2026-11-11; codex w tle, przejrzane tutaj, 0c10763):
+- **Próba udana bez forka** (`tools/e5_outline_trial.py`, `reports/F6e-E5-trial.md`):
+  - powłoka współdzieli dane wierzchołków ciała;
+  - `replace_shader_code` przesuwa ją wzdłuż normalnej w płaszczyźnie prostopadłej do kamery
+    o `2 * pixel_size * w`, jak w DS `isosurface.vert`, a `gl_FrontFacing` odrzuca przody;
+  - `SelectionShells.render` rysuje przed ciałami z `ctx.fbo.depth_mask = False` w
+    `try/finally`;
+  - pokrycie brzegu wynosi 2,00 px i 2,25 px przy dwóch zoomach, zasłanianie się zgadza.
+- **Ograniczenie:** przez półprzezroczyste ciało widać też powłokę za nim, jak przy kolejności
+  DS.
+- **Zakres jak w punkcie 2:**
+  - powłoki należą do `Viewport` i nie trafiają do `Structure` ani do eksportu PNG;
+  - etykiety mają obrys z 16 przesuniętych rysowań tekstu ImGui (przybliżenie MSDF DS) i 45%
+    odcień.
+- **Pozioma linia** to kadr 16:9 z `film_frame()`.
+- **NaCl 64, wszystkie atomy zaznaczone, obrót:** p95 8,2 ms na `dev`. NaCl 512 przekracza
+  własny próg w tej fazie (p95 77 ms) i przy skali wiązań. To poza F6e, jak spike dużej sceny.
+
 ### Akceptacja F6e
 
 1. Testy bez GUI dla każdego pakietu:
