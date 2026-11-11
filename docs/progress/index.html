@@ -143,8 +143,8 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
   "updated": "2026-11-11",
   "branch": "dev",
   "commit": "c285b42",
-  "now": "F6e zbudowane w całości (E0–E5): orbitale jak obiekty DS, paski z ikonami DS, tryby zaznaczania, obrazy periodyczne, gizmo G/R/S, pomiary M, obrys zaznaczenia jak w DS. Recenzja codex runda 22 (6 uwag) poprawiona; runda 23 (E5) w toku. Czeka Twoja ankieta A–H, potem F5 (film NV⁻).",
-  "tests": "1021 zielonych",
+  "now": "F6e zbudowane w całości (E0–E5): orbitale jak obiekty DS, paski z ikonami DS, tryby zaznaczania, obrazy periodyczne, gizmo G/R/S, pomiary M, obrys zaznaczenia jak w DS. Recenzja codex runda 22 (6 uwag) poprawiona; runda 23 (E5, 3 uwagi) poprawiona. Czeka Twoja ankieta A–H, potem F5 (film NV⁻).",
+  "tests": "1029 zielonych",
   "phases": [
     {
       "id": "F0",
@@ -846,7 +846,7 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
           true
         ],
         [
-          "Obrys zaznaczenia jak w DS (2 px, zasłaniany; NaCl 64 wszystko zaznaczone: p95 8 ms)",
+          "Obrys zaznaczenia jak w DS (2 px, zasłaniany; NaCl 64 wszystko zaznaczone: p95 16 ms)",
           true
         ],
         [
@@ -1093,8 +1093,9 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
         "Poprawki po scaleniu E3/E4: podgląd gizma bez zbędnych przeliczeń, kąty i Alt+M z atomami-obrazami, stały rozmiar etykiet w filmie (971fcf9).",
         "Runda 22 (kod E0–E4): 6 uwag, wszystkie poprawione przez codex z testami — obrazy PBC przy zmianie modelu, zaznaczanie ramką wszystkich rodzajów, ułamki komórki w Lattice jak w DS, edycja starszych orbitali, walidacja Z presetów, krycie bez nowej siatki.",
         "E5: obrys zaznaczenia jak w DS (odwrócona powłoka 2 px, złota, zasłaniana) — próba w manimgl 1.7.2 udana bez forka; tylko w Studio, nie w filmie ani eksporcie. Pozioma linia ze zrzutu to kadr 16:9 filmu.",
-        "FPS NaCl 64 na dev: wszystkie fazy w celu, najgorsze p95 15,9 ms (skala wiązań); wszystko zaznaczone i obrót: p95 8,2 ms.",
-        "`pytest -x` znów działa (manimlib nie dostaje flag pytesta)."
+        "FPS NaCl 64 na dev: wszystkie fazy w celu, najgorsze p95 15,9 ms (skala wiązań); wszystko zaznaczone i obrót: p95 15,8 ms (reports/F6e-E5-profile.txt).",
+        "`pytest -x` znów działa (manimlib nie dostaje flag pytesta).",
+        "Runda 23 (kod E5): 3 uwagi poprawione — obrys wiązań w stylu linii z wzorem dashdot obejmuje kreski, testy pikselowe dowodzą 2 px brzegu (mutacja wyłączająca obrys je wywala), poprawiona liczba p95 w PLAN."
       ],
       "commits": [
         "971fcf9",
@@ -1368,6 +1369,10 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
     }
   ],
   "reviews": [
+    [
+      "2026-11-11",
+      "Runda 23: kod E5 (obrys zaznaczenia). 3 uwagi, wszystkie przyjęte: kreski wiązań liniowych z wzorem dashdot bez obrysu, testy przechodzące przy wyłączonym obrysie (nowe testy pikselowe), niezapisany pomiar p95 w PLAN."
+    ],
     [
       "2026-11-11",
       "Runda 22: kod F6e E0–E4. 6 uwag (5 ważnych), wszystkie przyjęte: obrazy periodyczne przy zmianie modelu, zaznaczanie ramką/kołem wszystkich rodzajów, ułamki komórki w orientacji Lattice (DS latticeUnits), edycja starszych rekordów orbitali, walidacja wymaganego Z presetu, krycie bez nowej siatki."

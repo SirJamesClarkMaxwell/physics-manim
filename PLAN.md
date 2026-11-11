@@ -1383,7 +1383,7 @@ Zrobione (2026-11-11; codex w tle, przejrzane tutaj, 0c10763):
   - etykiety mają obrys z 16 przesuniętych rysowań tekstu ImGui (przybliżenie MSDF DS) i 45%
     odcień.
 - **Pozioma linia** to kadr 16:9 z `film_frame()`.
-- **NaCl 64, wszystkie atomy zaznaczone, obrót:** p95 8,2 ms na `dev`. NaCl 512 przekracza
+- **NaCl 64, wszystkie atomy zaznaczone, obrót:** p95 15,8 ms (`reports/F6e-E5-profile.txt`). NaCl 512 przekracza
   własny próg w tej fazie (p95 77 ms) i przy skali wiązań. To poza F6e, jak spike dużej sceny.
 
 ### Akceptacja F6e

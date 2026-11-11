@@ -2166,3 +2166,40 @@ z testem regresji, który najpierw odtworzył błąd (`tests/test_round22.py`, 2
 
 Po scaleniu (233f1fc, 70c1fa7) lokalnie: 1007 testów przechodzi (w sandboksie codex 5 testów
 padło na dostęp do MiKTeX).
+
+## Runda 23 — codex, 2026-11-11: kod F6e E5 i status w PLAN
+
+Recenzent: `codex exec -s read-only`. Zakres: commit 0c10763 (obrys zaznaczenia: `studio/selection.py`,
+`viewport.py`, `overlays.py`, `measure.py`, testy, profil) oraz status E5 w PLAN (c285b42).
+Odpowiedź poniżej bez zmian.
+
+1. **[WAŻNE] Obrys wiązania `line + dashdot` pomija wszystkie kreski.** Dowód: `src/physics_manim/studio/viewport.py:205–228`. Dla `SceneConfig(source=Source.from_file("examples/data/nacl.vasp"))` i `set_style(config, "bonds", ["default"], shape="line", pattern="dashdot")` pierwsze widoczne wiązanie zawiera **3 linie i 3 powierzchnie kropek**, ale zaznaczenie tworzy tylko **3 powłoki kropek**. Obecność choć jednej powierzchni blokuje gałąź tworzącą otoczki linii. Konsekwencja: zaznaczone wiązanie ma niepełny obrys; status „Zakres jak w punkcie 2” w `PLAN.md:1380` jest zbyt szeroki. Poprawka: zbierać powierzchnie oraz otoczki odcinków `Line` niezależnie; dodać przypadek mieszanego wzoru.
+
+2. **[WAŻNE] Testy integracji przechodzą przy całkowicie wyłączonym rozszerzeniu obrysu.** Dowód: `tests/test_studio_selection.py:31`, `:67`, `:112`, `:123`. W próbie mutacyjnej podmieniłem wyłącznie w pamięci `float offset = 2.0 * pixel_size * gl_Position.w;` na `float offset = 0.0;`. Nadal przeszły testy cyklu zaznaczenia i eksportu, przebudowy, nawinięcia oraz obu wariantów wireframe/line na NaCl. Porównanie całego obrazu wykrywa zmianę również przez półprzezroczysty orbital, więc nie dowodzi istnienia brzegu atomu ani wiązania. Konsekwencja: regresja usuwająca podstawową funkcję E5 pozostaje zielona. Poprawka: testować oddzielnie nieprzezroczysty atom i wiązanie, mierząc złote piksele poza sylwetką oraz szerokość brzegu przy dwóch zoomach.
+
+3. **[DROBNE] Wartość p95 w statusie PLAN nie ma potwierdzenia we wskazanych wynikach.** Dowód: `PLAN.md:1386` podaje **8,2 ms** dla NaCl 64, wszystkich zaznaczonych atomów i obrotu. `reports/F6e-E5-profile.txt:13` oraz tabela w `reports/F6e-E5-trial.md` podają **15,79 ms** dla tej fazy. Nie znalazłem zapisu pomiaru 8,2 ms. Konsekwencja: podanego wyniku na `dev` nie można zweryfikować na podstawie raportu; oba wyniki mieszczą się jednak w progu akceptacji. Poprawka: dołączyć surowy pomiar z `dev` albo wpisać udokumentowane 15,79 ms.
+
+Zweryfikowałem i potwierdziłem:
+
+- Reprodukcje uruchomiłem interpreterem `.venv`, z cache Manima zastąpionym pamięcią.
+- Na NaCl przechodzą oryginalne testy cyklu zaznaczenia, usuwania powłok, eksportu PNG, przebudowy i ukrycia.
+- Zmiana izowartości, przesunięcie site’u i zmiana promienia odświeżają odpowiednie powłoki; wyłączenie obrazów periodycznych usuwa ich powłoki.
+- Powłoka orbitalu współdzieli indeksy także po aktualizacji sortowania przezroczystości przy obrocie kamery.
+- Przywracanie depth mask działa dla obu stanów początkowych, również po wyjątku. Test odcienia 45% i obrysu etykiety przechodzi.
+- Przeczytałem wskazane shadery i ścieżki renderowania DS. Oddzielenie powłok od `Structure`, wyłączenie ich w eksporcie i opis przybliżenia etykiet odpowiadają kodowi.
+
+Nie zmieniałem plików. Nie uruchamiałem pełnej suity ani profilu okna; nie potwierdziłem wizualnie 150% DPI, wszystkich wklęsłych orbitali ani projekcji ortograficznej. Nie odtworzyłem kolizji identyfikatorów po GC — nie zgłaszam jej jako udowodnionego defektu.
+### Co weszło do kodu i planu
+
+Wszystkie 3 przyjęte:
+
+- **#1** `Viewport.set_selection` zbiera powłoki powierzchni i otoczki odcinków `Line`
+  niezależnie (kropki i kreski wzoru dashdot). Test: każdy wzór linii daje tyle powłok, ile
+  kawałków ma wiązanie. Poprawka codex (f9c1185).
+- **#2** Nowe testy pikselowe: nieprzezroczysty atom i wiązanie bez orbitalu, złote piksele poza
+  sylwetką, szerokość brzegu 1,5–2,5 px przy zoomie 1 i 0,65. Mutacja `offset = 0.0` daje 4/4
+  porażki (`reports/F6e-E5-r23.md`).
+- **#3** PLAN i strona postępów podają udokumentowane 15,8 ms (`reports/F6e-E5-profile.txt`)
+  zamiast niezapisanego pomiaru 8,2 ms.
+
+Po scaleniu (c6a79db) lokalnie: 1029 testów przechodzi.
