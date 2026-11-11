@@ -391,7 +391,7 @@ class ToolbarMixin:
             if imgui.menu_item_simple("Global axes"):
                 self.act(edits.orient_axes, axes.name, "global")
             cell = self.document.config.structure().cell
-            crystal = cell is not None and np.linalg.norm(cell[2]) > 1e-4
+            crystal = bool(cell is not None and np.linalg.norm(cell[2]) > 1e-4)
             if imgui.menu_item_simple("Crystal axes (z = c)", enabled=crystal):
                 self.act(edits.orient_axes, axes.name, "crystal")
             self.axes_from_object_item(axes.name)

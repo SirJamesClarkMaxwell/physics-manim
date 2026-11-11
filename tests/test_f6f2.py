@@ -59,6 +59,7 @@ def test_context_axes_commands_one_undo(source, command, monkeypatch):
     enabled = {}
 
     def item(label, *, enabled=True):
+        assert type(enabled) is bool, f"{label}: imgui rejects {type(enabled).__name__}"
         enabled_items[label] = enabled
         return label == command and enabled
 
