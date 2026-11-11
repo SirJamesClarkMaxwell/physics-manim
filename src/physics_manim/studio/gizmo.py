@@ -89,6 +89,7 @@ class ModalTransform:
     angle: float = 0.0
     delta: tuple | None = None  # translation, rotation, linear, angle degrees, scale factor
     valid: bool = True
+    preview_delta: tuple | None = None
 
     def cycle(self, axis: int, plane=False):
         primary = self.orientation if self.orientation in self.bases else "Global"
@@ -138,13 +139,17 @@ def transformed(session: ModalTransform, delta):
         )
 
     if operation == "move" and targets["sites"]:
-        config = edits.move_sites(
-            config,
-            {
-                i: tuple((np.asarray(model.site(i).position) + translation).tolist())
-                for i in targets["sites"]
-            },
-        )
+        moved = {
+            i: tuple((np.asarray(model.site(i).position) + translation).tolist())
+            for i in targets["sites"]
+        }
+        config = edits.move_sites(config, moved)
+        # The start model plus the same moves the edits apply: no re-parse of the source
+        # per preview frame (Move positions are absolute, so the order does not matter).
+        cached = model
+        for i, position in moved.items():
+            cached = cached.with_position(i, position)
+        object.__setattr__(config, "_structure", cached)
     axes = []
     for record in config.axes:
         if record.name in targets["axes"]:
@@ -235,13 +240,15 @@ def transformed(session: ModalTransform, delta):
                     ),
                 )
         measurements.append(record)
-    return replace(
+    result = replace(
         config,
         axes=tuple(axes),
         hide_volumes=tuple(volumes),
         orbitals=tuple(orbitals),
         measurements=tuple(measurements),
     )
+    object.__setattr__(result, "_structure", config.structure())
+    return result
 
 
 class GizmoMixin:
@@ -416,8 +423,13 @@ class GizmoMixin:
 
     def preview_transform(self, mouse, ctrl=False, shift=False):
         try:
-            result = transformed(self.modal, self.evaluate_transform(mouse, ctrl, shift))
+            previous = self.modal.preview_delta
+            delta = self.evaluate_transform(mouse, ctrl, shift)
+            if previous is not None and all(np.array_equal(a, b) for a, b in zip(previous, delta)):
+                return
+            result = transformed(self.modal, delta)
             self.document.show(result)
+            self.modal.preview_delta = delta
             self.message = ""
         except (ValueError, KeyError) as error:
             self.modal.valid = False

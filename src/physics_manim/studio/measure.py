@@ -46,29 +46,40 @@ class MeasureMixin:
                 keys = self.drawn_bond_keys(set(sites))
                 groups += [((a, (0, 0, 0)), (b, shift)) for a, b, shift in keys]
             return groups
-        if len(hits) == 3:
+        if len(hits) >= 3:
             keys = self.drawn_bond_keys(set(sites))
-            degree = {i: sum(i in k[:2] for k in keys) for i in sites}
-            vertex = max(sites, key=lambda i: (degree[i], i == sites[1]))
-            arms = [h for h in hits if h[0] != vertex]
-            return [(arms[0], next(h for h in hits if h[0] == vertex), arms[1])]
-        if len(hits) > 3:
-            keys = self.drawn_bond_keys(set(sites))
-            return edits.bond_angles(self.document.config, keys, set(sites))
+            edges = set(keys)
+            edges.update((b, a, tuple(-np.asarray(shift))) for a, b, shift in keys)
+
+            def connected(a, b):
+                return (a[0], b[0], tuple(np.subtract(b[1], a[1]))) in edges
+
+            if len(hits) == 3:
+                vertex = max(hits, key=lambda h: (sum(connected(h, p) for p in hits), h == hits[1]))
+                arms = [h for h in hits if h != vertex]
+                return [(arms[0], vertex, arms[1])]
+            return [
+                (a, vertex, b)
+                for vertex in hits
+                for i, a in enumerate(hits)
+                for b in hits[i + 1 :]
+                if a != vertex and b != vertex and connected(vertex, a) and connected(vertex, b)
+            ]
         return []
 
     def measurements_touching(self, kind: str) -> list[str]:
         """Pins of ``kind`` on the selected atoms, bonds or labels (Alt+M)."""
-        bonds = {frozenset((a, b)) for a, b, _ in self.bond_selection}
+        bonds = {frozenset(((a, (0, 0, 0)), (b, shift))) for a, b, shift in self.bond_selection}
+        selected = set(self.ordered_hits())
         found = []
         for m in self.document.config.measurements:
-            sites = {p.site for p in m.points}
+            points = frozenset((p.site, p.shift) for p in m.points)
             if m.kind != kind:
                 continue
             if (
                 m.id in self.label_selection
-                or sites & self.selection
-                or (kind == "distance" and frozenset(sites) in bonds)
+                or points <= selected
+                or (kind == "distance" and points in bonds)
             ):
                 found.append(m.id)
         return found
@@ -109,9 +120,11 @@ class MeasureMixin:
                 self.act(edits.set_measurements, [m.id for m in distances], align_to_bond=aligned)
             return True
         if plain and key(K.f) and self.label_selection:
+            updates = {}
             for m in self.document.config.measurements:
                 if m.id in self.label_selection and m.kind == "distance" and m.align_to_bond:
-                    self.act(edits.set_measurements, [m.id], flipped=not m.flipped)
+                    updates[m.id] = {"flipped": not m.flipped}
+            self.act(edits.update_measurements, updates)
             return True
         if (
             io.key_ctrl
@@ -119,11 +132,13 @@ class MeasureMixin:
             and (key(K.period) or key(K.comma))
             and self.label_selection
         ):
+            updates = {}
             step = 0.1 if key(K.period) else -0.1
             for m in self.document.config.measurements:
                 if m.id in self.label_selection:
                     scale = float(np.clip(round(m.style.scale + step, 2), 0.2, 5.0))
-                    self.act(edits.set_measurements, [m.id], scale=scale)
+                    updates[m.id] = {"scale": scale}
+            self.act(edits.update_measurements, updates)
             return True
         return False
 
@@ -234,6 +249,7 @@ class MeasureMixin:
         if not (io.key_ctrl or io.key_shift):
             self.selection, self.bond_selection, self.hits, self.order = set(), set(), [], []
             self.orbital_selection, self.label_selection = [], set()
+            self.volume, self.axes = None, None
         if io.key_ctrl and key in self.label_selection:
             self.label_selection.discard(key)
         else:

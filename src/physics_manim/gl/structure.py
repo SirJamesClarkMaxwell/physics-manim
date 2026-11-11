@@ -28,6 +28,7 @@ from manimlib import (
     VGroup,
     VMobject,
 )
+from manimlib.constants import FRAME_HEIGHT
 from manimlib.utils.color import hex_to_rgb, rgb_to_hex
 from manimlib.utils.space_ops import z_to_vector
 from manimlib.utils.tex_file_writing import get_full_tex, get_tex_config
@@ -385,6 +386,7 @@ class Structure(Group):
         detached_orbitals: bool = False,
         periodic_images: bool = False,
         measurements=(),
+        measurement_resolution=None,
         **kwargs,
     ):
         super().__init__(**kwargs)
@@ -407,6 +409,9 @@ class Structure(Group):
         self.masked = covered(model, self.volume_states.values())  # site IDs the volumes hide
         self.periodic_bonds = periodic_bonds
         self.frame = frame  # the scene's camera frame; outlines and labels turn to face it
+        from manimlib.config import manim_config
+
+        self.measurement_resolution = measurement_resolution or manim_config.camera.resolution
         self.measurements = tuple(measurements)
         self.measurement_labels = Group()
         if sheet is not None and style is not None:
@@ -507,8 +512,10 @@ class Structure(Group):
             angle += math.radians(pin.rotation_degrees)
             label = previous.get(pin.id)
             if label is None or label.text != text or label.style != pin.style:
-                label = Text(text, font_size=24).set_color(_hex(pin.style.color))
-                label.scale(pin.style.scale)
+                label = Text(text, font="Segoe UI", font_size=16).set_color(_hex(pin.style.color))
+                label.set_height(
+                    16 * pin.style.scale * FRAME_HEIGHT / self.measurement_resolution[1]
+                )
                 label.move_to(np.zeros(3))
                 for part in label.get_family():
                     part.flat_points = part.get_points().copy()

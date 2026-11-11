@@ -467,3 +467,23 @@ def test_ds_numeric_editing_toggles_sign_and_limits_punctuation(studio):
         session.append_numeric(char)
     assert session.text == "12.5/.25"
     assert numeric_value(session.text) == 50
+
+
+def test_preview_reuses_model_and_skips_unchanged_delta(studio, monkeypatch):
+    assert studio.begin_transform("move", (500, 300), 0)
+
+    def no_read(source):
+        raise AssertionError("preview reparsed source")
+
+    monkeypatch.setattr(Source, "read", no_read)
+    studio.modal.text = "0.2"
+    studio.preview_transform((500, 300))
+    assert studio.modal.valid
+    first = studio.document.preview
+    assert first is not None
+    studio.preview_transform((500, 300))
+    assert studio.document.preview is first
+    studio.modal.text = "0.4"
+    studio.preview_transform((500, 300))
+    assert studio.modal.valid
+    assert studio.document.preview is not first

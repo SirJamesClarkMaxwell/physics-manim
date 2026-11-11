@@ -800,7 +800,7 @@ def add_measurements(config: SceneConfig, kind: str, groups) -> SceneConfig:
         key = _pin_key(kind, group)
         if key in taken:
             continue
-        points = tuple(Towards(site, shift) for site, shift in key[1])
+        points = tuple(Towards(site, shift) for site, shift in group)
         stem = ("d " if kind == "distance" else "∠ ") + "-".join(str(s) for s, _ in key[1])
         name = next(
             n
@@ -822,15 +822,20 @@ def remove_measurements(config: SceneConfig, ids) -> SceneConfig:
 
 def set_measurements(config: SceneConfig, ids, **fields) -> SceneConfig:
     """``fields`` on the pins ``ids``; ``scale`` and ``color`` go to their label style."""
-    ids = set(ids)
-    style = {k: fields.pop(k) for k in ("scale", "color") if k in fields}
+    return update_measurements(config, {key: fields for key in ids})
+
+
+def update_measurements(config: SceneConfig, updates) -> SceneConfig:
+    """Apply a whole label gesture as one document transaction."""
     records = []
-    for m in config.measurements:
-        if m.id in ids:
-            m = replace(m, **fields)
-            if style:
-                m = replace(m, style=replace(m.style, **style))
-        records.append(m)
+    for record in config.measurements:
+        fields = dict(updates.get(record.id, {}))
+        style = {k: fields.pop(k) for k in ("scale", "color") if k in fields}
+        if fields:
+            record = replace(record, **fields)
+        if style:
+            record = replace(record, style=replace(record.style, **style))
+        records.append(record)
     result = replace(config, measurements=tuple(records))
     result.validate()
     return result

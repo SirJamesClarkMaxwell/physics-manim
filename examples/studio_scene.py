@@ -19,7 +19,12 @@ class PlayConfig(ThreeDScene):
     def construct(self):
         config = configs.load(os.environ.get("SCENE", "examples/data/nacl.yaml"))
         self.frame.reorient(-28, 72)
-        crystal = Structure.from_config(config, start=True, frame=self.frame)
+        crystal = Structure.from_config(
+            config,
+            start=True,
+            frame=self.frame,
+            measurement_resolution=self.camera.get_pixel_shape(),
+        )
         self.add(crystal)
         self.wait(0.5)
         for volume in config.hide_volumes:

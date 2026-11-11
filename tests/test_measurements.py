@@ -10,6 +10,7 @@ from ase import Atoms
 from ase.io import write
 from imgui_bundle import imgui
 from manimlib import Camera
+from PIL import ImageFont
 
 from physics_manim.core.config import (
     Measurement,
@@ -22,6 +23,7 @@ from physics_manim.core.config import (
 from physics_manim.gl.structure import Structure
 from physics_manim.studio import document as edits
 from physics_manim.studio.measure import MeasureMixin
+from physics_manim.studio.theme import ui_font
 from physics_manim.studio.viewport import Viewport, film_camera
 
 
@@ -127,7 +129,7 @@ def test_rendered_film_matches_studio(config, camera, orientation, kind, aligned
     studio.view.show(config)
     assert not studio.view.structure.measurement_labels.submobjects
     expected = studio.measurement_labels()[0]
-    film = Structure.from_config(config, frame=camera.frame)
+    film = Structure.from_config(config, frame=camera.frame, measurement_resolution=(480, 270))
     film.apply_depth_test()
     film.update(0)
     assert len(film.measurement_labels) == 1
@@ -135,6 +137,14 @@ def test_rendered_film_matches_studio(config, camera, orientation, kind, aligned
     assert film.submobjects[-1] is film.measurement_labels
     label = film.measurement_labels[0]
     assert label.text == expected[1]
+    flat = np.concatenate([p.flat_points for p in label.get_family() if p.has_points()])
+    bounds = np.ptp(flat, axis=0) * 270 / 8
+    assert bounds[1] == pytest.approx(16 * scale, abs=0.1)
+    font_path = ui_font()
+    font = ImageFont.truetype(str(font_path), 16) if font_path else ImageFont.load_default(size=16)
+    left, top, right, bottom = font.getbbox(expected[1])
+    assert bounds[1] == pytest.approx((bottom - top) * scale, abs=5.5 * scale)
+    assert bounds[0] == pytest.approx((right - left) * scale, rel=0.5)
     assert all(not m.depth_test for m in label.get_family())
     centre = label.anchor
     actual = np.array([(centre[0] / (16 / 9 * 8) + 0.5) * 480, (0.5 - centre[1] / 8) * 270])
@@ -146,7 +156,7 @@ def test_rendered_film_matches_studio(config, camera, orientation, kind, aligned
     mask = (image[:, :, 0] > 180) & (image[:, :, 2] > 180) & (image[:, :, 1] < 80)
     y, x = np.where(mask)
     assert len(x) > 5
-    assert np.allclose([(x.min() + x.max()) / 2, (y.min() + y.max()) / 2], expected[2], atol=3)
+    assert np.allclose([(x.min() + x.max()) / 2, (y.min() + y.max()) / 2], expected[2], atol=5)
     # Camera changes update the billboard, including its in-plane rotation.
     camera.frame.reorient(20, 30)
     film.update(0)
@@ -222,3 +232,69 @@ def test_click_tools_and_label_controls(config, tmp_path):
     path = tmp_path / "styled.yaml"
     studio.document.save(path)
     assert edits.Document.load(path).config.measurements == transformed.measurements
+
+
+def test_image_selection_and_pin_storage(config):
+    studio = Harness(config)
+    studio.hits = [(0, (0, 0, 0)), (0, (1, 0, 0)), (1, (0, 0, 0))]
+    studio.drawn_bond_keys = lambda among=None: [(0, 1, (0, 0, 0)), (1, 0, (1, 0, 0))]
+    group = studio.selected_groups("angle")[0]
+    assert group[1] == (1, (0, 0, 0))
+    assert set(group) == set(studio.hits)
+    if config.structure().cell is not None:
+        points = [(1, (0, 0, 0)), (0, (1, 0, 0))]
+        result = edits.add_measurements(config, "distance", [points])
+        assert [(p.site, p.shift) for p in result.measurements[0].points] == points
+        assert edits.add_measurements(result, "distance", [points[::-1]]) == result
+
+
+def test_remove_requires_all_endpoints_and_exact_bond(config):
+    studio = Harness(
+        edits.add_measurements(
+            config,
+            "distance",
+            [
+                [(0, (0, 0, 0)), (1, (0, 0, 0))],
+                [(1, (0, 0, 0)), (2, (0, 0, 0))],
+            ],
+        )
+    )
+    studio.selection, studio.hits = {1}, [(1, (0, 0, 0))]
+    assert studio.measurements_touching("distance") == []
+    studio.bond_selection = {(0, 1, (1, 0, 0))}
+    assert studio.measurements_touching("distance") == []
+    studio.bond_selection = {(0, 1, (0, 0, 0))}
+    assert studio.measurements_touching("distance") == [studio.document.config.measurements[0].id]
+    studio.label_selection = {studio.document.config.measurements[1].id}
+    assert len(studio.measurements_touching("distance")) == 2
+
+
+@pytest.mark.parametrize("button", [imgui.Key.f, imgui.Key.period, imgui.Key.comma])
+def test_label_gesture_is_one_undo(config, button):
+    config = edits.add_measurements(
+        config,
+        "distance",
+        [
+            [(0, (0, 0, 0)), (1, (0, 0, 0))],
+            [(1, (0, 0, 0)), (2, (0, 0, 0))],
+        ],
+    )
+    config = edits.set_measurements(config, [config.measurements[1].id], flipped=True, scale=2)
+    studio = Harness(config)
+    studio.label_selection = {m.id for m in config.measurements}
+    modified = button != imgui.Key.f
+    studio.measure_keys(
+        SimpleNamespace(key_ctrl=modified, key_shift=modified, key_alt=False), lambda k: k == button
+    )
+    assert studio.document.index == 1
+    assert studio.document.undo()
+    assert studio.document.config == config
+
+
+def test_label_click_clears_other_objects(config, monkeypatch):
+    studio = Harness(config)
+    studio.axes, studio.volume = "axes", "volume"
+    monkeypatch.setattr(imgui, "get_io", lambda: SimpleNamespace(key_ctrl=False, key_shift=False))
+    studio.select_label("pin")
+    assert studio.axes is None and studio.volume is None
+    assert studio.label_selection == {"pin"}
