@@ -1458,6 +1458,15 @@ Akceptacja: testy regresji bez GUI, drugi przypadek (D22: `examples/data/water.x
 rzutowania i R), ustawienia przetrwają restart, zrzuty `reports/F6f-*.png` obejrzane, pomiar
 FPS z punktu 6, ponowna ankieta punktów A, B, D, E, H.
 
+Zrobione (2026-11-11; codex w tle, przejrzane tutaj; cc103c4, 2fbf019):
+- 1–7 jak wyżej: Tools → Preferences (zapis per użytkownik), większe ikony i etykiety, ortografia
+  domyślnie z przełącznikiem, R/S na pozycjach atomów (przyczyna: E3 ograniczał atomy do G),
+  obrys 3 px bez wymazywania przez ciała rysowane później, podgląd Z, znaczniki „(?)”.
+- 8: menu osi defektu DS pod prawym kliknięciem; domyślny model radialny w Preferences.
+- Regresja F6f (suwaki p95 56–99 ms przez rekurencyjną podmianę shadera rzutowania) usunięta.
+- NaCl 64 na `dev`: wszystkie fazy w celu, najgorsze p95 17 ms; Z 19,7 ms. 1139 testów.
+- Czeka: ponowna ankieta A, B, D, E, H i menu osi.
+
 ## F2e — część radialna Slatera (D30)
 
 - `radial: slater | hydrogenic` w rekordach orbitali (preset, `Hydrogenic`, `Hybrid`,

@@ -142,9 +142,9 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
 {
   "updated": "2026-11-11",
   "branch": "dev",
-  "commit": "efad104",
-  "now": "F2e (Slater, D30) gotowe i scalone: nowe orbitale w Studio bez węzłów radialnych. Test na diamencie: PBC, orbitale, pomiary, G działają; R na grupie nadal nie — w F6f razem z menu osi defektu jak w DS. Film NV⁻ (F5) zrobiłem bez Twojego polecenia — czeka na decyzję: zostawić czy cofnąć.",
-  "tests": "1086 zielonych",
+  "commit": "623858e",
+  "now": "F6f gotowe: ustawienia (Tools → Preferences), większe ikony, ortografia domyślnie, R/S na atomach, pełny obrys 3 px, płynne Z, „(?)”, menu osi defektu DS, Slater w ustawieniach. Czeka Twój ponowny test. Film NV⁻ (F5) czeka na decyzję: zostawić czy cofnąć.",
+  "tests": "1139 zielonych",
   "phases": [
     {
       "id": "F0",
@@ -1056,6 +1056,10 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
   ],
   "toReview": [
     {
+      "title": "Ponowny test Studio (F6f)",
+      "text": "`uv run physics-studio examples/data/diamond.vasp`: ikony i Preferences, ortografia/perspektywa, R/S na grupie, obrys, przeciąganie Z, menu osi defektu (prawy klik)."
+    },
+    {
       "title": "Film NV⁻ (F5)",
       "text": "Zrobiłem F5 bez Twojego polecenia (nadinterpretacja „popychamy projekt do przodu”). Zostawić jako szkic czy cofnąć? Jeśli zostaje: czy kolejność, tempo, wielkość części 3D i podpisy pasują?"
     },
@@ -1097,6 +1101,21 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
     }
   ],
   "updates": [
+    {
+      "date": "2026-11-11",
+      "title": "F6f: ustawienia i poprawki z ankiety",
+      "items": [
+        "Tools → Preferences jak w DS (skala UI, ikony, etykiety, obrys, rzutowanie, model radialny), zapis per użytkownik.",
+        "Ortografia domyślnie z przełącznikiem; R i S na pozycjach atomów; obrys 3 px pełny także przy sąsiadach; przeciąganie Z p95 20 ms (było 2–3 FPS); „(?)” przy polach orbitali.",
+        "Menu osi defektu DS (prawy klik): z/x w stronę zaznaczenia, osie globalne i kryształu, osie z orbitalu, zaznacz osie.",
+        "Regresja suwaków po F6f (p95 do 99 ms) znaleziona pomiarem i usunięta: wszystkie fazy NaCl 64 w celu, najgorsze p95 17 ms."
+      ],
+      "commits": [
+        "cc103c4",
+        "2fbf019",
+        "623858e"
+      ]
+    },
     {
       "date": "2026-11-11",
       "title": "F2e Slater, test na diamencie",
