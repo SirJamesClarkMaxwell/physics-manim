@@ -246,6 +246,17 @@ def main(path: str) -> int:
         ctx.window_focus("//Bonds")
         ctx.yield_(2)
         drag("bond scale", "Bonds/scale", lambda: document.config.bonds.scale)
+        phase[0] = "between"
+        # NaCl 64 with three orbitals, including a compact high-Z centre.
+        studio.selection.clear()
+        for index, charge in enumerate((2.0, 8.0, 30.0)):
+            studio.act(edits.add_free_preset, "p", [0], (float(index), 0., 0.), n=2, z=charge)
+        key = document.config.orbitals[-1].id
+        studio.orbital_selection = [key]
+        ctx.window_focus("//Properties")
+        ctx.yield_(5)
+        drag("orbital Z", "Properties/**/Z", lambda: document.config.orbitals[-1].centers[0].z)
+        expect(not studio.view.orbital_preview, "Z release restores full quality")
         phase[0] = "end"
 
     def studio_mouse() -> imgui.ImVec2:
@@ -292,6 +303,7 @@ def main(path: str) -> int:
         "species radius",
         "species colour",
         "bond scale",
+        "orbital Z",
     ):
         if name not in frames:
             print(f"{name:15s} not measured")

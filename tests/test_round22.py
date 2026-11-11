@@ -140,6 +140,8 @@ def test_region_selects_all_kinds_and_clears_empty_replace(mode):
 
 
 def test_legacy_panel_edits_hydrogenic_in_one_drag(monkeypatch):
+    monkeypatch.setattr("physics_manim.studio.orbital_panel.help_marker", lambda text: None)
+    monkeypatch.setattr(imgui, "is_item_active", lambda: False)
     studio = Studio()
     record = Hydrogenic("old", 0, 2, 1, 0, 2.0)
     studio.document = Document(replace(SceneConfig(Source.from_file(NACL)), orbitals=(record,)))
@@ -174,6 +176,8 @@ def test_legacy_record_edit_rejects_invalid_quantum_numbers_and_charge(fields):
 
 @pytest.mark.parametrize("kind", ["bond", "hybrid", "combination"])
 def test_legacy_panel_edits_each_original_kind(kind, monkeypatch):
+    monkeypatch.setattr("physics_manim.studio.orbital_panel.help_marker", lambda text: None)
+    monkeypatch.setattr(imgui, "is_item_active", lambda: False)
     base = Hydrogenic("base", 0, 2, 1, 0, 2.0)
     records = {
         "bond": BondOrbital("old", 0, Towards(1), 2, 1, 0, 2.0),

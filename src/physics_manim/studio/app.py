@@ -14,6 +14,7 @@ from pathlib import Path
 
 import numpy as np
 import pyglet
+import yaml
 
 pyglet.options["shadow_window"] = False  # manimgl's hidden pyglet window would steal focus
 
@@ -33,6 +34,7 @@ from physics_manim.studio.gizmo import GizmoMixin
 from physics_manim.studio.measure import MeasureMixin
 from physics_manim.studio.orbital_panel import OrbitalPanelMixin
 from physics_manim.studio.overlays import OverlaysMixin, _u32
+from physics_manim.studio.preferences import Preferences, PreferencesMixin
 from physics_manim.studio.toolbars import ToolbarMixin
 from physics_manim.studio.viewport import SharedCamera, Viewport, film_camera, turn
 
@@ -61,12 +63,20 @@ def _edited(old, new, digits: int = 4) -> tuple:
     )
 
 
-class Studio(GizmoMixin, ToolbarMixin, OrbitalPanelMixin, OverlaysMixin, MeasureMixin):
+class Studio(
+    PreferencesMixin, GizmoMixin, ToolbarMixin, OrbitalPanelMixin, OverlaysMixin, MeasureMixin
+):
     def __init__(self, path: str | None = None):
         self.document: Document | None = None
         self.selection: set[int] = set()
         self.element = "N"  # chosen in the element catalog, used by "Substitute"
         self.message = ""  # the last error
+        self.show_settings = False
+        try:
+            self.preferences = Preferences.load()
+        except (ValueError, TypeError, OSError, yaml.YAMLError) as error:
+            self.preferences = Preferences()
+            self.message = f"Cannot load Studio preferences: {error}"
         self.note = ""  # the last success, e.g. where the config was saved
         self.view: Viewport | None = None
         self.shown = None  # the config the view was built from
@@ -234,11 +244,17 @@ class Studio(GizmoMixin, ToolbarMixin, OrbitalPanelMixin, OverlaysMixin, Measure
     def post_init(self) -> None:
         hello_imgui.add_assets_search_path(str(theme.ASSETS))
         self.view = Viewport(SharedCamera(**film_camera()))
+        self.apply_preferences()
         if self.start:
             self.open(self.start)
 
     def frame(self) -> None:
         """Runs every frame before the panels: shortcuts and ending continuous edits."""
+        self.settings_window()
+        if self.view is not None:
+            self.view.outline_width = (
+                self.preferences.outline_width * imgui.get_style().font_scale_dpi
+            )
         self.ask_about_changes()
         document = self.document
         if document is None:
@@ -251,6 +267,9 @@ class Studio(GizmoMixin, ToolbarMixin, OrbitalPanelMixin, OverlaysMixin, Measure
         ):
             document.commit()
             self.dragging = None
+            if self.view is not None and self.view.orbital_preview:
+                self.view.orbital_preview.clear()
+                self.shown = None
         io = imgui.get_io()
         if io.want_text_input or self.pending is not None:
             return
@@ -477,6 +496,10 @@ class Studio(GizmoMixin, ToolbarMixin, OrbitalPanelMixin, OverlaysMixin, Measure
         self.orbital_selection = [i for i in self.orbital_selection if i in orbitals]
 
     def menus(self) -> None:
+        if imgui.begin_menu("Tools"):
+            if imgui.menu_item_simple("Preferences"):
+                self.show_settings = True
+            imgui.end_menu()
         if imgui.begin_menu("File"):
             if imgui.menu_item_simple("Open structure..."):
                 chosen = pfd.open_file("Open a structure file (read by ASE)").result()

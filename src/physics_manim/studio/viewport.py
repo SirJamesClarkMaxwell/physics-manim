@@ -111,6 +111,8 @@ def as_in_3d_scene(mob) -> None:
 class Viewport:
     def __init__(self, camera: Camera):
         self.camera = camera
+        self.projection = "orthographic"
+        self.outline_width = 3.0
         self.frame = camera.frame
         self.structure: Structure | None = None
         self.hulls: dict[int, tuple] = {}  # id of a drawn body -> (body, its convex hull)
@@ -255,6 +257,8 @@ class Viewport:
             tuple(camera.default_pixel_shape),
             camera.light_source.get_location().tobytes(),
             tuple(camera.background_rgba),
+            self.projection,
+            self.outline_width,
         )
         state += (
             tuple(map(id, orbitals)),
@@ -269,7 +273,24 @@ class Viewport:
                     if changed:
                         self.selection_shells.note_changed_data()
                     marks = [self.selection_shells] if editor_marks else []
-                    camera.capture(*marks, structure, *orbitals)
+                    for root in (*marks, structure, *orbitals):
+                        for mob in root.get_family():
+                            if not getattr(mob, "studio_projection_shader", False):
+                                mob.replace_shader_code(
+                                    "uniform float is_fixed_in_frame;",
+                                    "uniform float studio_orthographic;\nuniform float is_fixed_in_frame;",
+                                )
+                                mob.replace_shader_code(
+                                    r"result.w = 1.0 - result.z;",
+                                    "result.w = mix(1.0 - result.z, 1.0, studio_orthographic);",
+                                )
+                                mob.studio_projection_shader = True
+                            mob.uniforms["studio_orthographic"] = float(
+                                self.projection == "orthographic"
+                            )
+                            mob.uniforms["outline_width"] = self.outline_width
+                    # Populate depth first: a later body behind the selection must not erase its rim.
+                    camera.capture(structure, *orbitals, *marks)
                 else:
                     camera.clear()
                 camera.blit(camera.fbo, camera.draw_fbo)
@@ -324,7 +345,11 @@ class Viewport:
         view = frame.get_view_matrix()
         v = points @ view[:3, :3].T + view[:3, 3]
         scale = frame.get_scale()
-        w = 1.0 - v[:, 2] * scale / frame.get_focal_distance()
+        w = (
+            np.ones(len(v))
+            if self.projection == "orthographic"
+            else 1.0 - v[:, 2] * scale / frame.get_focal_distance()
+        )
         across, up = self.extent
         sx = 2.0 / across / w
         return np.column_stack([v[:, 0] * sx, v[:, 1] * 2.0 / up / w, v[:, 2], sx / scale])
@@ -337,7 +362,11 @@ class Viewport:
         """Camera origin and scene ray through a projected picture point."""
         across, up = self.extent
         origin = self.frame.get_implied_camera_location()
-        return origin, self.frame.from_fixed_frame_point((x * across / 2, y * up / 2, 0)) - origin
+        point = self.frame.from_fixed_frame_point((x * across / 2, y * up / 2, 0))
+        if self.projection == "orthographic":
+            direction = self.frame.get_center() - origin
+            return point - direction, direction
+        return origin, point - origin
 
     def pick(self, x: float, y: float) -> int | None:
         """ID of the drawn site under the picture point ``(x, y)`` (as in :meth:`project`),

@@ -138,9 +138,9 @@ def transformed(session: ModalTransform, delta):
             (pivot + rotation @ linear @ (np.asarray(position) - pivot) + translation).tolist()
         )
 
-    if operation == "move" and targets["sites"]:
+    if targets["sites"]:
         moved = {
-            i: tuple((np.asarray(model.site(i).position) + translation).tolist())
+            i: point(model.site(i).position, np.asarray(model.site(i).position))
             for i in targets["sites"]
         }
         config = edits.move_sites(config, moved)
@@ -264,7 +264,7 @@ class GizmoMixin:
         config = self.document.config
         model = config.structure()
         targets = {
-            "sites": sorted(self.selection) if operation == "move" else [],
+            "sites": sorted(self.selection),
             "axes": [a.name for a in config.axes if a.name == self.axes and operation != "scale"],
             "volumes": [v.name for v in config.hide_volumes if v.name == self.volume],
             "orbitals": [

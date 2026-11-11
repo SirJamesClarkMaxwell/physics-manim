@@ -143,7 +143,9 @@ def test_numbers_preview_cancel_repeat_and_one_undo(studio):
 
 @pytest.mark.parametrize("rotation", [(0, 0, 0), (35, -40, 20)])
 @pytest.mark.parametrize("focal", [4, 20])
-def test_ray_drags_rotated_perspective_and_skew_planes(studio, rotation, focal):
+@pytest.mark.parametrize("projection", ["orthographic", "perspective"])
+def test_ray_drags_rotated_perspective_and_skew_planes(studio, rotation, focal, projection):
+    studio.view.projection = projection
     studio.view.frame.set_orientation(Rotation.from_euler("xyz", rotation, degrees=True))
     studio.view.frame.set_focal_distance(focal)
     studio.transform_orientation = "Lattice"
@@ -215,7 +217,9 @@ def test_rotation_and_scale_capabilities(studio, individual):
     studio.transform_pivot = "Individual origins" if individual else "Selection centre"
     typed(studio, "rotate", "45", 2)
     result = studio.document.config
-    assert result.edits == start.edits  # atoms only accept G
+    positions = [result.structure().site(i).position for i in (0, 1)]
+    original = [start.structure().site(i).position for i in (0, 1)]
+    assert np.allclose(positions, original) == individual
     assert result.measurements[0].rotation_degrees == 45
     assert np.allclose(
         result.axes[0].matrix(),
@@ -232,6 +236,39 @@ def test_rotation_and_scale_capabilities(studio, individual):
     )
     assert result.measurements[0].style.scale == 2
     assert studio.document.index == 2
+
+
+@pytest.mark.parametrize("operation,value", [("rotate", "90"), ("scale", "2")])
+def test_atoms_transform_about_selection_pivot(studio, operation, value):
+    start = studio.document.config
+    positions = np.array([start.structure().site(i).position for i in (0, 1)])
+    pivot = positions.mean(axis=0)
+    typed(studio, operation, value, 2 if operation == "rotate" else None)
+    result = np.array([studio.document.config.structure().site(i).position for i in (0, 1)])
+    expected = (
+        Rotation.from_euler("z", 90, degrees=True).apply(positions - pivot)
+        if operation == "rotate"
+        else 2 * (positions - pivot)
+    ) + pivot
+    np.testing.assert_allclose(result, expected, atol=1e-8)
+    assert studio.document.index == 1
+    assert studio.document.undo()
+    assert studio.document.config is start
+
+
+def test_atom_rotation_mouse_snap_and_cancel(studio):
+    start = studio.document.config
+    assert studio.begin_transform("rotate", (500, 300), 2)
+    session = studio.modal
+    center = studio.transform_screen(session.pivot)[0]
+    session.last_mouse = center + (100, 0)
+    end = center + 100 * np.array([np.cos(np.radians(13)), -np.sin(np.radians(13))])
+    delta = studio.evaluate_transform(end, ctrl=True)
+    assert delta[3] == pytest.approx(15)
+    studio.preview_transform(end, ctrl=True)
+    assert studio.document.config.edits
+    assert studio.finish_transform(False)
+    assert studio.document.config is start
 
 
 def test_two_centre_rotates_about_individual_midpoint(studio):

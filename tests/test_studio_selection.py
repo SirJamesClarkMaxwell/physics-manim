@@ -139,6 +139,7 @@ def test_selected_label_outlines_glyphs_and_keeps_55_percent_of_its_colour():
     draw.vtx_buffer.size.return_value = 0
     own = (0.2, 0.4, 0.8)
     host = SimpleNamespace(
+        preferences=SimpleNamespace(label_size=24),
         measurement_labels=lambda: [("pin", "2.82 A", (10, 20), 0, 1, own, True)]
     )
     with (
@@ -149,6 +150,7 @@ def test_selected_label_outlines_glyphs_and_keeps_55_percent_of_its_colour():
     ):
         measure.MeasureMixin.draw_measurements(host, draw)
     assert draw.add_text.call_count == len(measure.LABEL_OUTLINE) + 1
+    assert draw.add_text.call_args.args[1] == 24
     np.testing.assert_allclose(
         draw.add_text.call_args.args[3],
         (*(0.55 * np.array(own) + 0.45 * np.array(measure.SELECTION_RGB)), 1),
@@ -175,7 +177,7 @@ def test_line_bond_shells_include_every_dash_and_dot(pattern):
 
 @pytest.mark.parametrize("kind", ["atom", "bond"])
 @pytest.mark.parametrize("zoom", [1.0, 0.65])
-def test_opaque_selection_has_two_pixel_gold_rim_outside_body(kind, zoom):
+def test_opaque_selection_has_three_pixel_gold_rim_outside_body(kind, zoom):
     from manimlib import Cylinder, Sphere
     from manimlib.utils.shaders import PROGRAM_UNIFORM_MIRRORS
 
@@ -213,7 +215,7 @@ def test_opaque_selection_has_two_pixel_gold_rim_outside_body(kind, zoom):
     coverage = ((selected[y] - baseline[y]) @ gold_rgb) / (gold_rgb @ gold_rgb)
     middle = int(np.mean(pixels))
     widths = [coverage[:middle].sum(), coverage[middle:].sum()]
-    assert all(1.5 <= width <= 2.5 for width in widths), widths
+    assert all(2.5 <= width <= 3.5 for width in widths), widths
     outside = np.flatnonzero(gold[y] & ~silhouette[y])
     runs = np.split(outside, np.flatnonzero(np.diff(outside) > 1) + 1)
-    assert len(runs) == 2 and all(1 <= len(run) <= 3 for run in runs)
+    assert len(runs) == 2 and all(2 <= len(run) <= 4 for run in runs)

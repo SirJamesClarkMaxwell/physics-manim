@@ -336,6 +336,7 @@ def test_view_matches_a_three_d_scene(poscar):
     scene = ThreeDScene(skip_animations=True, camera_config={"resolution": (480, 270)})
     scene.add(Structure.from_config(config, frame=scene.frame))
     view = Viewport(Camera(**film_camera(resolution=(480, 270))))
+    view.projection = "perspective"  # The film camera remains ManimGL's perspective camera.
     view.show(config)
     view.frame.become(scene.frame)
     with scene.camera.ctx:  # each camera renders and reads in its own context
@@ -1701,7 +1702,7 @@ def test_toolbar_bounds_scroll_and_tool_hooks(gui, monkeypatch, width, scale):
     io.backend_flags |= imgui.BackendFlags_.renderer_has_textures
     io.set_ini_filename("")
     theme.apply()
-    imgui.get_style().font_scale_main = 2.34 * scale
+    imgui.get_style().font_scale_main = scale
     for _ in range(3):
         imgui.new_frame()
         imgui.set_next_window_pos(imgui.ImVec2(0, 0))
@@ -1720,7 +1721,7 @@ def test_toolbar_bounds_scroll_and_tool_hooks(gui, monkeypatch, width, scale):
     assert fired == ["move"] * 3
     disabled = [name for name, tip, enabled, _ in calls if not enabled and tip == "coming in F6e"]
     assert set(disabled) == set()
-    assert next(size for name, _, _, size in calls if name == "a") == pytest.approx(35 * scale)
+    assert next(size for name, _, _, size in calls if name == "a") == pytest.approx(20 * scale)
     if width == 240:
         assert scroll[-1] > 0
 

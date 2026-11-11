@@ -24,6 +24,9 @@ ISO_MODES = ("enclosed", "fraction", "absolute")
 RESOLUTIONS = (24, 32, 48, 64, 96)
 
 
+from physics_manim.studio.preferences import help_marker
+
+
 class OrbitalPanelMixin:
     # --- Add > Orbital (DS DrawOrbitalAddMenu) ---------------------------------------------
 
@@ -203,6 +206,7 @@ class OrbitalPanelMixin:
             if changed:
                 put(replace(record, member=member))
         minimum = edits.configs.preset_minimum(record.preset)
+        z_dragging = False
         for i, center in enumerate(record.centers):
             imgui.push_id(i)
             where = (
@@ -216,6 +220,7 @@ class OrbitalPanelMixin:
             if changed and not keep:
                 self.act(edits.detach_orbital, key, i)
             imgui.set_item_tooltip("Detach: the centre stays where it is (DS; G also detaches).")
+            help_marker("Anchoring follows the atom; detach to keep a fixed position in space.")
             if not anchored:
                 changed, position = imgui.drag_float3(
                     "position (Å)", list(center.position), 0.01, -1e4, 1e4, "%.3f"
@@ -231,6 +236,7 @@ class OrbitalPanelMixin:
                 centers = list(record.centers)
                 centers[i] = replace(center, n=n_new)
                 put(replace(record, centers=tuple(centers)))
+            help_marker("Principal quantum number: larger n usually makes the orbital larger.")
             table = center.z is None
             imgui.same_line()
             changed, use_table = imgui.checkbox("Z from table", table)
@@ -245,11 +251,15 @@ class OrbitalPanelMixin:
             if not table and not isinstance(center.z, tuple):
                 imgui.set_next_item_width(90)
                 changed, z = imgui.drag_float("Z", float(center.z), 0.01, 0.05, 100.0, "%.3f")
+                z_dragging |= imgui.is_item_active()
+                help_marker("Effective nuclear charge: larger Z pulls the orbital in.")
                 if changed:
                     centers = list(record.centers)
                     centers[i] = replace(center, z=round(z, 4))
                     put(replace(record, centers=tuple(centers)), preview=f"{key} Z {i}")
             imgui.pop_id()
+        if z_dragging or (self.dragging or "").startswith(f"{key} Z"):
+            self.preview_orbital(key, z_dragging)
         imgui.separator_text("orientation")
         two = record.preset not in SINGLE_CENTER_PRESETS
         imgui.begin_disabled(two)
@@ -262,6 +272,7 @@ class OrbitalPanelMixin:
         if changed:
             put(replace(record, rotation=tuple(rotation)), preview=f"{key} rotation")
         changed, flipped = imgui.checkbox("flip phase", record.phase_flipped)
+        help_marker("Swap the positive and negative phases without changing density.")
         if changed:
             put(replace(record, phase_flipped=flipped))
 
@@ -282,6 +293,7 @@ class OrbitalPanelMixin:
                     value = None if table else 1.0
                 elif value is not None:
                     changed, value = imgui.drag_float("Z", float(value), 0.01, 0.05, 100.0, "%.3f")
+                    self.preview_orbital(record.id, imgui.is_item_active())
                     preview = f"{record.id} Z"
             elif name == "antibonding":
                 changed, value = imgui.checkbox(name, value)
@@ -316,6 +328,15 @@ class OrbitalPanelMixin:
                 continue
             else:
                 continue
+            if name in ("n", "l", "m", "z_eff"):
+                help_marker(
+                    {
+                        "n": "Principal quantum number: controls radial size and nodes.",
+                        "l": "Angular momentum: s=0, p=1, d=2; l must be smaller than n.",
+                        "m": "Real angular harmonic: selects orientation, from -l to l.",
+                        "z_eff": "Effective nuclear charge: larger Z pulls the orbital in.",
+                    }[name]
+                )
             if changed:
                 self.act(
                     edits.set_orbital_record,
@@ -345,6 +366,9 @@ class OrbitalPanelMixin:
             else:
                 value = 0.9 if new == "enclosed" else 0.2
                 self.act(edits.set_orbital_style, key, iso=Iso(new, value), isovalue=None)
+        help_marker(
+            "Enclosed: probability share; fraction: peak amplitude share; absolute: amplitude in angstrom^-3/2."
+        )
         dragging = False
         if mode == "absolute":
             changed, level = imgui.drag_float(
@@ -361,18 +385,24 @@ class OrbitalPanelMixin:
             if changed:
                 iso = Iso(drawing.iso.mode, round(float(np.clip(value, 0.01, 0.99)), 4))
                 self.act(edits.set_orbital_style, key, preview=f"{key} iso", iso=iso)
-        self.preview_orbital(key, dragging)
+        help_marker("The surface joins points at this orbital amplitude or probability threshold.")
+        if dragging or self.dragging == f"{key} iso":
+            self.preview_orbital(key, dragging)
         changed, opacity = imgui.slider_float("opacity", drawing.opacity, 0.05, 1.0)
         if changed:
             self.act(
                 edits.set_orbital_style, key, preview=f"{key} opacity", opacity=round(opacity, 3)
             )
+        help_marker("Opacity controls how much of objects behind the orbital remains visible.")
         if drawing.resolution is not None:
             current = min(RESOLUTIONS, key=lambda r: abs(r - drawing.resolution))
             changed, index = imgui.combo(
                 "resolution", RESOLUTIONS.index(current), [str(r) for r in RESOLUTIONS]
             )
             imgui.set_item_tooltip("points along the longest side of the sampled box (DS: 48)")
+            help_marker(
+                "Samples along the longest box side; higher resolution gives finer surfaces."
+            )
             if changed:
                 self.act(edits.set_orbital_style, key, resolution=RESOLUTIONS[index])
         changed, smooth = imgui.checkbox("smooth shading", drawing.smooth)
@@ -398,7 +428,7 @@ class OrbitalPanelMixin:
             )
 
     def preview_orbital(self, key: str, dragging: bool) -> None:
-        """Draw ``key`` from every second sample while its isovalue is dragged; full
+        """Draw ``key`` at preview resolution while Z or isovalue is dragged; full
         resolution again once the slider lets go."""
         view = self.view
         if view is None:

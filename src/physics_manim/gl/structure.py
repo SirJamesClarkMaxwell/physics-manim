@@ -840,10 +840,11 @@ class Structure(Group):
         def build() -> Mobject:
             if style.visible is False or not orbital.terms:
                 return Group()
-            samples = sample_orbital(orbital, drawing.resolution, drawing.step)
+            resolution = min(drawing.resolution or 48, 24) if preview else drawing.resolution
+            samples = sample_orbital(orbital, resolution, drawing.step)
             level = orbital_level(samples, drawing.isovalue, drawing.iso)
             mesh, signs = signed_mesh(
-                samples.coarse() if preview else samples, level, drawing.smooth
+                samples, level, drawing.smooth
             )
             if not len(mesh.triangles):
                 return Group()

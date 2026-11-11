@@ -20,9 +20,9 @@ SELECTION_MODES = (
 
 
 def toolbar_scale() -> float:
-    """DS FontGlobalScale / 2.34; ImGui 1.93 moved global scale onto Style."""
+    """Logical icon pixels scaled once by the user preference and monitor DPI."""
     style = imgui.get_style()
-    return style.font_scale_main * style.font_scale_dpi / 2.34
+    return style.font_scale_main * style.font_scale_dpi
 
 
 def _tooltip(text: str) -> None:
@@ -69,9 +69,7 @@ class ToolbarMixin:
         """DS horizontal row, then the left strip below it, each owning its mouse input."""
         view, style = self.view, imgui.get_style()
         scale = toolbar_scale()
-        # Button sizes of the user's Defect-Studio settings (ui_settings.yaml: icon 34, axis 35);
-        # DS's code defaults (18, 20) come out at half the text height here.
-        icon, axis = 34 * scale, 35 * scale
+        icon, axis = self.preferences.icon_size * scale, self.preferences.axis_size * scale
         button_height = max(axis + 4 * scale, imgui.get_font_size())
         # the scrollbar takes room only while the row is wider than the view (last frame)
         overflow = getattr(self, "toolbar_overflow", False)
@@ -113,7 +111,7 @@ class ToolbarMixin:
             _tooltip(tip)
             if imgui.is_item_hovered():
                 value += imgui.get_io().mouse_wheel
-            return float(np.clip(value, 0 if maximum == 180 else 1, maximum))
+            return float(np.clip(value, 0.1 if maximum == 180 else 1, maximum))
 
         def glyph(name, glyph, tip):
             imgui.push_style_var(
@@ -191,6 +189,11 @@ class ToolbarMixin:
                 view.pan_by(*delta)
             same()
         self.pan_step = step_field("##pan", self.pan_step, 512, "%.0f", "Pan step, pixels")
+        if not imgui.is_any_item_active() and (self.rotation_step, self.pan_step) != (
+            self.preferences.rotation_step,
+            self.preferences.pan_step,
+        ):
+            self.set_preference(rotation_step=self.rotation_step, pan_step=self.pan_step)
         gap()
         if _icon("ZoomOut", "minus", "Zoom out (-)", icon):
             view.zoom_by(-1)
@@ -200,6 +203,11 @@ class ToolbarMixin:
         same()
         if glyph("Home", fa.ICON_FA_HOUSE, "Reset the view: default angle, fit the drawn sites"):
             view.home()
+        same()
+        if glyph("Projection", fa.ICON_FA_CUBE, "Toggle orthographic / perspective projection"):
+            self.set_preference(
+                projection="perspective" if view.projection == "orthographic" else "orthographic"
+            )
         gap()
         on = view.periodic_images
         if on:
