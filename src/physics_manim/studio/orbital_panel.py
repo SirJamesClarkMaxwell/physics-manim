@@ -166,6 +166,18 @@ class OrbitalPanelMixin:
             self.preset_fields(record)
         else:
             self.legacy_fields(record)
+        if not isinstance(record, Combination):
+            models = ("slater", "hydrogenic")
+            changed, index = imgui.combo(
+                "radial", models.index(record.radial), ["Slater", "hydrogenic"]
+            )
+            imgui.same_line()
+            imgui.text_disabled("(?)")
+            imgui.set_item_tooltip(
+                "Slater: no radial nodes, textbook shapes; hydrogenic: exact one-electron radial nodes"
+            )
+            if changed:
+                self.act(edits.set_orbital_record, key, replace(record, radial=models[index]))
         self.orbital_look(key, record)
         if imgui.button("Delete orbital (Del)"):
             self.delete_orbitals([key])

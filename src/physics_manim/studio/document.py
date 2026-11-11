@@ -678,6 +678,9 @@ def _anchored_center(config: SceneConfig, preset: str, site: int, shift, z: floa
     return center
 
 
+NEW_ORBITAL_RADIAL = "slater"
+
+
 def add_presets(
     config: SceneConfig, preset: str, members, groups, z: float | None = None
 ) -> SceneConfig:
@@ -704,7 +707,11 @@ def add_presets(
         for member in members:
             stem = f"{preset_member_label(preset, member)} @{where}"
             taken = replace(config, orbitals=tuple(records))
-            records.append(PresetOrbital(_orbital_name(taken, stem), preset, centers, member))
+            records.append(
+                PresetOrbital(
+                    _orbital_name(taken, stem), preset, centers, member, radial=NEW_ORBITAL_RADIAL
+                )
+            )
     result = replace(config, orbitals=tuple(records))
     result.validate()
     return result
@@ -723,7 +730,11 @@ def add_free_preset(
     for member in members:
         taken = replace(config, orbitals=tuple(records))
         stem = preset_member_label(preset, member)
-        records.append(PresetOrbital(_orbital_name(taken, stem), preset, (center,), member))
+        records.append(
+            PresetOrbital(
+                _orbital_name(taken, stem), preset, (center,), member, radial=NEW_ORBITAL_RADIAL
+            )
+        )
     result = replace(config, orbitals=tuple(records))
     result.validate()
     return result

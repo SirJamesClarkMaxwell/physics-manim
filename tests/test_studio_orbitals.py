@@ -118,11 +118,13 @@ def test_opacity_repaints_and_isovalue_reuses_the_samples(water, monkeypatch):
 
 
 @pytest.mark.parametrize("n", [2, 3])
-def test_enclosed_default_shows_both_phases_of_s(water, n):
+@pytest.mark.parametrize("radial, signs", [("hydrogenic", {-1, 1}), ("slater", {1})])
+def test_enclosed_s_phases_follow_radial_model(water, n, radial, signs):
     config = doc.add_free_preset(water, "s", [0], (0, 0, 0), n=n, z=1.0)
-    key = config.orbitals[0].id
-    mob = _structure(config).orbitals[key]
-    assert set(np.unique(mob.signs)) == {-1, 1}
+    record = replace(config.orbitals[0], radial=radial)
+    config = doc.set_orbital_record(config, record.id, record)
+    mob = _structure(config).orbitals[record.id]
+    assert set(np.unique(mob.signs)) == signs
 
 
 def test_the_survey_sigma_3p_shows_its_negative_phase(nacl):

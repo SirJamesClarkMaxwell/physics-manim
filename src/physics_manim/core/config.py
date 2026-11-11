@@ -279,6 +279,11 @@ class OrbitalCenter:
         return max(valence, preset_minimum(preset))
 
 
+def validate_radial(value: str) -> None:
+    if value not in ("slater", "hydrogenic"):
+        raise ValueError("radial must be slater or hydrogenic")
+
+
 @dataclass(frozen=True)
 class PresetOrbital:
     id: str
@@ -287,8 +292,10 @@ class PresetOrbital:
     member: int = 0
     rotation: Vec3 = (0.0, 0.0, 0.0)
     phase_flipped: bool = False
+    radial: str = "hydrogenic"
 
     def __post_init__(self) -> None:
+        validate_radial(self.radial)
         minimum = preset_minimum(self.preset)
         count = 1 if self.preset in SINGLE_CENTER_PRESETS else 2
         if len(self.centers) != count or not all(
@@ -426,6 +433,10 @@ class Hydrogenic:
     l: int
     m: int
     z_eff: float | None = None
+    radial: str = "hydrogenic"
+
+    def __post_init__(self) -> None:
+        validate_radial(self.radial)
 
 
 @dataclass(frozen=True)
@@ -445,6 +456,10 @@ class BondOrbital:
     z_eff: float | None = None
     antibonding: bool = False
     normal: Vec3 | None = None
+    radial: str = "hydrogenic"
+
+    def __post_init__(self) -> None:
+        validate_radial(self.radial)
 
 
 HYBRIDS = ("sp", "sp2", "sp3")
@@ -459,6 +474,10 @@ class Hybrid:
     n: int
     hybrid: str  # one of HYBRIDS
     direction: Vec3 | Towards
+    radial: str = "hydrogenic"
+
+    def __post_init__(self) -> None:
+        validate_radial(self.radial)
 
 
 @dataclass(frozen=True)
@@ -688,7 +707,14 @@ def _orbital_out(orbital: Orbital) -> dict:
                 data["shift"] = list(c.shift)
             data.update(_drop_none({"n": c.n, "z": dict(c.z) if isinstance(c.z, tuple) else c.z}))
             centers.append(data)
-        out = {"id": orbital.id, "kind": "preset", "preset": orbital.preset, "centers": centers}
+        out = {
+            "id": orbital.id,
+            "kind": "preset",
+            "preset": orbital.preset,
+            "centers": centers,
+        }
+        if orbital.radial != "hydrogenic":
+            out["radial"] = orbital.radial
         if orbital.member:
             out["member"] = orbital.member
         if any(orbital.rotation):
@@ -706,6 +732,7 @@ def _orbital_out(orbital: Orbital) -> dict:
                 "l": orbital.l,
                 "m": orbital.m,
                 "z_eff": orbital.z_eff,
+                "radial": orbital.radial if orbital.radial != "hydrogenic" else None,
             }
         )
         if isinstance(orbital, BondOrbital):
@@ -720,6 +747,8 @@ def _orbital_out(orbital: Orbital) -> dict:
     if isinstance(orbital, Hybrid):
         direction = orbital.direction
         out = {"id": orbital.id, "kind": "hybrid", "site": orbital.site, "n": orbital.n}
+        if orbital.radial != "hydrogenic":
+            out["radial"] = orbital.radial
         out["hybrid"] = orbital.hybrid
         if isinstance(direction, Towards):
             out["towards"] = {"site": direction.site, "shift": list(direction.shift)}
@@ -735,7 +764,9 @@ def _orbital_in(data: dict) -> Orbital:
     where = f"orbitals.{data.get('id')}"
     if kind == "preset":
         _check_keys(
-            data, {"id", "kind", "preset", "centers", "member", "rotation", "phase_flipped"}, where
+            data,
+            {"id", "kind", "preset", "centers", "member", "rotation", "phase_flipped", "radial"},
+            where,
         )
         centers = []
         for c in data["centers"]:
@@ -748,16 +779,35 @@ def _orbital_in(data: dict) -> Orbital:
             data.get("member", 0),
             tuple(data.get("rotation", (0, 0, 0))),
             data.get("phase_flipped", False),
+            data.get("radial", "hydrogenic"),
         )
     if kind == "hydrogenic":
-        _check_keys(data, {"id", "kind", "site", "n", "l", "m", "z_eff"}, where)
+        _check_keys(data, {"id", "kind", "site", "n", "l", "m", "z_eff", "radial"}, where)
         return Hydrogenic(
-            str(data["id"]), data["site"], data["n"], data["l"], data["m"], data.get("z_eff")
+            str(data["id"]),
+            data["site"],
+            data["n"],
+            data["l"],
+            data["m"],
+            data.get("z_eff"),
+            data.get("radial", "hydrogenic"),
         )
     if kind == "bond":
         _check_keys(
             data,
-            {"id", "kind", "site", "partner", "n", "l", "m", "z_eff", "antibonding", "normal"},
+            {
+                "id",
+                "kind",
+                "site",
+                "partner",
+                "n",
+                "l",
+                "m",
+                "z_eff",
+                "antibonding",
+                "normal",
+                "radial",
+            },
             where,
         )
         partner = data["partner"]
@@ -772,9 +822,12 @@ def _orbital_in(data: dict) -> Orbital:
             data.get("z_eff"),
             data.get("antibonding", False),
             tuple(data["normal"]) if data.get("normal") is not None else None,
+            data.get("radial", "hydrogenic"),
         )
     if kind == "hybrid":
-        _check_keys(data, {"id", "kind", "site", "n", "hybrid", "towards", "direction"}, where)
+        _check_keys(
+            data, {"id", "kind", "site", "n", "hybrid", "towards", "direction", "radial"}, where
+        )
         if ("towards" in data) == ("direction" in data):
             raise ValueError(f"{where}: give exactly one of 'towards' and 'direction'")
         if "towards" in data:
@@ -783,7 +836,14 @@ def _orbital_in(data: dict) -> Orbital:
             direction = Towards(towards["site"], tuple(towards.get("shift", (0, 0, 0))))
         else:
             direction = tuple(float(x) for x in data["direction"])
-        return Hybrid(str(data["id"]), data["site"], data["n"], data["hybrid"], direction)
+        return Hybrid(
+            str(data["id"]),
+            data["site"],
+            data["n"],
+            data["hybrid"],
+            direction,
+            data.get("radial", "hydrogenic"),
+        )
     if kind == "combination":
         _check_keys(data, {"id", "kind", "terms"}, where)
         terms = tuple((str(t["orbital"]), float(t["coefficient"])) for t in data["terms"])
