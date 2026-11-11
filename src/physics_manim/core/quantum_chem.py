@@ -1,4 +1,4 @@
-"""Hydrogenic orbitals and directed hybrids, in Cartesian angstrom coordinates.
+"""Hydrogenic/Slater orbitals and directed hybrids, in Cartesian angstrom coordinates.
 
 Radial functions use the positive phase near the nucleus and have units Å**(-3/2).
 Real harmonics use m = +1, -1, 0 for p_x, p_y, p_z. Linear combinations retain
@@ -28,6 +28,7 @@ from physics_manim.core.config import (
     PresetOrbital,
     SceneConfig,
     Towards,
+    validate_radial,
 )
 from physics_manim.core.structure import Structure, Vec3
 
@@ -71,9 +72,10 @@ def z_eff(symbol: str, n: int, l: int) -> float:
         raise ValueError(f"no tabulated Z_eff for {symbol} {shell}; supply Z explicitly") from None
 
 
-def radial(n: int, l: int, z: float, r_angstrom):
+def radial(n: int, l: int, z: float, r_angstrom, model: str = "hydrogenic"):
     """Normalized R_nl(r): integral R**2 r**2 dr = 1, with r in Å and Z > 0."""
     _quantum_numbers(n, l)
+    validate_radial(model)
     if isinstance(z, bool) or not isinstance(z, Real) or not np.isfinite(z) or z <= 0:
         raise ValueError("Z must be positive and finite")
     radius = np.asarray(r_angstrom, dtype=float)
@@ -81,6 +83,10 @@ def radial(n: int, l: int, z: float, r_angstrom):
         raise ValueError("r_angstrom must be finite and nonnegative")
     scale = 2 * z / (n * A0_ANGSTROM)
     rho = scale * radius
+    if model == "slater":
+        # Integral rho**(2*n) exp(-rho) d rho = (2*n)!.
+        norm = np.exp((3 * np.log(scale) - gammaln(2 * n + 1)) / 2)
+        return norm * rho ** (n - 1) * np.exp(-rho / 2)
     log_norm = (3 * np.log(scale) + gammaln(n - l) - np.log(2 * n) - gammaln(n + l + 1)) / 2
     return np.exp(log_norm - rho / 2) * rho**l * eval_genlaguerre(n - l - 1, 2 * l + 1, rho)
 
@@ -183,17 +189,18 @@ class Grid:
 
 @dataclass(frozen=True)
 class AtomicOrbital:
-    """A normalized real hydrogenic orbital centred at a Cartesian position in Å."""
+    """A normalized real atomic orbital centred at a Cartesian position in Å."""
 
     centre: Vec3
     n: int
     l: int
     m: int
     z: float = 1.0
+    radial: str = "hydrogenic"
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "centre", _vector(self.centre, "centre"))
-        radial(self.n, self.l, self.z, 0.0)
+        radial(self.n, self.l, self.z, 0.0, self.radial)
         real_ylm(self.l, self.m, (0.0, 0.0, 1.0))
 
 
@@ -234,22 +241,28 @@ def evaluate(orbital: AtomicOrbital | Orbital, points) -> np.ndarray:
             continue
         offset = points - atom.centre
         value = value + coefficient * radial(
-            atom.n, atom.l, atom.z, np.linalg.norm(offset, axis=-1)
+            atom.n, atom.l, atom.z, np.linalg.norm(offset, axis=-1), atom.radial
         ) * real_ylm(atom.l, atom.m, offset)
     return value
 
 
 def hybrid(
-    centre, n: int, direction, kind: str = "sp3", z_s: float = 1.0, z_p: float = 1.0
+    centre,
+    n: int,
+    direction,
+    kind: str = "sp3",
+    z_s: float = 1.0,
+    z_p: float = 1.0,
+    radial: str = "hydrogenic",
 ) -> Orbital:
     """Directed a*s + b*p(u); separate s/p charges preserve per-shell screening.
 
     For sp, sp2, sp3, a**2 = 1/2, 1/3, 1/4 respectively, and b**2 = 1-a**2.
     The direction is normalized, with no change to other hybrids on this centre.
-    R_nl is positive at the nucleus (PLAN conventions), so its outermost lobe has the
-    sign (-1)**(n-l-1): 2s is negative where carbon bonds. Each term takes that sign, so
-    both outer lobes are positive and the hybrid's large lobe points along +u (as the
-    chemists' hybrid does); the Gram matrix a**2 + b**2 u_i.u_j is unchanged.
+    Hydrogenic R_nl has outer-lobe sign (-1)**(n-l-1); each term takes that sign
+    so its outer lobe is positive. Slater radial functions already have positive outer
+    lobes. In either model the large lobe points along +u (the chemical convention);
+    the Gram matrix a**2 + b**2 u_i.u_j is unchanged.
     """
     if kind not in ("sp", "sp2", "sp3"):
         raise ValueError(f"unknown hybrid {kind!r}; expected sp, sp2 or sp3")
@@ -257,11 +270,15 @@ def hybrid(
     length = np.linalg.norm(direction)
     if length == 0:
         raise ValueError("hybrid direction must be nonzero")
-    a = 1 / np.sqrt({"sp": 2, "sp2": 3, "sp3": 4}[kind]) * (-1) ** (n - 1)
-    p = np.sqrt(1 - a * a) * direction / length * (-1) ** (n - 2)
+    a = (
+        1
+        / np.sqrt({"sp": 2, "sp2": 3, "sp3": 4}[kind])
+        * ((-1) ** (n - 1) if radial == "hydrogenic" else 1)
+    )
+    p = np.sqrt(1 - a * a) * direction / length * ((-1) ** (n - 2) if radial == "hydrogenic" else 1)
     return Orbital(
-        ((AtomicOrbital(centre, n, 0, 0, z_s), a),)
-        + tuple((AtomicOrbital(centre, n, 1, m, z_p), c) for m, c in zip((1, -1, 0), p))
+        ((AtomicOrbital(centre, n, 0, 0, z_s, radial), a),)
+        + tuple((AtomicOrbital(centre, n, 1, m, z_p, radial), c) for m, c in zip((1, -1, 0), p))
     )
 
 
@@ -279,7 +296,9 @@ def _frame(axes) -> np.ndarray:
     return u @ vt
 
 
-def oriented(centre, n: int, l: int, m: int, z: float = 1.0, axes=None) -> Orbital:
+def oriented(
+    centre, n: int, l: int, m: int, z: float = 1.0, axes=None, radial: str = "hydrogenic"
+) -> Orbital:
     """The real orbital (n, l, m) of a local frame, written in the global real harmonics.
 
     ``axes`` is a LocalAxes or a 3x3 array of rows x, y, z (None: the global frame). A
@@ -287,7 +306,7 @@ def oriented(centre, n: int, l: int, m: int, z: float = 1.0, axes=None) -> Orbit
     fit at sample points that the rotated harmonic matches to rounding. A frame within the
     LocalAxes tolerance is replaced by its nearest exact rotation.
     """
-    atom = AtomicOrbital(centre, n, l, m, z)
+    atom = AtomicOrbital(centre, n, l, m, z, radial)
     if axes is None:
         return Orbital(((atom, 1.0),))
     rows = _frame(axes)
@@ -299,7 +318,7 @@ def oriented(centre, n: int, l: int, m: int, z: float = 1.0, axes=None) -> Orbit
         raise ArithmeticError(f"rotated harmonic l={l} does not fit its samples")
     return Orbital(
         tuple(
-            (AtomicOrbital(centre, n, l, k, z), c if abs(c) > 1e-12 else 0.0)
+            (AtomicOrbital(centre, n, l, k, z, radial), c if abs(c) > 1e-12 else 0.0)
             for k, c in zip(range(-l, l + 1), coefficients)
         )
     )
@@ -325,7 +344,13 @@ def hybrid_directions(kind: str, axes=None) -> np.ndarray:
 
 
 def hybrids(
-    centre, n: int, kind: str = "sp3", axes=None, z_s: float = 1.0, z_p: float = 1.0
+    centre,
+    n: int,
+    kind: str = "sp3",
+    axes=None,
+    z_s: float = 1.0,
+    z_p: float = 1.0,
+    radial: str = "hydrogenic",
 ) -> tuple[Orbital, ...]:
     """The orthonormal set of directed hybrids, in a local frame (None: global).
 
@@ -333,7 +358,9 @@ def hybrids(
     arccos(-1/3) from it, at azimuths 0°, 120°, 240°. The p orbitals left over (x and y for
     sp, z for sp2) are ``oriented(centre, n, 1, m, z_p, axes)``.
     """
-    return tuple(hybrid(centre, n, u, kind, z_s, z_p) for u in hybrid_directions(kind, axes))
+    return tuple(
+        hybrid(centre, n, u, kind, z_s, z_p, radial) for u in hybrid_directions(kind, axes)
+    )
 
 
 class BondOrbitals(NamedTuple):
@@ -378,14 +405,15 @@ def bond_orbitals(
     frame = make_axes("bond", start, end, target)
 
     def outer(atom, centre, sign=1):
-        orbital = oriented(centre, atom.n, atom.l, atom.m, atom.z, frame)
-        sign *= (-1) ** (atom.n - atom.l - 1)
+        orbital = oriented(centre, atom.n, atom.l, atom.m, atom.z, frame, atom.radial)
+        if atom.radial == "hydrogenic":
+            sign *= (-1) ** (atom.n - atom.l - 1)
         return Orbital(tuple((x, sign * c) for x, c in orbital.terms))
 
     a, b = outer(first, start), outer(second, end)
     grid = _integration_grid((a, b)) if grid is None else grid
     S = overlap_matrix((a, b), grid).real  # real orbitals
-    if (first.n, first.l, first.z) == (second.n, second.l, second.z):
+    if (first.n, first.l, first.z, first.radial) == (second.n, second.l, second.z, second.radial):
         sign = (-1) ** (second.l + abs(second.m))
     elif abs(S[0, 1]) > 1e-8 * np.sqrt(S[0, 0] * S[1, 1]):
         sign = np.sign(S[0, 1])
@@ -468,6 +496,10 @@ def overlap(a: AtomicOrbital | Orbital, b: AtomicOrbital | Orbital, grid: Grid |
                     return overlap(a, b, _integration_grid((a, b)))
                 if (first.l, first.m) != (second.l, second.m):
                     continue
+                if first.radial != second.radial or (
+                    first.radial == "slater" and first.n != second.n
+                ):
+                    return overlap(a, b, _integration_grid((a, b)))
                 if first.z != second.z:
                     return overlap(a, b, _integration_grid((a, b)))
                 if first.n == second.n:
@@ -556,7 +588,14 @@ def orbitals_from_config(
                     else record.z_eff
                 )
                 orbital = Orbital(
-                    ((AtomicOrbital(site.position, record.n, record.l, record.m, charge), 1.0),)
+                    (
+                        (
+                            AtomicOrbital(
+                                site.position, record.n, record.l, record.m, charge, record.radial
+                            ),
+                            1.0,
+                        ),
+                    )
                 )
             elif isinstance(record, BondOrbital):
                 partner = structure.site(record.partner.site)
@@ -572,6 +611,7 @@ def orbitals_from_config(
                         z_eff(species, record.n, record.l)
                         if record.z_eff is None
                         else record.z_eff,
+                        record.radial,
                     )
                     for centre, species in ((site.position, site.species), (end, partner.species))
                 )
@@ -591,6 +631,7 @@ def orbitals_from_config(
                     record.hybrid,
                     z_eff(site.species, record.n, 0),
                     z_eff(site.species, record.n, 1),
+                    record.radial,
                 )
             else:
                 raise TypeError(f"unsupported orbital record {record!r}")
@@ -609,10 +650,12 @@ def preset_orbital(record: PresetOrbital, structure: Structure) -> Orbital:
         return centers[i].charge(structure, record.preset, l)
 
     def atom(i, l, m):
-        return AtomicOrbital(positions[i], shells[i], l, m, charge(i, l))
+        return AtomicOrbital(positions[i], shells[i], l, m, charge(i, l), record.radial)
 
     def directed(i, kind, direction):
-        return hybrid(positions[i], shells[i], direction, kind, charge(i, 0), charge(i, 1))
+        return hybrid(
+            positions[i], shells[i], direction, kind, charge(i, 0), charge(i, 1), record.radial
+        )
 
     if len(centers) == 1:
         rows = Rotation.from_euler("xyz", record.rotation, degrees=True).as_matrix().T
@@ -620,9 +663,9 @@ def preset_orbital(record: PresetOrbital, structure: Structure) -> Orbital:
             if preset == "sp2":
                 # xy -> xz, with the first hybrid along +z, exactly as in DS.
                 rows = np.array([(0, 0, 1), (1, 0, 0), (0, 1, 0)]) @ rows
-            orbital = hybrids(positions[0], shells[0], preset, rows, charge(0, 0), charge(0, 1))[
-                record.member
-            ]
+            orbital = hybrids(
+                positions[0], shells[0], preset, rows, charge(0, 0), charge(0, 1), record.radial
+            )[record.member]
         else:
             l = ("s", "p", "d", "f").index(preset)
             orbital = oriented(
@@ -632,6 +675,7 @@ def preset_orbital(record: PresetOrbital, structure: Structure) -> Orbital:
                 PRESET_MEMBERS[preset][record.member],
                 charge(0, l),
                 rows,
+                record.radial,
             )
     else:
         direction = np.subtract(positions[1], positions[0])
