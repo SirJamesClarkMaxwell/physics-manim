@@ -15,6 +15,7 @@ from typing import NamedTuple
 
 import numpy as np
 import yaml
+from scipy.integrate import quad
 from scipy.spatial.transform import Rotation
 from scipy.special import eval_genlaguerre, gammaln, lpmv
 
@@ -231,18 +232,47 @@ def _terms(orbital: AtomicOrbital | Orbital):
 
 
 def evaluate(orbital: AtomicOrbital | Orbital, points) -> np.ndarray:
-    """Evaluate any atomic, hybrid or combination orbital on Cartesian points (..., 3)."""
-    points = np.asarray(points, dtype=float)
-    if points.shape[-1:] != (3,) or not np.all(np.isfinite(points)):
-        raise ValueError("points must be finite Cartesian points of shape (..., 3)")
-    value = np.zeros(points.shape[:-1])
+    """Evaluate an orbital on Cartesian points (..., 3) or a memory-efficient Grid."""
+    if isinstance(points, Grid):
+        shape = points.shape
+        axes = [o + np.arange(n) * step for o, step, n in zip(points.origin, points.step, shape)]
+        coordinates = np.meshgrid(*axes, indexing="ij", sparse=True)
+    else:
+        points = np.asarray(points, dtype=float)
+        if points.shape[-1:] != (3,) or not np.all(np.isfinite(points)):
+            raise ValueError("points must be finite Cartesian points of shape (..., 3)")
+        shape = points.shape[:-1]
+        coordinates = [points[..., i] for i in range(3)]
+    value = np.zeros(shape, dtype=np.result_type(float, *[c for _, c in _terms(orbital)]))
+    geometry = {}
     for atom, coefficient in _terms(orbital):
         if coefficient == 0:
             continue
-        offset = points - atom.centre
-        value = value + coefficient * radial(
-            atom.n, atom.l, atom.z, np.linalg.norm(offset, axis=-1), atom.radial
-        ) * real_ylm(atom.l, atom.m, offset)
+        if atom.centre not in geometry:
+            offset = tuple(coordinates[i] - atom.centre[i] for i in range(3))
+            radius = np.sqrt(sum(component * component for component in offset))
+            geometry[atom.centre] = offset, radius
+        offset, radius = geometry[atom.centre]
+        if atom.radial == "slater" and atom.l <= 1:
+            alpha = atom.z / (atom.n * A0_ANGSTROM)
+            norm = np.exp((atom.n + 0.5) * np.log(2 * alpha) - 0.5 * gammaln(2 * atom.n + 1))
+            field = coefficient * norm * np.exp(-alpha * radius) * radius ** (atom.n - 1 - atom.l)
+            if atom.l == 1:
+                field *= np.sqrt(3 / (4 * np.pi)) * offset[{1: 0, -1: 1, 0: 2}[atom.m]]
+            else:
+                field *= 1 / np.sqrt(4 * np.pi)
+            value += field
+            continue
+        if atom.l == 0:
+            angular = 1 / np.sqrt(4 * np.pi)
+        elif atom.l == 1:
+            component = offset[{1: 0, -1: 1, 0: 2}[atom.m]]
+            angular = np.sqrt(3 / (4 * np.pi)) * np.divide(
+                component, radius, out=np.zeros_like(radius), where=radius > 0
+            )
+        else:
+            angular = real_ylm(atom.l, atom.m, np.stack(np.broadcast_arrays(*offset), axis=-1))
+        value += coefficient * radial(atom.n, atom.l, atom.z, radius, atom.radial) * angular
     return value
 
 
@@ -482,11 +512,10 @@ def _preset_grid(orbitals, points: int = 2 * 10**6) -> Grid:
 
 
 def overlap(a: AtomicOrbital | Orbital, b: AtomicOrbital | Orbital, grid: Grid | None = None):
-    """Integral conj(a)*b; exact orthogonality where known, trapezoidal otherwise.
+    """Integral conj(a)*b; angular orthogonality and 1-D radial quadrature at one centre.
 
-    With an explicit grid, always use sampled integration. Without one, the analytic
-    cases are same-centre angular orthogonality or a common Z hydrogenic basis.
-    Other cases get an automatically sized grid; pass a grid to control accuracy.
+    With an explicit grid, always use sampled integration. Different centres get an
+    automatically sized grid; pass a grid to control accuracy.
     """
     if grid is None:
         value = 0.0
@@ -496,30 +525,57 @@ def overlap(a: AtomicOrbital | Orbital, b: AtomicOrbital | Orbital, grid: Grid |
                     return overlap(a, b, _integration_grid((a, b)))
                 if (first.l, first.m) != (second.l, second.m):
                     continue
-                if first.radial != second.radial or (
-                    first.radial == "slater" and first.n != second.n
-                ):
-                    return overlap(a, b, _integration_grid((a, b)))
-                if first.z != second.z:
-                    return overlap(a, b, _integration_grid((a, b)))
-                if first.n == second.n:
-                    value += np.conjugate(ca) * cb
+                if first == second:
+                    product = 1.0
+                elif first.radial == second.radial == "hydrogenic" and first.z == second.z:
+                    product = float(first.n == second.n)
+                else:
+                    product = quad(
+                        lambda r, first=first, second=second: (
+                            radial(first.n, first.l, first.z, r, first.radial)
+                            * radial(second.n, second.l, second.z, r, second.radial)
+                            * r
+                            * r
+                        ),
+                        0,
+                        np.inf,
+                        epsabs=1e-11,
+                    )[0]
+                value += np.conjugate(ca) * cb * product
         return value
     return overlap_matrix((a, b), grid)[0, 1]
 
 
 def overlap_matrix(orbitals, grid: Grid) -> np.ndarray:
     """Hermitian Gram matrix sampled on the supplied grid, without orthogonalization."""
-    points = grid.points()
-    fields = [evaluate(orbital, points) for orbital in orbitals]
-    matrix = np.empty(
-        (len(fields), len(fields)), dtype=np.result_type(*[f.dtype for f in fields], float)
-    )
-    for i, first in enumerate(fields):
-        for j in range(i + 1):
-            matrix[i, j] = grid.integrate(first.conj() * fields[j])
+    orbitals = tuple(orbitals)
+    matrix = np.zeros((len(orbitals), len(orbitals)), dtype=complex)
+    # Integrate in slabs to keep large normalization grids in the CPU cache.
+    for start in range(0, grid.shape[0] - 1, 8):
+        remaining = grid.shape[0] - start
+        count = min(8, remaining) if remaining != 9 else 9
+        slab = Grid(
+            (grid.origin[0] + start * grid.step[0], *grid.origin[1:]),
+            grid.step,
+            (count, *grid.shape[1:]),
+        )
+        fields = [evaluate(orbital, slab) for orbital in orbitals]
+        weights = np.ones(count)
+        if start == 0:
+            weights[0] = 0.5
+        if start + count == grid.shape[0]:
+            weights[-1] = 0.5
+        for i, first in enumerate(fields):
+            for j in range(i + 1):
+                product = first.conj() * fields[j]
+                plane = np.trapezoid(
+                    np.trapezoid(product, dx=grid.step[2], axis=2), dx=grid.step[1], axis=1
+                )
+                matrix[i, j] += grid.step[0] * (weights @ plane)
+    for i in range(len(orbitals)):
+        for j in range(i):
             matrix[j, i] = matrix[i, j].conjugate()
-    return matrix
+    return np.real_if_close(matrix)
 
 
 def _metric(S) -> np.ndarray:
@@ -556,7 +612,7 @@ def lowdin(S) -> np.ndarray:
 
 
 def orbitals_from_config(
-    config: SceneConfig, structure: Structure | None = None
+    config: SceneConfig, structure: Structure | None = None, *, preview=frozenset()
 ) -> dict[str, Orbital]:
     """Resolve records on config.structure(), normalizing combinations on a covering grid."""
     structure = config.validate(structure)
@@ -578,7 +634,7 @@ def orbitals_from_config(
                 )
             )
         elif isinstance(record, PresetOrbital):
-            orbital = preset_orbital(record, structure)
+            orbital = preset_orbital(record, structure, preview=record.id in preview)
         else:
             site = structure.site(record.site)
             if isinstance(record, Hydrogenic):
@@ -639,7 +695,7 @@ def orbitals_from_config(
     return orbitals
 
 
-def preset_orbital(record: PresetOrbital, structure: Structure) -> Orbital:
+def preset_orbital(record: PresetOrbital, structure: Structure, *, preview=False) -> Orbital:
     """DS member orientations, with our radial phases and overlap normalization."""
     centers = record.centers
     positions = [c.resolve_position(structure) for c in centers]
@@ -685,7 +741,7 @@ def preset_orbital(record: PresetOrbital, structure: Structure) -> Orbital:
             basis = (directed(0, kind, direction), directed(1, kind, -direction))
             coefficients = normalize(
                 [1.0, -1.0 if record.preset.endswith("*") else 1.0],
-                overlap_matrix(basis, _preset_grid(basis)),
+                overlap_matrix(basis, _preset_grid(basis, points=20**3 if preview else 2 * 10**6)),
             )
             orbital = Orbital(
                 tuple(
@@ -705,7 +761,11 @@ def preset_orbital(record: PresetOrbital, structure: Structure) -> Orbital:
                 else [1 if preset == "pi" else 2] * 2
             )
             pair_atoms = [atom(i, l, m) for i, l in enumerate(angular)]
-            pair = bond_orbitals(*pair_atoms, normal=normal, grid=_preset_grid(pair_atoms))
+            pair = bond_orbitals(
+                *pair_atoms,
+                normal=normal,
+                grid=_preset_grid(pair_atoms, points=20**3 if preview else 2 * 10**6),
+            )
             orbital = pair.antibonding if record.preset.endswith("*") else pair.bonding
     if record.phase_flipped:
         orbital = Orbital(tuple((a, -c) for a, c in orbital.terms))

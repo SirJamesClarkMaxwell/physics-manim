@@ -270,17 +270,17 @@ def _orbital_kinds(config: SceneConfig) -> dict[str, str]:
     return {r.id: "preset" if isinstance(r, PresetOrbital) else "legacy" for r in config.orbitals}
 
 
-def _config_orbitals(config: SceneConfig) -> dict[str, Orbital]:
+def _config_orbitals(config: SceneConfig, preview=frozenset()) -> dict[str, Orbital]:
     """The config's orbital records resolved on its structure (a combination's norm takes a
     grid integral): kept for the last few record sets, since an editor rebuilds the view after
     every change and most changes leave the orbitals as they were."""
     if not config.orbitals:
         return {}
-    key = (config.orbitals, config.structure())
+    key = (config.orbitals, config.structure(), frozenset(preview))
     if key not in _RESOLVED:
         if len(_RESOLVED) >= 8:
             _RESOLVED.clear()
-        _RESOLVED[key] = orbitals_from_config(config)
+        _RESOLVED[key] = orbitals_from_config(config, preview=preview)
     return _RESOLVED[key]
 
 
@@ -562,7 +562,10 @@ class Structure(Group):
         self.orbital_kinds = _orbital_kinds(config)
         self._spare = {("orbital", k): mob for k, mob in self.orbitals.items()}
         self._settle = []
-        orbitals = {k: self.make_orbital(k, o) for k, o in _config_orbitals(config).items()}
+        orbitals = {
+            k: self.make_orbital(k, o)
+            for k, o in _config_orbitals(config, self.orbital_preview).items()
+        }
         for mob, inputs, paint in self._settle:
             if paint is not None:
                 paint(mob)
@@ -630,7 +633,7 @@ class Structure(Group):
             rules=config.bonds,
             volumes=config.hide_volumes,
             start_volumes=start,
-            orbitals=None if base else _config_orbitals(config),
+            orbitals=None if base else _config_orbitals(config, kwargs.get("orbital_preview", ())),
             orbital_kinds=_orbital_kinds(config),
             measurements=kwargs.pop("measurements", config.measurements),
             **kwargs,
@@ -840,12 +843,10 @@ class Structure(Group):
         def build() -> Mobject:
             if style.visible is False or not orbital.terms:
                 return Group()
-            resolution = min(drawing.resolution or 48, 24) if preview else drawing.resolution
+            resolution = min(drawing.resolution or 48, 20) if preview else drawing.resolution
             samples = sample_orbital(orbital, resolution, drawing.step)
             level = orbital_level(samples, drawing.isovalue, drawing.iso)
-            mesh, signs = signed_mesh(
-                samples, level, drawing.smooth
-            )
+            mesh, signs = signed_mesh(samples, level, drawing.smooth)
             if not len(mesh.triangles):
                 return Group()
             # one mesh for both lobes, so a translucent orbital sorts all its triangles

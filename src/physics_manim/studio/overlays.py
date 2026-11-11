@@ -42,6 +42,14 @@ class OverlaysMixin:
 
     def film_frame(self, draw) -> None:
         """The film's 16:9 frame on the wider (or taller) editor picture."""
+        if self.view.projection == "orthographic":
+            x, y, _, height = self.view_box
+            draw.add_text(
+                imgui.ImVec2(x + 4, y + height - imgui.get_font_size() - 4),
+                _u32(imgui.ImVec4(1, 1, 1, 0.35)),
+                "film frame: switch to perspective",
+            )
+            return
         across, up = self.view.extent
         x0, y0, width, height = self.view_box
         cx, cy = x0 + width / 2, y0 + height / 2

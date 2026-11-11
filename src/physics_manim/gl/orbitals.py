@@ -233,6 +233,7 @@ class Samples:
         return Samples(grid, values, self.peak)
 
 
+_EXTENTS: dict = {}  # shape -> last covering margin, shared by preview and final grids
 _SAMPLES: dict = {}  # (orbital, resolution, step) -> Samples; the latest few
 
 
@@ -246,12 +247,19 @@ def sample_orbital(orbital: Orbital, resolution: int | None, step: float | None)
     centres = np.array([atom.centre for atom, _ in orbital.terms])
     peak_at_centres = np.abs(evaluate(orbital, centres)).max()
     # Hydrogenic radii scale as n²/Z; keep compact high-Z orbitals resolved too.
-    margin = min(3.0, max(3.0 * atom.n ** 2 / atom.z for atom, _ in orbital.terms))
+    margin = min(3.0, max(3.0 * atom.n**2 / atom.z for atom, _ in orbital.terms))
+    coefficients = np.asarray([c for _, c in orbital.terms])
+    shape = (
+        tuple(a for a, _ in orbital.terms),
+        tuple(np.round(np.abs(coefficients) / np.linalg.norm(coefficients), 12)),
+    )
+    # Reuse only a starting bound: the final grid still checks every face below.
+    margin = _EXTENTS.get(shape, margin)
     for _ in range(8):
         span = np.ptp(centres, axis=0).max() + 2 * margin
         spacing = span / (resolution - 1) if resolution else max(step, span / 100)
         grid = Grid.around(centres, margin, spacing)
-        values = evaluate(orbital, grid.points()).real
+        values = evaluate(orbital, grid).real
         peak = max(np.abs(values).max(), peak_at_centres)
         faces = np.concatenate(
             [values[[0, -1]].ravel(), values[:, [0, -1]].ravel(), values[:, :, [0, -1]].ravel()]
@@ -259,6 +267,9 @@ def sample_orbital(orbital: Orbital, resolution: int | None, step: float | None)
         if np.abs(faces).max() <= 0.02 * peak:
             break
         margin *= 1.4
+    if len(_EXTENTS) >= 16:
+        _EXTENTS.pop(next(iter(_EXTENTS)))
+    _EXTENTS[shape] = margin
     if len(_SAMPLES) >= 16:
         _SAMPLES.pop(next(iter(_SAMPLES)))
     _SAMPLES[key] = Samples(grid, values, float(peak))

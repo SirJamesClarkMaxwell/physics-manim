@@ -83,11 +83,18 @@ def mesh(
     field = sign * values.ravel()
     if field.max() <= level or field.min() > level:
         return _empty(sign)
-    sample_ids = np.arange(values.size).reshape(values.shape)
     strides = np.array((values.shape[1] * values.shape[2], values.shape[2], 1))
-    cube_ids = sample_ids[:-1, :-1, :-1].ravel()[:, None] + _CORNERS @ strides
-    inside = field[cube_ids] > level
-    cube_ids = cube_ids[inside.any(axis=1) & ~inside.all(axis=1)]
+    inside = field.reshape(values.shape) > level
+    any_inside = np.zeros(np.subtract(values.shape, 1), dtype=bool)
+    all_inside = np.ones_like(any_inside)
+    for x, y, z in _CORNERS:
+        corner = inside[
+            x : x + any_inside.shape[0], y : y + any_inside.shape[1], z : z + any_inside.shape[2]
+        ]
+        any_inside |= corner
+        all_inside &= corner
+    active = np.column_stack(np.nonzero(any_inside & ~all_inside))
+    cube_ids = (active @ strides)[:, None] + _CORNERS @ strides
 
     crossings = []
     for tetrahedron in _TETRAHEDRA:
@@ -123,7 +130,9 @@ def mesh(
     edges[at_a, 1] = edges[at_a, 0]
     edges[at_b, 0] = edges[at_b, 1]
     edges.sort(axis=1)
-    edges, inverse = np.unique(edges, axis=0, return_inverse=True)
+    # Encode endpoint pairs as integers: NumPy's row-wise structured sort is much slower.
+    keys, inverse = np.unique(edges[:, 0] * values.size + edges[:, 1], return_inverse=True)
+    edges = np.column_stack((keys // values.size, keys % values.size))
     triangles = inverse.reshape(-1, 3)
     a, b = edges.T
     t = np.divide(level - field[a], field[b] - field[a], out=np.zeros(len(a)), where=a != b)
