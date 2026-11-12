@@ -1465,7 +1465,7 @@ Zrobione (2026-11-11; codex w tle, przejrzane tutaj; cc103c4, 2fbf019):
 - 8: menu osi defektu DS pod prawym kliknięciem; domyślny model radialny w Preferences.
 - Regresja F6f (suwaki p95 56–99 ms przez rekurencyjną podmianę shadera rzutowania) usunięta.
 - NaCl 64 na `dev`: wszystkie fazy w celu, najgorsze p95 17 ms; Z 19,7 ms. 1139 testów.
-- Czeka: ponowna ankieta A, B, D, E, H i menu osi.
+- Ponowny test prelegenta 2026-11-12 na diamencie: działa. F6e i F6f zamknięte.
 
 ## F2e — część radialna Slatera (D30)
 

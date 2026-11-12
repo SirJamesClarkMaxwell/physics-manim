@@ -93,3 +93,8 @@ Poprawki: PLAN F6f i F2e.
 - Brakuje: „align empty z to selection”, „set” i „set defect local axes” (menu osi defektu DS)
   → PLAN F6f punkt 8.
 - Pomiary (1,54 Å, 109,5°) i G: działa.
+
+## Ponowny test po F6f i rundzie 25 (2026-11-12, `diamond.vasp`)
+
+Ikony i Preferences, rzutowanie, R/S na grupie, obrys (także przez przezroczysty orbital), Slater
+i przeciąganie Z, menu osi defektu: „działa”. (Wcześniej menu osi wywracało Studio — 72f7508.)
